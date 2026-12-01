@@ -21,7 +21,7 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 - Pinch, Ctrl+scroll or buttons to zoom; fit width or fit page; rotate.
 - Page slider with chapter preview, go to page, chapter list, page thumbnails.
 - Page colors: Paper, Sepia, Dusk and Night, plus brightness and a warm night-light filter.
-- **Flowing text**: the lines button at the top turns a book into one continuous column of text that you scroll through, at the text size you pick (A− and A+ at the bottom, a slider, pinching the text, or Ctrl + and −). Your place stays put while the size changes, sentences carry on across page breaks, small numbers mark where each original page begins, and highlights, notes, search and read aloud all work there. Typeface, line spacing, margins and alignment are adjustable, and every book can open in flowing text if you prefer it.
+- **Flowing text**: the lines button at the top turns a book into one continuous column of text that you scroll through, at the text size you pick (A− and A+ at the bottom, a slider, pinching the text, or Ctrl + and −). Your place stays put while the size changes, sentences carry on across page breaks, small numbers mark where each original page begins, and highlights, notes, search and read aloud all work there. Arabic and Hebrew books flow right to left; running heads and printed page numbers are left out, and contents pages read as "Title … 12". Typeface, line spacing, margins and alignment are adjustable, and every book can open in flowing text if you prefer it.
 - Tap edges or swipe to turn, keyboard shortcuts, full screen, keep the screen awake, page-turn animation.
 - Password-protected PDFs (the password can be remembered).
 
@@ -80,6 +80,7 @@ How it's built: `folio-android/` wraps this folder with [Capacitor](https://capa
 - [PDF.js](https://mozilla.github.io/pdf.js/) 3.11.174 (with `isEvalSupported: false`, so documents can't run code) for rendering, text, search and outlines.
 - Storage adapters: `js/db/local.js` (IndexedDB) and `js/db/cloud.js` (the claude.ai document store, plus its file storage for PDFs and covers).
 - A service worker (`sw.js`) precaches the app for offline use. Bump `VERSION` in it when you change app files.
+- PDF.js 3.11 reverses the letters of Arabic and Hebrew ligatures when it extracts text (يف for في). `js/pdf.js` starts its worker with a small fix for that (`folioGlyph`); if a host doesn't allow it, PDF.js runs unchanged.
 
 ```
 folio/
@@ -103,7 +104,7 @@ folio/
 ## Limits
 
 - Scanned PDFs are pictures of pages, so they have no text to search, highlight, re-flow or read aloud.
-- Flowing text rebuilds paragraphs from the PDF's layout; complex layouts (tables, multiple columns, footnotes) may come out imperfect, and pictures are left out (switch back to the original pages to see them).
+- Flowing text rebuilds paragraphs from the PDF's layout; complex layouts (tables, multiple columns, footnotes) may come out imperfect, and pictures are left out (switch back to the original pages to see them). In some Arabic PDFs a vowel mark can land on the neighbouring letter.
 - Read aloud uses the voices installed on your device; quality and languages vary by system.
 
 Licenses: PDF.js is Apache 2.0, Preact is MIT, htm is Apache 2.0 (see `vendor/`).

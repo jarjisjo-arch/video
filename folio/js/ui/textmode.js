@@ -22,7 +22,7 @@ function ensureLegibleFont() {
 
 // Does the next page's first paragraph carry on the previous one?
 function continues(prev, next) {
-  if (/[.!?…:;"”’)\]]\s*$/.test(prev)) return false;
+  if (/[.!?…:;"”’)\]»«؟۔]\s*$/.test(prev)) return false;
   if (/^[•▪◦*\-–—]\s/.test(next) || /^\(?\d+[.)]\s/.test(next)) return false;
   return true;
 }
@@ -39,12 +39,12 @@ function buildFlow(blocks) {
     b.paras.forEach((p, i) => {
       const seg = { page: b.page, para: i, text: p.text, marker: i === 0 };
       const last = prev?.segs[prev.segs.length - 1];
-      if (i === 0 && prev && prev.type === 'p' && p.type === 'p' && continues(last.text, p.text)) {
+      if (i === 0 && prev && prev.type === 'p' && p.type === 'p' && prev.dir === p.dir && continues(last.text, p.text)) {
         if (/[A-Za-z]-$/.test(last.text) && /^[a-z]/.test(p.text)) { last.cut = true; seg.tight = true; }
         prev.segs.push(seg);
         return;
       }
-      const node = { key: `${b.page}:${i}`, type: p.type, segs: [seg] };
+      const node = { key: `${b.page}:${i}`, type: p.type, dir: p.dir, segs: [seg] };
       out.push(node);
       prev = node;
     });
@@ -425,7 +425,7 @@ export function TextMode({
           }
           const Tag = node.type === 'h' ? 'h3' : 'p';
           return html`
-            <${Tag} key=${node.key} class=${node.type === 'h' ? 'tm-h' : 'tm-p'}>
+            <${Tag} key=${node.key} class=${node.type === 'h' ? 'tm-h' : 'tm-p'} dir=${node.dir || 'auto'}>
               ${node.segs.map((s, j) => [
                 j > 0 && !s.tight ? ' ' : null,
                 s.marker ? html`<span class=${'tm-pg' + (j > 0 && s.tight ? ' tm-pg-tight' : '')} data-pg=${s.page} aria-label=${`Page ${s.page}`}></span>` : null,
