@@ -22,12 +22,14 @@ export const DEFAULT_SETTINGS = {
     keepAwake: true,
     animate: true,
     zoom: 'auto',
-    reflow: { font: 'serif', size: 19, lineHeight: 1.65, width: 'medium', align: 'left' },
+    reflow: { font: 'serif', size: 19, lineHeight: 1.65, width: 'medium', align: 'left', pageNumbers: true },
+    defaultMode: 'pages', // pages | text: how books open until you pick for a book
   },
   goals: { dailyMinutes: 20, yearlyBooks: 12 },
   tts: { voice: '', rate: 1 },
   ai: { enabled: true },
   sampleOffered: false,
+  flowTipShown: false,
 };
 
 export const state = {
@@ -217,7 +219,7 @@ export function normalizeBook(b) {
     progress: b.progress || { page: 1, percent: 0 },
     zoom: b.zoom ?? null,
     rotation: b.rotation || 0,
-    textMode: !!b.textMode,
+    textMode: typeof b.textMode === 'boolean' ? b.textMode : null, // null: follow the default
     cover: b.cover || { kind: 'auto', page: 1 },
     coverV: b.coverV || 0,
     coverAsset: b.coverAsset || null,

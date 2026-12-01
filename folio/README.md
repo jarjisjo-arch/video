@@ -21,7 +21,7 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 - Pinch, Ctrl+scroll or buttons to zoom; fit width or fit page; rotate.
 - Page slider with chapter preview, go to page, chapter list, page thumbnails.
 - Page colors: Paper, Sepia, Dusk and Night, plus brightness and a warm night-light filter.
-- **Text only** mode re-flows the words into a single column with your choice of font, size, line spacing, margins and alignment.
+- **Flowing text**: the lines button at the top turns a book into one continuous column of text that you scroll through, at the text size you pick (A− and A+ at the bottom, a slider, pinching the text, or Ctrl + and −). Your place stays put while the size changes, sentences carry on across page breaks, small numbers mark where each original page begins, and highlights, notes, search and read aloud all work there. Typeface, line spacing, margins and alignment are adjustable, and every book can open in flowing text if you prefer it.
 - Tap edges or swipe to turn, keyboard shortcuts, full screen, keep the screen awake, page-turn animation.
 - Password-protected PDFs (the password can be remembered).
 
@@ -32,7 +32,7 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 - Full-text search inside a book with snippets and match navigation.
 
 **Listening, goals and more**
-- **Read aloud** with the device's voices: speed, voice choice, sentence skipping, sleep timer (minutes or end of chapter), automatic page turns, and the spoken sentence highlighted in Text only mode.
+- **Read aloud** with the device's voices: speed, voice choice, sentence skipping, sleep timer (minutes or end of chapter), automatic page turns, and the spoken sentence highlighted in flowing text.
 - **Auto-scroll** at an adjustable speed.
 - **Stats**: today against a daily minutes goal, reading streaks, a yearly books goal, a reading calendar, minutes per day or month, and your most-read books.
 - **Backups**: one .zip with every PDF, cover, highlight, note, shelf and reading-time record; restore merges into any copy of Folio.
@@ -89,7 +89,7 @@ folio/
 ## Limits
 
 - Scanned PDFs are pictures of pages, so they have no text to search, highlight, re-flow or read aloud.
-- Text only mode rebuilds paragraphs from the PDF's layout; complex layouts (tables, multiple columns, footnotes) may come out imperfect.
+- Flowing text rebuilds paragraphs from the PDF's layout; complex layouts (tables, multiple columns, footnotes) may come out imperfect, and pictures are left out (switch back to the original pages to see them).
 - Read aloud uses the voices installed on your device; quality and languages vary by system.
 
 Licenses: PDF.js is Apache 2.0, Preact is MIT, htm is Apache 2.0 (see `vendor/`).

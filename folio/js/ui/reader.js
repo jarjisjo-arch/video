@@ -6,19 +6,19 @@ import {
   useStore, state, setProgress, updateBook, loadBookFile, getNotes, saveNote, deleteNote,
   setSettings, flushAll,
 } from '../store.js';
-import { ensurePdfjs, openPdf, getOutline, pageParagraphs } from '../pdf.js';
-import { ReaderEngine, AutoScroller } from '../reader/engine.js';
+import { ensurePdfjs, openPdf, getOutline, pageParagraphs, getPageText, paragraphRects } from '../pdf.js';
+import { ReaderEngine, AutoScroller, mergeLineRects } from '../reader/engine.js';
 import { Speaker, ttsSupported, getVoices, sortVoices } from '../reader/tts.js';
 import { ReadingTracker, readingPace } from '../stats.js';
 import { askPasswordFor, relinkFile, pickFiles } from '../importer.js';
 import { leaveReader, takeJump } from './app.js';
-import { toast, openMenu, promptDialog } from './overlay.js';
+import { toast, dismissToast, openMenu, promptDialog } from './overlay.js';
 import { Cover, openSheetAction, openCoverAction } from './books.js';
 import {
   ContentsPanel, DisplayPanel, SearchPanel, FindBar, SelectionBar, HighlightPopover,
   openNoteEditor, openLookup, chapterAt,
 } from './reader-panels.js';
-import { TextMode } from './textmode.js';
+import { TextMode, textSelection, TEXT_MIN, TEXT_MAX } from './textmode.js';
 import { AiPanel, aiAvailable } from './ai.js';
 import { exportNotes } from '../export.js';
 import { saveBlob, canSaveFiles, platform } from '../platform.js';
@@ -54,7 +54,8 @@ export function Reader({ bookId }) {
   const [zoomPct, setZoomPct] = useState('');
   const [sel, setSel] = useState(null);
   const [hlPop, setHlPop] = useState(null);
-  const [textMode, setTextModeState] = useState(!!book?.textMode);
+  const [textMode, setTextModeState] = useState(() => book?.textMode ?? (state.settings.reader.defaultMode === 'text'));
+  const [textStart, setTextStart] = useState(null);
   const [jump, setJump] = useState(null);
   const [findQ, setFindQ] = useState('');
   const [find, setFind] = useState(null);
@@ -68,6 +69,10 @@ export function Reader({ bookId }) {
   const quietUntil = useRef(0);
   const textModeRef = useRef(textMode);
   textModeRef.current = textMode;
+  const textPos = useRef(null); // your place in flowing text: { page, para, frac }
+  const tipToast = useRef(null);
+  const textScrolled = useRef(0);
+  const offeredDefault = useRef(false);
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
 
@@ -106,7 +111,7 @@ export function Reader({ bookId }) {
       if (!e || textModeRef.current) return;
       const total = e.pages || 1;
       const pct = e.layout === 'scroll' ? (loc.pageNumber - 1 + frac) / total : loc.pageNumber / total;
-      savePos({ page: loc.pageNumber, top: loc.top, left: loc.left, percent: clamp(pct, 0, 1) });
+      savePos({ page: loc.pageNumber, top: loc.top, left: loc.left, percent: clamp(pct, 0, 1), mode: 'page' });
     },
     onScale(scale, preset) {
       setZoomPct(`${Math.round(scale * 100)}%`);
@@ -148,9 +153,24 @@ export function Reader({ bookId }) {
   };
 
   function showChrome(v) {
-    const c = containerRef.current;
-    if (v && c) chromeAnchor.current = engineRef.current?.layout === 'horizontal' ? c.scrollLeft : c.scrollTop;
+    textScrolled.current = 0;
+    if (v) {
+      if (textModeRef.current) chromeAnchor.current = textRef.current?.querySelector('.textmode')?.scrollTop || 0;
+      else {
+        const c = containerRef.current;
+        if (c) chromeAnchor.current = engineRef.current?.layout === 'horizontal' ? c.scrollLeft : c.scrollTop;
+      }
+    }
     setChrome(v);
+  }
+
+  // The paragraph at a point on a page (PDF units from the bottom).
+  async function paraAtTop(doc, pg, top) {
+    if (top == null) return 0;
+    const paras = await pageParagraphs(doc, pg).catch(() => []);
+    let idx = 0;
+    paras.forEach((p, i) => { if (p.top >= top - 2) idx = i; });
+    return idx;
   }
 
   // ---- open the book ------------------------------------------------------------------------
@@ -184,8 +204,23 @@ export function Reader({ bookId }) {
         engineRef.current = engine;
         engine.animate = state.settings.reader.animate;
         const jumpTo = takeJump(book.id);
-        const prog = jumpTo ? { page: jumpTo } : (book.progress || {});
+        const saved = book.progress || {};
+        const prog = jumpTo ? { page: jumpTo } : { ...saved };
         if (jumpTo) setPage(jumpTo);
+        // Last read in flowing text: open the page view at that paragraph.
+        if (!jumpTo && saved.mode === 'text' && Array.isArray(saved.tpos)) {
+          const [tp, ti] = saved.tpos;
+          const paras = await pageParagraphs(doc, tp).catch(() => []);
+          prog.page = tp;
+          prog.top = paras[ti] ? paras[ti].top + 4 : null;
+          prog.left = null;
+        }
+        if (textModeRef.current) {
+          setTextStart(jumpTo ? { page: jumpTo, para: 0, frac: 0 }
+            : saved.mode === 'text' && Array.isArray(saved.tpos)
+              ? { page: saved.tpos[0], para: saved.tpos[1], frac: saved.tpos[2] || 0 }
+              : { page: prog.page || 1, para: await paraAtTop(doc, prog.page || 1, prog.top ?? null), frac: 0 });
+        }
         const r0 = state.settings.reader;
         engine.open(doc, {
           page: prog.page || 1, top: prog.top ?? null, left: prog.left ?? null,
@@ -249,9 +284,9 @@ export function Reader({ bookId }) {
     const onSel = debounce(() => {
       const ds = document.getSelection();
       if (textModeRef.current) {
-        const t = ds && !ds.isCollapsed ? ds.toString().trim() : '';
-        const inText = t && textRef.current?.contains(ds.anchorNode);
-        setSel(inText ? { text: t.replace(/\s+/g, ' '), page: pageRef.current, bounds: ds.getRangeAt(0).getBoundingClientRect(), textOnly: true } : null);
+        const t = textSelection(textRef.current);
+        setSel(t ? { ...t, textMode: true } : null);
+        if (t) setHlPop(null);
         return;
       }
       const info = engineRef.current?.selection();
@@ -263,6 +298,20 @@ export function Reader({ bookId }) {
   }, [phase]);
   const pageRef = useRef(page);
   pageRef.current = page;
+
+  // ---- a one-time tip on phones: flowing text is easier there ---------------------------------------
+  useEffect(() => {
+    if (phase !== 'ready' || textModeRef.current || state.settings.flowTipShown || innerWidth >= 700) return undefined;
+    const t = setTimeout(() => {
+      if (textModeRef.current) return;
+      setSettings({ flowTipShown: true });
+      tipToast.current = toast('Text too small? Flowing text lets you scroll and pick your text size.', {
+        action: { label: 'Try it', onClick: () => setTextMode(true) },
+        duration: 9000,
+      });
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [phase]);
 
   // ---- screen wake lock -------------------------------------------------------------------------
   useEffect(() => {
@@ -290,8 +339,8 @@ export function Reader({ bookId }) {
     const n = clamp(Math.round(p), 1, total);
     if (textModeRef.current) {
       setPage(n);
-      setJump((j) => ({ page: n, seq: (j?.seq || 0) + 1 }));
-      savePos({ page: n, top: null, left: null, percent: n / total });
+      setJump((j) => ({ page: n, para: 0, frac: 0, seq: (j?.seq || 0) + 1 }));
+      savePos({ page: n, top: null, left: null, percent: (n - 1) / total, mode: 'text', tpos: [n, 0, 0] });
     } else engineRef.current?.goTo(n);
   }
   function goItem(it) {
@@ -300,18 +349,80 @@ export function Reader({ bookId }) {
     engineRef.current?.goToDest(it.dest);
   }
 
-  function setTextMode(v) {
+  async function setTextMode(v, { offer = true } = {}) {
     if (v === textModeRef.current) return;
-    if (v) {
-      setJump((j) => ({ page: pageRef.current, seq: (j?.seq || 0) + 1 }));
-      setSel(null);
-      setHlPop(null);
-    } else {
-      setTimeout(() => engineRef.current?.goTo(pageRef.current), 30);
-    }
+    const doc = docRef.current;
     stopAuto();
+    setSel(null);
+    setHlPop(null);
+    document.getSelection()?.removeAllRanges();
+    if (v) {
+      // Start at the paragraph at the top of the page you're looking at (the one
+      // filling most of the view, not one just peeking in at the top).
+      const e = engineRef.current;
+      const loc = e?.location;
+      const pg = e?.mostVisiblePage() || loc?.pageNumber || pageRef.current;
+      const top = loc && loc.pageNumber === pg ? loc.top : null;
+      const para = doc ? await paraAtTop(doc, pg, top) : 0;
+      if (tipToast.current) { dismissToast(tipToast.current); tipToast.current = null; }
+      setPage(pg);
+      setJump((j) => ({ page: pg, para, frac: 0, seq: (j?.seq || 0) + 1 }));
+    } else {
+      // Back to the page view at the paragraph you were reading.
+      const a = textPos.current;
+      setTimeout(async () => {
+        const e = engineRef.current;
+        if (!e) return;
+        if (a && doc && a.para >= 0) {
+          const paras = await pageParagraphs(doc, a.page).catch(() => []);
+          e.scrollToTop(a.page, paras[a.para] ? paras[a.para].top + 4 : null);
+        } else e.goTo(pageRef.current);
+      }, 60);
+    }
     setTextModeState(v);
     if (book) updateBook(book.id, { textMode: v });
+    const def = state.settings.reader.defaultMode === 'text';
+    if (offer && v !== def && !offeredDefault.current) {
+      offeredDefault.current = true;
+      toast(v ? 'Flowing text is on for this book' : 'Showing the original pages for this book', {
+        action: { label: 'Use for all books', onClick: () => { setSettings({ reader: { defaultMode: v ? 'text' : 'pages' } }); toast(v ? 'Books will open in flowing text' : 'Books will open as original pages', { kind: 'ok' }); } },
+        duration: 7000,
+      });
+    }
+  }
+
+  function bumpSize(d) {
+    const cur = state.settings.reader.reflow.size;
+    const next = clamp(cur + d, TEXT_MIN, TEXT_MAX);
+    if (next !== cur) setReader({ reflow: { size: next } });
+  }
+
+  function onTextPosition(a) {
+    textPos.current = a;
+    if (a.page !== pageRef.current) setPage(a.page);
+    trackerRef.current?.setPage(a.page);
+    trackerRef.current?.activity();
+    savePos({ page: a.page, top: null, left: null, percent: a.pct, mode: 'text', tpos: [a.page, a.para, Math.round(a.frac * 1000) / 1000] });
+  }
+
+  function onTextScroll(delta) {
+    trackerRef.current?.activity();
+    if (!chrome || panel || sel) return;
+    textScrolled.current += Math.abs(delta);
+    if (textScrolled.current > 56) setChrome(false);
+  }
+
+  function textFind(dir) {
+    const root = textRef.current;
+    const el = root?.querySelector('.textmode');
+    const marks = [...(root?.querySelectorAll('.tm-find') || [])];
+    if (!el || !marks.length) { toast('No matches in the text loaded around you. Use Search to look through the whole book.'); return; }
+    const line = el.getBoundingClientRect().top + el.clientHeight / 2;
+    let i;
+    if (dir > 0) i = marks.findIndex((m) => m.getBoundingClientRect().top > line + 8);
+    else { i = -1; marks.forEach((m, k) => { if (m.getBoundingClientRect().top < line - 8) i = k; }); }
+    if (i < 0) i = dir > 0 ? 0 : marks.length - 1;
+    marks[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
   const setReader = (patch) => setSettings({ reader: patch });
@@ -351,10 +462,26 @@ export function Reader({ bookId }) {
   }
 
   async function addHighlight(color, withNote = false) {
-    const info = sel && !sel.textOnly ? sel : engineRef.current?.selection();
-    if (!info) return;
+    let info;
+    if (textModeRef.current) {
+      // Selected in flowing text: find the same words on the page, so the
+      // highlight also shows in the page view.
+      const t = sel?.textMode ? sel : textSelection(textRef.current);
+      const doc = docRef.current;
+      if (!t || !doc) return;
+      const rects = [];
+      for (const g of t.segs) {
+        const [data, paras] = await Promise.all([getPageText(doc, g.page), pageParagraphs(doc, g.page)]);
+        if (paras[g.para]) rects.push(...paragraphRects(data, g.page, paras[g.para], g.start, g.end));
+      }
+      info = { text: t.text, page: t.page, rects: mergeLineRects(rects), tref: t.segs.map((g) => [g.page, g.para, g.start, g.end]) };
+    } else {
+      info = sel && !sel.textMode ? sel : engineRef.current?.selection();
+      if (!info) return;
+    }
     const n = {
       id: uid(), bookId: book.id, kind: 'highlight', page: info.page, rects: info.rects,
+      ...(info.tref ? { tref: info.tref } : {}),
       text: info.text.slice(0, 6000), color, note: '', chapter: chapterAt(outline, info.page)?.title || '',
       createdAt: Date.now(),
     };
@@ -560,24 +687,37 @@ export function Reader({ bookId }) {
       const eng = engineRef.current;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); return; }
-      if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoom('in'); return; }
-      if (mod && e.key === '-') { e.preventDefault(); zoom('out'); return; }
-      if (mod && e.key === '0') { e.preventDefault(); zoom('auto'); return; }
+      if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); if (k.textMode) bumpSize(1); else zoom('in'); return; }
+      if (mod && e.key === '-') { e.preventDefault(); if (k.textMode) bumpSize(-1); else zoom('out'); return; }
+      if (mod && e.key === '0') { e.preventDefault(); if (k.textMode) setReader({ reflow: { size: 19 } }); else zoom('auto'); return; }
       if (mod) return;
       const paged = eng && eng.layout !== 'scroll';
+      // Space on a focused button presses the button.
+      if (e.key === ' ' && e.target.closest?.('button, a[href], summary, [role="button"], [role="switch"], [role="radio"], [role="tab"], [role="menuitem"]')) return;
+      // Flowing text scrolls by itself when it has focus; otherwise these keys move it from here.
+      const flow = k.textMode && !textRef.current?.contains(e.target) ? textRef.current?.querySelector('.textmode') : null;
+      const flowBy = (dy) => { e.preventDefault(); flow.scrollBy({ top: dy, behavior: 'smooth' }); };
       switch (e.key) {
         case 'ArrowRight': if (!k.textMode) { e.preventDefault(); eng?.nextPage(); } break;
         case 'ArrowLeft': if (!k.textMode) { e.preventDefault(); eng?.prevPage(); } break;
-        case 'PageDown': case ' ': if (paged && !k.textMode) { e.preventDefault(); eng.nextPage(); } break;
-        case 'PageUp': if (paged && !k.textMode) { e.preventDefault(); eng.prevPage(); } break;
+        case 'ArrowDown': if (flow) flowBy(64); break;
+        case 'ArrowUp': if (flow) flowBy(-64); break;
+        case 'PageDown': case ' ':
+          if (paged && !k.textMode) { e.preventDefault(); if (e.key === ' ' && e.shiftKey) eng.prevPage(); else eng.nextPage(); }
+          else if (flow) flowBy((e.key === ' ' && e.shiftKey ? -1 : 1) * flow.clientHeight * 0.85);
+          break;
+        case 'PageUp':
+          if (paged && !k.textMode) { e.preventDefault(); eng.prevPage(); }
+          else if (flow) flowBy(-flow.clientHeight * 0.85);
+          break;
         case 'Home': e.preventDefault(); goPage(1); break;
         case 'End': e.preventDefault(); goPage(k.total); break;
         case 'b': toggleBookmark(); break;
         case 't': setPanel({ type: 'contents' }); break;
         case '/': e.preventDefault(); openSearch(); break;
         case 'f': if (document.fullscreenEnabled) toggleFullscreen(); break;
-        case '+': case '=': zoom('in'); break;
-        case '-': zoom('out'); break;
+        case '+': case '=': if (k.textMode) bumpSize(1); else zoom('in'); break;
+        case '-': if (k.textMode) bumpSize(-1); else zoom('out'); break;
         case 'Escape':
           if (k.hlPop) setHlPop(null);
           else if (k.sel) { document.getSelection()?.removeAllRanges(); setSel(null); }
@@ -622,8 +762,13 @@ export function Reader({ bookId }) {
 
       ${textMode && phase === 'ready' ? html`
         <div class="textmode-wrap" ref=${textRef}>
-          <${TextMode} doc=${docRef.current} startPage=${page} pages=${total} typo=${rs.reflow} jump=${jump} tts=${tts}
-            onPage=${(p) => { setPage(p); trackerRef.current?.setPage(p); savePos({ page: p, top: null, left: null, percent: p / total }); }} />
+          <${TextMode} doc=${docRef.current} pages=${total} typo=${rs.reflow} start=${textStart} jump=${jump} tts=${tts}
+            highlights=${notes.filter((n) => n.kind === 'highlight')} findQuery=${findQ}
+            onPosition=${onTextPosition} onSize=${(n) => setReader({ reflow: { size: n } })}
+            onTap=${() => { if (hlPop) setHlPop(null); else showChrome(!chrome); }}
+            onHighlightTap=${(id, ev) => { setSel(null); setHlPop({ id, x: ev.clientX, y: ev.clientY }); }}
+            onUserScroll=${onTextScroll}
+            onShowOriginal=${(p) => { setTextMode(false, { offer: false }); setTimeout(() => engineRef.current?.goTo(p), 120); }} />
         </div>` : null}
 
       <div class="reader-dim" aria-hidden="true"></div>
@@ -642,6 +787,9 @@ export function Reader({ bookId }) {
           <span class="r-chapter">${chapter?.title || book.author || ''}</span>
         </div>
         <button class="icon-btn hide-narrow" type="button" aria-label="Search this book" onClick=${() => openSearch()}><${Icon} name="search" /></button>
+        <button class=${'icon-btn' + (textMode ? ' on' : '')} type="button" aria-pressed=${String(textMode)}
+          aria-label="Flowing text" title=${textMode ? 'Back to the original pages' : 'Flowing text: scroll and choose your text size'}
+          onClick=${() => setTextMode(!textMode)} disabled=${phase !== 'ready'}><${Icon} name="text" /></button>
         <button class=${'icon-btn' + (isBookmarked ? ' marked' : '')} type="button" aria-pressed=${String(isBookmarked)}
           aria-label=${isBookmarked ? 'Remove bookmark' : 'Bookmark this page'} onClick=${toggleBookmark} disabled=${phase !== 'ready'}>
           <${Icon} name=${isBookmarked ? 'bookmark-fill' : 'bookmark'} />
@@ -652,7 +800,8 @@ export function Reader({ bookId }) {
       </header>
 
       ${findQ && !panel ? html`<${FindBar} query=${findQ} find=${find}
-          onPrev=${() => runFind(findQ, { again: true, previous: true })} onNext=${() => runFind(findQ, { again: true })}
+          onPrev=${() => (textMode ? textFind(-1) : runFind(findQ, { again: true, previous: true }))}
+          onNext=${() => (textMode ? textFind(1) : runFind(findQ, { again: true }))}
           onClose=${closeFind} onOpen=${() => openSearch(findQ)} />` : null}
 
       <footer class="r-bottom" aria-label="Page navigation">
@@ -665,12 +814,22 @@ export function Reader({ bookId }) {
             onInput=${(e) => setScrub(Number(e.currentTarget.value))}
             onChange=${(e) => { const n = Number(e.currentTarget.value); setScrub(null); goPage(n); }} />
         </div>
-        <div class="r-nav">
-          <button class="icon-btn sm" type="button" aria-label="Previous page" onClick=${() => (textMode ? goPage(page - 1) : engineRef.current?.prevPage())}><${Icon} name="chevron-left" /></button>
-          <button class="r-pagebtn" type="button" onClick=${goToPageDialog}>Page ${page} <span>of ${total}</span></button>
-          <span class="r-left">${pct}%${leftInChapter ? ` · ${fmtDuration(leftInChapter * readingPace(), { short: true })} left in chapter` : pagesLeft ? ` · ${fmtDuration(pagesLeft * readingPace(), { short: true })} left` : ''}</span>
-          <button class="icon-btn sm" type="button" aria-label="Next page" onClick=${() => (textMode ? goPage(page + 1) : engineRef.current?.nextPage())}><${Icon} name="chevron-right" /></button>
-        </div>
+        ${textMode ? html`
+          <div class="r-nav">
+            <button class="r-pagebtn" type="button" onClick=${goToPageDialog}>Page ${page} <span>of ${total}</span></button>
+            <span class="r-left">${pct}%${leftInChapter ? ` · ${fmtDuration(leftInChapter * readingPace(), { short: true })} left in chapter` : pagesLeft ? ` · ${fmtDuration(pagesLeft * readingPace(), { short: true })} left` : ''}</span>
+            <div class="fs-ctrl" role="group" aria-label="Text size">
+              <button class="icon-btn sm" type="button" aria-label="Smaller text" disabled=${rs.reflow.size <= TEXT_MIN} onClick=${() => bumpSize(-1)}><span class="fs-a fs-a-sm" aria-hidden="true">A</span></button>
+              <output class="fs-val" aria-live="polite" aria-label="Text size">${rs.reflow.size}</output>
+              <button class="icon-btn sm" type="button" aria-label="Larger text" disabled=${rs.reflow.size >= TEXT_MAX} onClick=${() => bumpSize(1)}><span class="fs-a fs-a-lg" aria-hidden="true">A</span></button>
+            </div>
+          </div>` : html`
+          <div class="r-nav">
+            <button class="icon-btn sm" type="button" aria-label="Previous page" onClick=${() => engineRef.current?.prevPage()}><${Icon} name="chevron-left" /></button>
+            <button class="r-pagebtn" type="button" onClick=${goToPageDialog}>Page ${page} <span>of ${total}</span></button>
+            <span class="r-left">${pct}%${leftInChapter ? ` · ${fmtDuration(leftInChapter * readingPace(), { short: true })} left in chapter` : pagesLeft ? ` · ${fmtDuration(pagesLeft * readingPace(), { short: true })} left` : ''}</span>
+            <button class="icon-btn sm" type="button" aria-label="Next page" onClick=${() => engineRef.current?.nextPage()}><${Icon} name="chevron-right" /></button>
+          </div>`}
       </footer>
 
       <div class="r-mini" aria-hidden="true">${page} / ${total}</div>
@@ -707,8 +866,8 @@ export function Reader({ bookId }) {
         </div>` : null}
 
       ${sel && !panel ? html`<${SelectionBar} sel=${sel}
-          onColor=${sel.textOnly ? null : (c) => addHighlight(c)}
-          onNote=${sel.textOnly ? null : () => addHighlight('yellow', true)}
+          onColor=${(c) => addHighlight(c)}
+          onNote=${() => addHighlight('yellow', true)}
           onCopy=${() => { copyText(sel.text); }}
           onLookup=${() => openLookup(sel.text, { canAsk: aiAvailable(), onAsk: () => openAi({ text: sel.text, page: sel.page }, 'define') })}
           onSearch=${() => { const q = sel.text.slice(0, 80); document.getSelection()?.removeAllRanges(); setSel(null); openSearch(q); }}
@@ -729,7 +888,15 @@ export function Reader({ bookId }) {
           zoomPct=${zoomPct} onZoom=${zoom} onRotate=${rotate} onClose=${() => setPanel(null)} />` : null}
       ${panel?.type === 'search' ? html`<${SearchPanel} doc=${docRef.current} query=${panel.query} onClose=${() => setPanel(null)}
           onQuery=${(q) => runFind(q)}
-          onPick=${(p, q) => { setPanel(null); if (textMode) setTextMode(false); goPage(p); setTimeout(() => runFind(q), 120); }} />` : null}
+          onPick=${(p, q) => {
+            setPanel(null);
+            if (textMode) {
+              setFindQ(q);
+              setPage(p);
+              setJump((j) => ({ page: p, para: 0, frac: 0, seq: (j?.seq || 0) + 1, find: true }));
+              engineRef.current?.find(q);
+            } else { goPage(p); setTimeout(() => runFind(q), 120); }
+          }} />` : null}
       ${panel?.type === 'ai' ? html`<${AiPanel} book=${book} ctx=${panel.ctx} initial=${panel.initial} onClose=${() => setPanel(null)} />` : null}
     </div>`;
 }

@@ -3,7 +3,7 @@
 //
 // When you change any app file, bump VERSION so installed copies update.
 
-const VERSION = 'folio-1.0.1';
+const VERSION = 'folio-1.1.0';
 const SHELL = [
   './',
   './index.html',

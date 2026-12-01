@@ -29,7 +29,7 @@ export function rotateRect([x, y, w, h], rot) {
   }
 }
 
-function mergeLineRects(rects) {
+export function mergeLineRects(rects) {
   const out = [];
   const sorted = [...rects].sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1]);
   for (const r of sorted) {
@@ -146,6 +146,24 @@ export class ReaderEngine {
   }
 
   get page() { return this.viewer.currentPageNumber; }
+  /** The page filling most of the screen (not just the first one peeking in). */
+  mostVisiblePage() {
+    try {
+      const vis = this.viewer._getVisiblePages();
+      let best = null;
+      let bestPx = -1;
+      for (const v of vis.views) {
+        const px = (v.percent / 100) * (v.view?.height || 1);
+        if (px > bestPx) { bestPx = px; best = v.id; }
+      }
+      return best || this.page;
+    } catch {
+      return this.page;
+    }
+  }
+
+  /** { pageNumber, top, left, scale } of the top-left of the view, in PDF units. */
+  get location() { return this.viewer._location || null; }
   get pages() { return this.viewer.pagesCount; }
   get rotation() { return this.viewer.pagesRotation || 0; }
   get scale() { return this.viewer.currentScale; }
@@ -165,6 +183,14 @@ export class ReaderEngine {
   goTo(page) {
     if (!this.ready) return;
     this.viewer.currentPageNumber = clamp(Math.round(page), 1, this.pages);
+  }
+
+  /** Scroll so a point on a page (PDF units from the bottom) sits at the top. */
+  scrollToTop(page, top) {
+    if (!this.ready) return;
+    const n = clamp(Math.round(page), 1, this.pages);
+    if (top == null) { this.viewer.currentPageNumber = n; return; }
+    this.viewer.scrollPageIntoView({ pageNumber: n, destArray: [null, { name: 'XYZ' }, null, top, null], allowNegativeOffset: true });
   }
 
   goToDest(dest) {

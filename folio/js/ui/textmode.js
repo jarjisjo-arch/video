@@ -1,8 +1,14 @@
-// "Text only" mode: the book's words re-flowed into a comfortable column,
-// loaded page by page as you scroll.
+// Flowing text: the book's words re-flowed into one continuous column you can
+// scroll through and resize. Pages load as you go; a sentence cut by a page
+// break is joined back together, with a small page number where the break was.
 
-import { html, useState, useEffect, useRef } from '../lib.js';
+import { html, useState, useEffect, useLayoutEffect, useRef } from '../lib.js';
 import { pageParagraphs } from '../pdf.js';
+import { clamp, fold } from '../util.js';
+
+export const TEXT_MIN = 12;
+export const TEXT_MAX = 40;
+const READ_LINE = 72; // px below the top of the text area where "your place" is measured
 
 let legibleLoaded = false;
 function ensureLegibleFont() {
@@ -14,20 +20,118 @@ function ensureLegibleFont() {
   document.head.append(l);
 }
 
-function markSentence(text, sentence) {
-  if (!sentence) return text;
-  const i = text.indexOf(sentence);
-  if (i < 0) return text;
-  return [text.slice(0, i), html`<mark class="tts-mark">${sentence}</mark>`, text.slice(i + sentence.length)];
+// Does the next page's first paragraph carry on the previous one?
+function continues(prev, next) {
+  if (/[.!?…:;"”’)\]]\s*$/.test(prev)) return false;
+  if (/^[•▪◦*\-–—]\s/.test(next) || /^\(?\d+[.)]\s/.test(next)) return false;
+  return true;
 }
 
-export function TextMode({ doc, startPage, pages, typo, onPage, tts, jump }) {
+function buildFlow(blocks) {
+  const out = [];
+  let prev = null;
+  for (const b of blocks) {
+    if (!b.paras.length) {
+      out.push({ key: `e${b.page}`, type: 'empty', page: b.page, segs: [] });
+      prev = null;
+      continue;
+    }
+    b.paras.forEach((p, i) => {
+      const seg = { page: b.page, para: i, text: p.text, marker: i === 0 };
+      const last = prev?.segs[prev.segs.length - 1];
+      if (i === 0 && prev && prev.type === 'p' && p.type === 'p' && continues(last.text, p.text)) {
+        if (/[A-Za-z]-$/.test(last.text) && /^[a-z]/.test(p.text)) { last.cut = true; seg.tight = true; }
+        prev.segs.push(seg);
+        return;
+      }
+      const node = { key: `${b.page}:${i}`, type: p.type, segs: [seg] };
+      out.push(node);
+      prev = node;
+    });
+  }
+  return out;
+}
+
+// Split text at range boundaries; pieces inside ranges become <mark>s.
+function decorate(text, ranges) {
+  if (!ranges.length) return text;
+  const cuts = new Set([0, text.length]);
+  for (const r of ranges) { cuts.add(clamp(r.a, 0, text.length)); cuts.add(clamp(r.b, 0, text.length)); }
+  const pts = [...cuts].sort((x, y) => x - y);
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (b <= a) continue;
+    const piece = text.slice(a, b);
+    const on = ranges.filter((r) => r.a <= a && r.b >= b);
+    if (!on.length) { out.push(piece); continue; }
+    const hl = on.find((r) => r.id);
+    out.push(html`<mark key=${a} class=${on.map((r) => r.cls).join(' ')} data-id=${hl?.id}>${piece}</mark>`);
+  }
+  return out;
+}
+
+function occurrences(text, query) {
+  const out = [];
+  if (!query) return out;
+  const hay = fold(text);
+  const q = fold(query);
+  if (!q || hay.length !== text.length) {
+    // folding changed the length (rare characters): fall back to a plain search
+    const lo = text.toLowerCase();
+    const ql = query.toLowerCase();
+    for (let i = lo.indexOf(ql); ql && i !== -1; i = lo.indexOf(ql, i + ql.length)) out.push([i, i + ql.length]);
+    return out;
+  }
+  for (let i = hay.indexOf(q); i !== -1; i = hay.indexOf(q, i + q.length)) out.push([i, i + q.length]);
+  return out;
+}
+
+/** The current selection inside flowing text, by paragraph and character. */
+export function textSelection(root) {
+  const sel = document.getSelection();
+  if (!root || !sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  const text = sel.toString().replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  const offsetIn = (el, node, off) => {
+    const r = document.createRange();
+    r.setStart(el, 0);
+    r.setEnd(node, off);
+    return r.toString().length;
+  };
+  const segs = [...root.querySelectorAll('.tm-seg')].filter((el) => range.intersectsNode(el)).map((el) => {
+    const len = el.textContent.length;
+    const start = el.contains(range.startContainer) ? offsetIn(el, range.startContainer, range.startOffset) : 0;
+    const end = el.contains(range.endContainer) ? offsetIn(el, range.endContainer, range.endOffset) : len;
+    return { page: Number(el.dataset.page), para: Number(el.dataset.para), start, end };
+  }).filter((x) => x.end > x.start);
+  if (!segs.length) return null;
+  return { text, segs, page: segs[0].page, bounds: range.getBoundingClientRect() };
+}
+
+export function TextMode({
+  doc, pages, typo, start, jump, tts, highlights = [], findQuery = '',
+  onPosition, onSize, onTap, onHighlightTap, onUserScroll, onShowOriginal,
+}) {
   const ref = useRef(null);
   const [blocks, setBlocks] = useState([]);
-  const range = useRef({ first: startPage, last: startPage - 1 });
+  const range = useRef({ first: 1, last: 0 });
   const gen = useRef(0);
   const busy = useRef(-1); // generation currently loading, -1 when idle
-  const current = useRef(startPage);
+  const anchor = useRef(null); // { page, para, frac }: your place
+  const pending = useRef(null); // place to restore after the next render
+  const pendingFind = useRef(null);
+  const lastReport = useRef('');
+  const lastInput = useRef(0);
+  const lastTop = useRef(0);
+  const programmatic = useRef(0); // when Folio itself last moved the text
+  const typoRef = useRef(typo);
+  typoRef.current = typo;
+  const cb = useRef({});
+  cb.current = { onPosition, onSize, onTap, onHighlightTap, onUserScroll };
 
   useEffect(() => { if (typo.font === 'legible') ensureLegibleFont(); }, [typo.font]);
 
@@ -59,68 +163,276 @@ export function TextMode({ doc, startPage, pages, typo, onPage, tts, jump }) {
     const p = r.first - 1;
     const paras = await pageParagraphs(doc, p);
     if (g !== gen.current) return;
-    const el = ref.current;
-    const before = el.scrollHeight;
-    const top = el.scrollTop;
     r.first = p;
+    pending.current = captureAnchor() || pending.current;
     setBlocks((b) => [{ page: p, paras }, ...b]);
-    requestAnimationFrame(() => {
-      el.scrollTop = top + (el.scrollHeight - before);
-      if (g === gen.current) busy.current = -1;
-    });
+    busy.current = -1;
   };
 
-  // (Re)start at a page: on open, and when the reader jumps elsewhere.
+  // ---- your place ------------------------------------------------------------------
+  function captureAnchor() {
+    const el = ref.current;
+    if (!el) return null;
+    const line = el.getBoundingClientRect().top + READ_LINE;
+    // Your place is the latest piece of text that starts at or above the reading line and
+    // runs past it, like the last page break you've passed in a book. (A page's text often
+    // starts partway along a line that ends the previous page's sentence.) In the gap
+    // between two paragraphs, it's the next piece below.
+    let hit = null;
+    let rect = null;
+    for (const s of el.querySelectorAll('.tm-seg, .tm-empty')) {
+      const r = s.getBoundingClientRect();
+      if (r.top > line + 2) {
+        if (!hit) { hit = s; rect = r; }
+        break;
+      }
+      if (r.bottom > line) { hit = s; rect = r; }
+    }
+    if (!hit) return anchor.current;
+    const a = hit.classList.contains('tm-empty')
+      ? { page: Number(hit.dataset.page), para: -1, frac: 0 }
+      : { page: Number(hit.dataset.page), para: Number(hit.dataset.para), frac: clamp((line - rect.top) / (rect.height || 1), 0, 1) };
+    anchor.current = a;
+    return a;
+  }
+
+  function restoreAnchor(a) {
+    const el = ref.current;
+    if (!el || !a) return false;
+    const target = a.para < 0
+      ? el.querySelector(`.tm-empty[data-page="${a.page}"]`)
+      : el.querySelector(`.tm-seg[data-page="${a.page}"][data-para="${a.para}"]`)
+        || el.querySelector(`.tm-seg[data-page="${a.page}"]`);
+    if (!target) return false;
+    const r = target.getBoundingClientRect();
+    const line = el.getBoundingClientRect().top + READ_LINE;
+    programmatic.current = Date.now();
+    el.scrollTop += r.top + (a.para < 0 ? 0 : a.frac * r.height) - line;
+    anchor.current = a;
+    return true;
+  }
+
+  function report() {
+    const a = anchor.current;
+    if (!a) return;
+    const key = `${a.page}:${a.para}:${a.frac.toFixed(2)}`;
+    if (key === lastReport.current) return;
+    lastReport.current = key;
+    const block = blocksRef.current.find((b) => b.page === a.page);
+    const n = block?.paras.length || 0;
+    const within = n && a.para >= 0 ? (a.para + a.frac) / n : 0;
+    cb.current.onPosition?.({ ...a, pct: clamp((a.page - 1 + within) / pages, 0, 1) });
+  }
+
+  const blocksRef = useRef(blocks);
+  blocksRef.current = blocks;
+
+  // (Re)start at a place: on open, and when the reader jumps elsewhere.
   useEffect(() => {
-    const start = jump?.page || startPage;
+    const target = jump || start || { page: 1, para: 0, frac: 0 };
     gen.current++;
     busy.current = -1;
-    range.current = { first: start, last: start - 1 };
-    current.current = start;
+    range.current = { first: target.page, last: target.page - 1 };
+    anchor.current = { page: target.page, para: target.para ?? 0, frac: target.frac ?? 0 };
+    pending.current = anchor.current;
+    pendingFind.current = jump?.find ? target.page : null;
     setBlocks([]);
     if (ref.current) ref.current.scrollTop = 0;
     loadNext(3);
   }, [doc, jump?.seq]);
 
-  const onScroll = () => {
-    const el = ref.current;
-    if (!el) return;
-    if (el.scrollTop + el.clientHeight > el.scrollHeight - 1400) loadNext(2);
-    if (el.scrollTop < 240) loadPrev();
-    const sections = el.querySelectorAll('.tm-page');
-    let page = null;
-    const limit = el.getBoundingClientRect().top + el.clientHeight * 0.25;
-    for (const s of sections) {
-      if (s.getBoundingClientRect().top <= limit) page = Number(s.dataset.page);
-      else break;
+  // After new text renders: put your place back where it was.
+  useLayoutEffect(() => {
+    if (!blocks.length) return;
+    if (pendingFind.current != null) {
+      const m = ref.current?.querySelector(`.tm-seg[data-page="${pendingFind.current}"] .tm-find`);
+      pendingFind.current = null;
+      if (m) { programmatic.current = Date.now(); m.scrollIntoView({ block: 'center' }); pending.current = null; captureAnchor(); report(); return; }
     }
-    if (page == null && sections[0]) page = Number(sections[0].dataset.page);
-    if (page && page !== current.current) { current.current = page; onPage(page); }
+    if (pending.current) {
+      const a = pending.current;
+      pending.current = null;
+      restoreAnchor(a);
+      report();
+    }
+  }, [blocks]);
+
+  // Resizing text keeps the paragraph you're reading where it was.
+  useLayoutEffect(() => {
+    if (anchor.current) restoreAnchor(anchor.current);
+  }, [typo.size, typo.lineHeight, typo.width, typo.font, typo.align, typo.pageNumbers]);
+
+  // Window resizes and rotation too.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth !== w) { w = el.clientWidth; if (anchor.current) restoreAnchor(anchor.current); }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // ---- scrolling ---------------------------------------------------------------------
+  const raf = useRef(0);
+  const onScroll = () => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      const el = ref.current;
+      if (!el) return;
+      if (el.scrollTop + el.clientHeight > el.scrollHeight - 1600) loadNext(2);
+      if (el.scrollTop < 400) loadPrev();
+      captureAnchor();
+      report();
+      // Only scrolling the reader did themselves (not jumps or restored places).
+      const delta = el.scrollTop - lastTop.current;
+      lastTop.current = el.scrollTop;
+      const now = Date.now();
+      if (now - programmatic.current > 300 && now - lastInput.current < 1200) cb.current.onUserScroll?.(delta);
+    });
+  };
+
+  // ---- size gestures: pinch on touch screens, Ctrl + wheel on computers ----------------
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    let pinch = null;
+    let wheelAcc = 0;
+    const setSize = (s) => {
+      const size = clamp(Math.round(s), TEXT_MIN, TEXT_MAX);
+      if (size !== typoRef.current.size) cb.current.onSize?.(size);
+    };
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+    const start = (e) => {
+      if (e.touches.length !== 2) return;
+      captureAnchor();
+      pinch = { d0: dist(e.touches), size0: typoRef.current.size };
+      e.preventDefault();
+    };
+    const move = (e) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      setSize(pinch.size0 * (dist(e.touches) / pinch.d0));
+    };
+    const end = (e) => { if (e.touches.length < 2) pinch = null; };
+    const wheel = (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      captureAnchor();
+      wheelAcc += e.deltaY;
+      if (Math.abs(wheelAcc) >= 40) {
+        setSize(typoRef.current.size + (wheelAcc < 0 ? 1 : -1));
+        wheelAcc = 0;
+      }
+    };
+    const gesture = (e) => e.preventDefault();
+    const mark = () => { lastInput.current = Date.now(); };
+    for (const t of ['touchstart', 'pointerdown', 'wheel', 'keydown']) el.addEventListener(t, mark, { passive: true });
+    el.addEventListener('touchstart', start, { passive: false });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    el.addEventListener('wheel', wheel, { passive: false });
+    el.addEventListener('gesturestart', gesture);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+      el.removeEventListener('wheel', wheel);
+      el.removeEventListener('gesturestart', gesture);
+      for (const t of ['touchstart', 'pointerdown', 'wheel', 'keydown']) el.removeEventListener(t, mark);
+    };
+  }, []);
+
+  const onClick = (e) => {
+    const sel = document.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+    if (e.target.closest('button, a')) return;
+    const mark = e.target.closest('mark[data-id]');
+    if (mark) { cb.current.onHighlightTap?.(mark.dataset.id, e); return; }
+    cb.current.onTap?.(e);
   };
 
   // Follow the sentence being read aloud.
   useEffect(() => {
     if (!tts?.sentence) return;
-    if (tts.page > range.current.last) loadNext(2);
+    if (tts.page >= range.current.last) loadNext(2);
     const m = ref.current?.querySelector('.tts-mark');
-    m?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (m) {
+      programmatic.current = Date.now() + 600;
+      m.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      setTimeout(() => { captureAnchor(); report(); }, 400);
+    }
   }, [tts?.sentence, tts?.page]);
 
+  // ---- marks: highlights, the spoken sentence, search matches -------------------------
+  const hlByPara = new Map();
+  const addRange = (page, para, r) => {
+    const k = `${page}:${para}`;
+    if (!hlByPara.has(k)) hlByPara.set(k, []);
+    hlByPara.get(k).push(r);
+  };
+  const textOf = new Map();
+  for (const b of blocks) b.paras.forEach((p, i) => textOf.set(`${b.page}:${i}`, p.text));
+  for (const h of highlights) {
+    const cls = `tm-hl hl-${h.color || 'yellow'}`;
+    if (h.tref?.length) {
+      for (const [page, para, a, b] of h.tref) addRange(page, para, { a, b, cls, id: h.id });
+    } else if (h.text) {
+      // made in page view: find its words on that page
+      const want = h.text.replace(/\s+/g, ' ').trim();
+      const pagesToTry = [...new Set((h.rects || []).map((r) => r[0]).concat(h.page))];
+      for (const pg of pagesToTry) {
+        const block = blocks.find((b) => b.page === pg);
+        if (!block) continue;
+        block.paras.forEach((p, i) => {
+          const at = p.text.indexOf(want);
+          if (at !== -1) addRange(pg, i, { a: at, b: at + want.length, cls, id: h.id });
+        });
+      }
+    }
+  }
+
+  const flow = buildFlow(blocks);
   const style = `--tm-size:${typo.size}px;--tm-lh:${typo.lineHeight};`;
+  const segRanges = (s) => {
+    const rs = [...(hlByPara.get(`${s.page}:${s.para}`) || [])];
+    if (tts?.sentence && tts.page === s.page) {
+      const i = s.text.indexOf(tts.sentence);
+      if (i !== -1) rs.push({ a: i, b: i + tts.sentence.length, cls: 'tts-mark' });
+    }
+    for (const [a, b] of occurrences(s.text, findQuery)) rs.push({ a, b, cls: 'tm-find' });
+    return rs;
+  };
+  const segText = (s) => (s.cut ? s.text.slice(0, -1) : s.text);
+
   return html`
-    <div class=${`textmode tm-font-${typo.font} tm-w-${typo.width} tm-align-${typo.align}`} ref=${ref} style=${style}
-      onScroll=${onScroll} tabindex="0" aria-label="Book text">
+    <div class=${`textmode tm-font-${typo.font} tm-w-${typo.width} tm-align-${typo.align}${typo.pageNumbers === false ? ' tm-no-pg' : ''}`}
+      ref=${ref} style=${style} onScroll=${onScroll} onClick=${onClick} tabindex="0" aria-label="Book text">
       <div class="tm-col">
-        ${blocks.map((b) => html`
-          <section key=${b.page} class="tm-page" data-page=${b.page} aria-label=${`Page ${b.page}`}>
-            <p class="tm-marker"><span>Page ${b.page}</span></p>
-            ${b.paras.length ? b.paras.map((p, i) => {
-              const content = tts?.page === b.page ? markSentence(p.text, tts.sentence) : p.text;
-              return p.type === 'h'
-                ? html`<h3 key=${i} class="tm-h">${content}</h3>`
-                : html`<p key=${i}>${content}</p>`;
-            }) : html`<p class="tm-empty">This page has no text to show. It may be a picture or a scanned page.</p>`}
-          </section>`)}
+        ${range.current.first > 1 && blocks.length ? html`<p class="tm-more" aria-hidden="true">· · ·</p>` : null}
+        ${flow.map((node) => {
+          if (node.type === 'empty') {
+            return html`
+              <p key=${node.key} class="tm-empty" data-page=${node.page}>
+                <span class="tm-pg" data-pg=${node.page}></span>
+                <span>Page ${node.page} has no text to show here. It may be a picture or a scanned page.</span>
+                <button type="button" class="link-btn" onClick=${() => onShowOriginal?.(node.page)}>View the original page</button>
+              </p>`;
+          }
+          const Tag = node.type === 'h' ? 'h3' : 'p';
+          return html`
+            <${Tag} key=${node.key} class=${node.type === 'h' ? 'tm-h' : 'tm-p'}>
+              ${node.segs.map((s, j) => [
+                j > 0 && !s.tight ? ' ' : null,
+                s.marker ? html`<span class=${'tm-pg' + (j > 0 && s.tight ? ' tm-pg-tight' : '')} data-pg=${s.page} aria-label=${`Page ${s.page}`}></span>` : null,
+                html`<span class="tm-seg" data-page=${s.page} data-para=${s.para}>${decorate(segText(s), segRanges(s))}</span>`,
+              ])}
+            </${Tag}>`;
+        })}
         ${range.current.last >= pages && blocks.length ? html`<p class="tm-end">End of book</p>` : null}
       </div>
     </div>`;

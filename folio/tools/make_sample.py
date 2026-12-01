@@ -39,12 +39,13 @@ CHAPTERS = [
         ('p', 'Open the <b>Aa</b> panel to choose a layout. <b>Scroll</b> flows pages downward like a web page. <b>Pages</b> shows one page at a time; swipe sideways or tap the left and right edges to turn. <b>Swipe</b> lines the pages up side by side. Turn on <b>two pages side by side</b> for an open-book spread on a tablet or computer.'),
         ('p', 'Pinch to zoom on a phone, or hold Ctrl and scroll on a computer. The slider at the bottom jumps anywhere in the book and shows the chapter as you drag; tap the page number to type one in.'),
         ('p', 'The contents button lists the book’s chapters, a grid of page thumbnails, your bookmarks and your highlights.'),
-        ('tip', 'Keyboard: arrow keys turn pages, B bookmarks, T opens contents, / searches, + and − zoom, F goes full screen, Esc goes back.'),
+        ('tip', 'Keyboard: arrow keys turn pages, B bookmarks, T opens contents, / searches, + and − zoom (or change the text size in flowing text), F goes full screen, Esc goes back.'),
     ]),
     ('Comfortable reading', [
         ('lead', 'Small screens, late nights and long chapters each call for something different.'),
         ('p', 'Pick a page color: <b>Paper</b>, warm <b>Sepia</b>, soft <b>Dusk</b>, or true-black <b>Night</b> for dark rooms. Brightness dims the page without touching your phone’s settings, and Warmth adds an amber night-light tint.'),
-        ('p', '<b>Text only</b> mode lifts the words out of the PDF and re-flows them into a single column, so a page designed for paper becomes easy to read on a phone. Choose the typeface, size, line spacing, margins and alignment.'),
+        ('p', '<b>Flowing text</b> lifts the words out of the PDF and lays them out as one continuous column that you simply scroll, so a page designed for paper becomes easy to read on a phone. Tap the lines button at the top of the screen to switch it on or off.'),
+        ('p', 'Make the words as large or as small as you like with <b>A−</b> and <b>A+</b> at the bottom, the slider in the <b>Aa</b> panel, or by pinching the text. Your place stays put while the size changes. Small numbers in the text show where each original page begins, and highlights, notes, search and Read aloud all work as usual. The <b>Aa</b> panel also sets the typeface, line spacing, margins and alignment, and can open every book in flowing text.'),
         ('p', '<b>Auto-scroll</b> moves the text at a steady pace you set; touch the page to pause. Folio can also keep the screen awake while a book is open.'),
     ]),
     ('Highlights, notes and bookmarks', [
@@ -56,7 +57,7 @@ CHAPTERS = [
     ]),
     ('Listening', [
         ('lead', 'Let Folio read to you while you cook, walk or rest your eyes.'),
-        ('p', 'Choose <b>Read aloud</b> from the ⋯ menu, or select a passage and tap <b>Read</b>. Folio reads sentence by sentence and turns the pages for you. In Text only mode, the sentence being read is highlighted as it goes.'),
+        ('p', 'Choose <b>Read aloud</b> from the ⋯ menu, or select a passage and tap <b>Read</b>. Folio reads sentence by sentence and turns the pages for you. In flowing text, the sentence being read is highlighted as it goes.'),
         ('p', 'Change the voice and the speed, skip back or forward a sentence, and set a sleep timer for 10 to 60 minutes or for the end of the chapter.'),
     ]),
     ('Covers and shelves', [

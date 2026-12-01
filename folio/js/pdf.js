@@ -167,6 +167,7 @@ export async function getOutline(doc) {
 // ---- text ----------------------------------------------------------------------
 
 const textCache = new WeakMap();
+const paraCache = new WeakMap();
 
 export function getPageText(doc, pageNumber) {
   let m = textCache.get(doc);
@@ -174,8 +175,8 @@ export function getPageText(doc, pageNumber) {
   if (!m.has(pageNumber)) {
     m.set(pageNumber, doc.getPage(pageNumber).then(async (page) => {
       const tc = await page.getTextContent();
-      return { items: tc.items, view: page.view };
-    }).catch(() => ({ items: [], view: [0, 0, 612, 792] })));
+      return { items: tc.items, styles: tc.styles || {}, view: page.view, rotate: page.rotate || 0 };
+    }).catch(() => ({ items: [], styles: {}, view: [0, 0, 612, 792], rotate: 0 })));
   }
   return m.get(pageNumber);
 }
@@ -197,26 +198,28 @@ export async function pagePlainText(doc, pageNumber) {
 
 /**
  * Rebuild readable paragraphs from positioned text. Returns
- * [{ type: 'h' | 'p', text }]. Works for ordinary text PDFs; scanned pages
- * have no text and return [].
+ * [{ type: 'h' | 'p', text, top, i0, i1 }]: `top` is the PDF y of the
+ * paragraph's first line and i0..i1 the text items it came from. Works for
+ * ordinary text PDFs; scanned pages have no text and return [].
  */
 export function buildParagraphs(items, view) {
   const lines = [];
   let cur = null;
-  for (const it of items) {
-    if (typeof it.str !== 'string') continue;
+  items.forEach((it, idx) => {
+    if (typeof it.str !== 'string') return;
     const [a, b, c, d, x, y] = it.transform;
     const size = Math.hypot(c, d) || Math.hypot(a, b) || it.height || 10;
     if (it.str.trim()) {
-      if (!cur) cur = { text: '', x, y, size, endX: x };
+      if (!cur) cur = { text: '', x, y, size, endX: x, i0: idx, i1: idx };
       cur.text += it.str;
       cur.size = Math.max(cur.size, size);
       cur.endX = Math.max(cur.endX, x + (it.width || 0));
+      cur.i1 = idx;
     } else if (cur && it.str) {
       cur.text += it.str;
     }
     if (it.hasEOL && cur) { lines.push(cur); cur = null; }
-  }
+  });
   if (cur) lines.push(cur);
   const clean = lines.map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() })).filter((l) => l.text);
   if (!clean.length) return [];
@@ -254,7 +257,8 @@ export function buildParagraphs(items, view) {
       if (prev.endX < right - body * 5 && /[.!?:"”’)]$/.test(prev.text)) brk = true;
       if (heading !== (p.type === 'h')) brk = true;
     }
-    if (brk) { p = { type: heading ? 'h' : 'p', text: '' }; paras.push(p); }
+    if (brk) { p = { type: heading ? 'h' : 'p', text: '', top: L.y + L.size, i0: L.i0, i1: L.i1 }; paras.push(p); }
+    p.i1 = L.i1;
     if (!p.text) p.text = L.text;
     else if (/[A-Za-z]-$/.test(p.text) && /^[a-z]/.test(L.text)) p.text = p.text.slice(0, -1) + L.text;
     else p.text += ' ' + L.text;
@@ -262,7 +266,87 @@ export function buildParagraphs(items, view) {
   return paras.filter((x) => x.text.trim());
 }
 
-export async function pageParagraphs(doc, pageNumber) {
-  const { items, view } = await getPageText(doc, pageNumber);
-  return buildParagraphs(items, view);
+export function pageParagraphs(doc, pageNumber) {
+  let m = paraCache.get(doc);
+  if (!m) { m = new Map(); paraCache.set(doc, m); }
+  if (!m.has(pageNumber)) {
+    m.set(pageNumber, getPageText(doc, pageNumber).then(({ items, view }) => buildParagraphs(items, view)));
+  }
+  return m.get(pageNumber);
+}
+
+// ---- from paragraph text back to the page ------------------------------------------
+
+// Which text item and character each character of a paragraph came from.
+function alignParagraph(para, items) {
+  if (para._map) return para._map;
+  const map = new Array(para.text.length).fill(null);
+  let it = para.i0;
+  let ci = 0;
+  for (let k = 0; k < para.text.length; k++) {
+    const ch = para.text[k];
+    if (/\s/.test(ch)) continue;
+    while (it <= para.i1) {
+      const str = items[it]?.str || '';
+      if (ci >= str.length) { it++; ci = 0; continue; }
+      if (str[ci] === ch) { map[k] = [it, ci]; ci++; break; }
+      ci++; // spaces, soft hyphens and hyphens removed when lines were joined
+    }
+  }
+  Object.defineProperty(para, '_map', { value: map });
+  return map;
+}
+
+let measureCtx = null;
+function widthFraction(str, n, family) {
+  if (n <= 0) return 0;
+  if (n >= str.length) return 1;
+  measureCtx ||= document.createElement('canvas').getContext('2d');
+  measureCtx.font = `100px ${family || 'serif'}`;
+  const all = measureCtx.measureText(str).width;
+  return all > 0 ? measureCtx.measureText(str.slice(0, n)).width / all : n / str.length;
+}
+
+function rotateFrac([x, y, w, h], rot) {
+  switch (((rot % 360) + 360) % 360) {
+    case 90: return [1 - y - h, x, h, w];
+    case 180: return [1 - x - w, 1 - y - h, w, h];
+    case 270: return [y, 1 - x - w, h, w];
+    default: return [x, y, w, h];
+  }
+}
+
+/**
+ * Rectangles (fractions of the page as displayed) covering characters
+ * start..end of a paragraph: [[page, x, y, w, h], ...], one per text piece.
+ */
+export function paragraphRects(textData, page, para, start, end) {
+  const { items, styles, view, rotate } = textData;
+  const map = alignParagraph(para, items);
+  const spans = new Map();
+  for (let k = Math.max(0, start); k < Math.min(end, map.length); k++) {
+    const m = map[k];
+    if (!m) continue;
+    const cur = spans.get(m[0]);
+    if (!cur) spans.set(m[0], [m[1], m[1]]);
+    else { cur[0] = Math.min(cur[0], m[1]); cur[1] = Math.max(cur[1], m[1]); }
+  }
+  const [vx0, vy0, vx1, vy1] = view;
+  const W = vx1 - vx0 || 1;
+  const H = vy1 - vy0 || 1;
+  const out = [];
+  for (const [idx, [a, b]] of spans) {
+    const it = items[idx];
+    const [ta, tb, tc, td, x, y] = it.transform;
+    if (Math.abs(tb) > 0.01 || Math.abs(tc) > 0.01 || !it.str) continue; // rotated text
+    const size = Math.abs(td) || it.height || Math.abs(ta) || 10;
+    const family = styles?.[it.fontName]?.fontFamily;
+    const x0 = x + (it.width || 0) * widthFraction(it.str, a, family);
+    const x1 = x + (it.width || 0) * widthFraction(it.str, b + 1, family);
+    const top = y + size * 0.9;
+    const bot = y - size * 0.24;
+    const r = rotateFrac([(x0 - vx0) / W, (vy1 - top) / H, (x1 - x0) / W, (top - bot) / H], rotate || 0);
+    if (r[2] > 0 && r[3] > 0) out.push([page, ...r]);
+  }
+  return out;
 }

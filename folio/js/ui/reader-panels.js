@@ -7,6 +7,7 @@ import { renderPageCanvas } from '../pdf.js';
 import { searchDoc } from '../reader/search.js';
 import { canvasToBlob, clamp, fmtShortDate } from '../util.js';
 import { isTouch } from '../platform.js';
+import { TEXT_MIN, TEXT_MAX } from './textmode.js';
 
 export const HL_COLORS = [
   { id: 'yellow', label: 'Yellow' },
@@ -175,29 +176,38 @@ export function DisplayPanel({ settings, set, textMode, setTextMode, zoomPct, on
       <div class="disp-section">
         <h3 class="disp-h">Reading mode</h3>
         <${Segmented} label="Reading mode" size="full" value=${textMode ? 'text' : 'page'} onChange=${(v) => setTextMode(v === 'text')}
-          options=${[{ value: 'page', label: 'Original pages', icon: 'single-page' }, { value: 'text', label: 'Text only', icon: 'text' }]} />
-        <p class="disp-hint">${textMode ? 'Text only re-flows the words so they fit your screen. Pictures and layout are left out.' : 'Shows each page exactly as it was printed.'}</p>
+          options=${[{ value: 'page', label: 'Original pages', icon: 'single-page' }, { value: 'text', label: 'Flowing text', icon: 'text' }]} />
+        <p class="disp-hint">${textMode
+          ? 'One continuous column you scroll through, in the text size you choose. Pictures and page layout are left out.'
+          : 'Each page exactly as it was printed. Switch to flowing text to scroll and resize the words.'}</p>
+        <${Switch} id="rd-default-flow" label="Open every book in flowing text" checked=${r.defaultMode === 'text'}
+          onChange=${(v) => set({ defaultMode: v ? 'text' : 'pages' })} />
       </div>
 
       ${textMode ? html`
         <div class="disp-section">
-          <h3 class="disp-h">Text</h3>
+          <h3 class="disp-h">Text size</h3>
+          <div class="size-row">
+            <button class="icon-btn sm" type="button" aria-label="Smaller text" disabled=${reflow.size <= TEXT_MIN}
+              onClick=${() => set({ reflow: { size: clamp(reflow.size - 1, TEXT_MIN, TEXT_MAX) } })}><span class="fs-a fs-a-sm" aria-hidden="true">A</span></button>
+            <input id="rd-text-size" type="range" min=${TEXT_MIN} max=${TEXT_MAX} step="1" value=${reflow.size} aria-label="Text size"
+              onInput=${(e) => set({ reflow: { size: Number(e.currentTarget.value) } })} />
+            <button class="icon-btn sm" type="button" aria-label="Larger text" disabled=${reflow.size >= TEXT_MAX}
+              onClick=${() => set({ reflow: { size: clamp(reflow.size + 1, TEXT_MIN, TEXT_MAX) } })}><span class="fs-a fs-a-lg" aria-hidden="true">A</span></button>
+            <output class="fs-val">${reflow.size}</output>
+          </div>
+          <p class="disp-hint">You can also pinch the text, or use Ctrl and + or − on a keyboard.</p>
+          <h3 class="disp-h">Typeface</h3>
           <${Segmented} label="Font" size="full" value=${reflow.font} onChange=${(v) => set({ reflow: { font: v } })}
             options=${[{ value: 'serif', label: 'Literata' }, { value: 'sans', label: 'Figtree' }, { value: 'legible', label: 'Hyperlegible' }]} />
-          <div class="stepper-row">
-            <span>Size</span>
-            <div class="stepper">
-              <button class="icon-btn sm" type="button" aria-label="Smaller text" onClick=${() => set({ reflow: { size: clamp(reflow.size - 1, 13, 32) } })}><${Icon} name="minus" /></button>
-              <output>${reflow.size}</output>
-              <button class="icon-btn sm" type="button" aria-label="Larger text" onClick=${() => set({ reflow: { size: clamp(reflow.size + 1, 13, 32) } })}><${Icon} name="plus" /></button>
-            </div>
-          </div>
           <${Segmented} label="Line spacing" size="full" value=${String(reflow.lineHeight)} onChange=${(v) => set({ reflow: { lineHeight: Number(v) } })}
             options=${[{ value: '1.4', label: 'Tight' }, { value: '1.65', label: 'Normal' }, { value: '1.95', label: 'Loose' }]} />
           <${Segmented} label="Margins" size="full" value=${reflow.width} onChange=${(v) => set({ reflow: { width: v } })}
             options=${[{ value: 'narrow', label: 'Narrow column' }, { value: 'medium', label: 'Medium' }, { value: 'wide', label: 'Wide' }]} />
           <${Segmented} label="Alignment" size="full" value=${reflow.align} onChange=${(v) => set({ reflow: { align: v } })}
             options=${[{ value: 'left', label: 'Left aligned' }, { value: 'justify', label: 'Justified' }]} />
+          <${Switch} id="rd-page-numbers" label="Show page numbers in the text" hint="Small numbers mark where each printed page begins."
+            checked=${reflow.pageNumbers !== false} onChange=${(v) => set({ reflow: { pageNumbers: v } })} />
         </div>` : html`
         <div class="disp-section">
           <h3 class="disp-h">Layout</h3>

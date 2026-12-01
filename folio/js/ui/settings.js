@@ -12,6 +12,7 @@ import {
 } from '../platform.js';
 import { fmtBytes, plural } from '../util.js';
 import { Brand } from './app.js';
+import { TEXT_MIN, TEXT_MAX } from './textmode.js';
 
 const VERSION = '1.0.0';
 
@@ -91,7 +92,25 @@ export function Settings() {
 
         <${Section} title="Reading" id="set-reading">
           <div class="set-row">
-            <span class="set-label">Layout</span>
+            <span class="set-label">Open books in</span>
+            <${Segmented} label="Open books in" value=${r.defaultMode || 'pages'} onChange=${(v) => setReader({ defaultMode: v })}
+              options=${[{ value: 'pages', label: 'Original pages' }, { value: 'text', label: 'Flowing text' }]} />
+          </div>
+          <div class="set-row">
+            <span class="set-label">Flowing text size</span>
+            <div class="size-row size-row-compact">
+              <button class="icon-btn sm" type="button" aria-label="Smaller text" disabled=${r.reflow.size <= TEXT_MIN}
+                onClick=${() => setReader({ reflow: { size: Math.max(TEXT_MIN, r.reflow.size - 1) } })}><span class="fs-a fs-a-sm" aria-hidden="true">A</span></button>
+              <input id="set-text-size" type="range" min=${TEXT_MIN} max=${TEXT_MAX} step="1" value=${r.reflow.size} aria-label="Flowing text size"
+                onInput=${(e) => setReader({ reflow: { size: Number(e.currentTarget.value) } })} />
+              <button class="icon-btn sm" type="button" aria-label="Larger text" disabled=${r.reflow.size >= TEXT_MAX}
+                onClick=${() => setReader({ reflow: { size: Math.min(TEXT_MAX, r.reflow.size + 1) } })}><span class="fs-a fs-a-lg" aria-hidden="true">A</span></button>
+              <output class="fs-val">${r.reflow.size}</output>
+            </div>
+          </div>
+          <p class="set-text set-hint">Flowing text re-flows a PDF’s words into one column you scroll through, at the size you choose. Pictures and page layout are left out. Switch any book with the lines button at the top of the reader.</p>
+          <div class="set-row">
+            <span class="set-label">Original pages layout</span>
             <${Segmented} label="Layout" value=${r.layout} onChange=${(v) => setReader({ layout: v })}
               options=${[{ value: 'scroll', label: 'Scroll' }, { value: 'paged', label: 'Pages' }, { value: 'horizontal', label: 'Swipe' }]} />
           </div>
