@@ -1,8 +1,9 @@
 // Builds the claude.ai-hosted version of Folio into a folder:
 //   page.html        page content (claude.ai adds the doctype, head and body)
 //   js/app.js        all app modules bundled into one file
-//   vendor/pdfjs/…   PDF.js, its worker, character maps and fonts
 //   samples/…        the sample guide
+// PDF.js itself is loaded from jsDelivr (pinned to the vendored version),
+// one of the script hosts claude.ai allows.
 //
 // Usage: npm i -D esbuild && node tools/build-artifact.mjs [outDir]
 
@@ -24,15 +25,13 @@ await build({
   minify: true,
   target: ['es2020', 'safari14'],
   legalComments: 'eof',
+  define: { __FOLIO_PDFJS_CDN__: 'true' },
   outfile: path.join(out, 'js/app.js'),
   logLevel: 'warning',
 });
 
 const copy = (rel) => fs.cpSync(path.join(root, rel), path.join(out, rel), { recursive: true });
-for (const rel of [
-  'vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js', 'vendor/pdfjs/pdf_viewer.min.js', 'vendor/pdfjs/pdf_viewer.css',
-  'vendor/pdfjs/images', 'vendor/pdfjs/cmaps', 'vendor/pdfjs/standard_fonts', 'samples/reading-with-folio.pdf',
-]) copy(rel);
+copy('samples/reading-with-folio.pdf');
 
 // The page: title, viewport promise, fonts, inlined styles, the splash, and the app.
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

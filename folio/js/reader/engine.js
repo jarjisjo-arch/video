@@ -7,7 +7,6 @@ import { prefersReducedMotion } from '../platform.js';
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 6;
-const IMAGES = new URL('vendor/pdfjs/images/', document.baseURI).href;
 const MOBILE = matchMedia('(pointer: coarse)').matches;
 
 // ---- rect helpers (fractions of the page box) ------------------------------------
@@ -96,7 +95,7 @@ export class ReaderEngine {
       removePageBorders: true,
       annotationMode: lib.AnnotationMode.ENABLE,
       annotationEditorMode: lib.AnnotationEditorType.DISABLE,
-      imageResourcesPath: IMAGES,
+      imageResourcesPath: '', // note icons are drawn by css/app.css
       maxCanvasPixels: MOBILE ? 5_242_880 : 16_777_216,
       l10n: V.NullL10n,
     });

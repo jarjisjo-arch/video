@@ -3,7 +3,7 @@
 //
 // When you change any app file, bump VERSION so installed copies update.
 
-const VERSION = 'folio-1.0.0';
+const VERSION = 'folio-1.0.1';
 const SHELL = [
   './',
   './index.html',
@@ -47,7 +47,6 @@ const SHELL = [
   './vendor/pdfjs/pdf.min.js',
   './vendor/pdfjs/pdf.worker.min.js',
   './vendor/pdfjs/pdf_viewer.min.js',
-  './vendor/pdfjs/pdf_viewer.css',
   './samples/reading-with-folio.pdf',
 ];
 const FONTS = 'folio-fonts';

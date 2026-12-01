@@ -3,8 +3,16 @@
 
 import { canvasToBlob } from './util.js';
 
-// Resolved against the page, so it works bundled or not, self-hosted or hosted.
-const BASE = new URL('vendor/pdfjs/', document.baseURI);
+// Where PDF.js comes from. The self-hosted app ships its own copy (works
+// offline); the claude.ai build loads the same version from jsDelivr, which
+// that host allows for scripts.
+/* global __FOLIO_PDFJS_CDN__ */
+const USE_CDN = typeof __FOLIO_PDFJS_CDN__ !== 'undefined' && __FOLIO_PDFJS_CDN__;
+const LOCAL = new URL('vendor/pdfjs/', document.baseURI).href;
+const JSD = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/';
+const SRC = USE_CDN
+  ? { lib: JSD + 'build/pdf.min.js', worker: JSD + 'build/pdf.worker.min.js', viewer: JSD + 'web/pdf_viewer.js', cmaps: null, fonts: null }
+  : { lib: LOCAL + 'pdf.min.js', worker: LOCAL + 'pdf.worker.min.js', viewer: LOCAL + 'pdf_viewer.min.js', cmaps: LOCAL + 'cmaps/', fonts: LOCAL + 'standard_fonts/' };
 const RANGE_THRESHOLD = 48 * 1024 * 1024; // stream very large files in slices
 
 let loading = null;
@@ -14,34 +22,19 @@ function loadScript(src) {
     const s = document.createElement('script');
     s.src = src;
     s.async = false;
+    s.crossOrigin = 'anonymous';
     s.onload = () => resolve();
     s.onerror = () => reject(new Error('Could not load the PDF engine. Check your connection and try again.'));
     document.head.append(s);
   });
 }
 
-function loadStyle(href) {
-  return new Promise((resolve) => {
-    if (document.querySelector(`link[data-pdfjs]`)) { resolve(); return; }
-    const l = document.createElement('link');
-    l.rel = 'stylesheet';
-    l.href = href;
-    l.dataset.pdfjs = '1';
-    l.onload = () => resolve();
-    l.onerror = () => resolve();
-    document.head.prepend(l);
-  });
-}
-
 export function ensurePdfjs() {
   if (globalThis.pdfjsLib && globalThis.pdfjsViewer) return Promise.resolve(globalThis.pdfjsLib);
   loading ||= (async () => {
-    await Promise.all([
-      loadStyle(new URL('pdf_viewer.css', BASE).href),
-      globalThis.pdfjsLib ? null : loadScript(new URL('pdf.min.js', BASE).href),
-    ]);
-    globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.js', BASE).href;
-    if (!globalThis.pdfjsViewer) await loadScript(new URL('pdf_viewer.min.js', BASE).href);
+    if (!globalThis.pdfjsLib) await loadScript(SRC.lib);
+    globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = SRC.worker;
+    if (!globalThis.pdfjsViewer) await loadScript(SRC.viewer);
     return globalThis.pdfjsLib;
   })().catch((e) => { loading = null; throw e; });
   return loading;
@@ -49,9 +42,8 @@ export function ensurePdfjs() {
 
 export function docParams(extra = {}) {
   return {
-    cMapUrl: new URL('cmaps/', BASE).href,
-    cMapPacked: true,
-    standardFontDataUrl: new URL('standard_fonts/', BASE).href,
+    ...(SRC.cmaps ? { cMapUrl: SRC.cmaps, cMapPacked: true } : {}),
+    ...(SRC.fonts ? { standardFontDataUrl: SRC.fonts } : {}),
     // Never let a document run code (CVE-2024-4367 hardening).
     isEvalSupported: false,
     enableXfa: false,
