@@ -1,0 +1,173 @@
+// Book details: edit title and author, rating, status, shelves, tags and
+// your own notes; see this book's numbers; delete or export.
+
+import { html, useState, useEffect } from '../lib.js';
+import { Icon } from '../icons.js';
+import { useStore, updateBook, createShelf, getNotes, getDays, bookPercent, loadBookFile } from '../store.js';
+import { Sheet, Segmented, Stars, pushOverlay, toast, promptDialog } from './overlay.js';
+import { Cover, Stroke, confirmDeleteBook, openBookAction, openCoverAction } from './books.js';
+import { aggregate, bookTime, readingPace } from '../stats.js';
+import { exportNotes } from '../export.js';
+import { showNotebookFor } from './notebook.js';
+import { go } from './app.js';
+import { saveBlob, canSaveFiles } from '../platform.js';
+import { fmtDate, fmtRelative, fmtDuration, fmtBytes, plural, sanitizeFilename } from '../util.js';
+
+export function openBookSheet(id) {
+  pushOverlay((close) => html`<${BookSheet} id=${id} close=${close} />`);
+}
+
+function BookSheet({ id, close }) {
+  const s = useStore();
+  const book = s.books.get(id);
+  const [title, setTitle] = useState(book?.title || '');
+  const [author, setAuthor] = useState(book?.author || '');
+  const [desc, setDesc] = useState(book?.description || '');
+  const [tag, setTag] = useState('');
+  const [time, setTime] = useState(null);
+  const [notes, setNotes] = useState(null);
+
+  useEffect(() => { if (!book) close(); }, [!!book]);
+  useEffect(() => {
+    let alive = true;
+    getDays().then((d) => { if (alive) setTime(bookTime(aggregate(d), id)); }).catch(() => {});
+    getNotes(id).then((n) => { if (alive) setNotes(n); }).catch(() => {});
+    return () => { alive = false; };
+  }, [id]);
+  if (!book) return null;
+
+  const commit = (patch) => {
+    const changed = Object.entries(patch).some(([k, v]) => book[k] !== v);
+    if (changed) updateBook(id, patch);
+  };
+  const saveTitle = () => { const t = title.trim(); if (!t) { setTitle(book.title); return; } commit({ title: t }); };
+  const addTag = (e) => {
+    e?.preventDefault();
+    const t = tag.trim().replace(/^#/, '');
+    if (!t) return;
+    if (!book.tags.some((x) => x.toLowerCase() === t.toLowerCase())) updateBook(id, { tags: [...book.tags, t] });
+    setTag('');
+  };
+  const toggleShelf = (sid) => {
+    updateBook(id, { shelves: book.shelves.includes(sid) ? book.shelves.filter((x) => x !== sid) : [...book.shelves, sid] });
+  };
+  const newShelf = async () => {
+    const r = await promptDialog({ title: 'New shelf', label: 'Shelf name', placeholder: 'For example: Philosophy', confirmLabel: 'Create' });
+    if (r?.value?.trim()) {
+      const sh = createShelf(r.value);
+      updateBook(id, { shelves: [...book.shelves, sh.id] });
+    }
+  };
+  const del = async () => { if (await confirmDeleteBook(book)) close(); };
+  const download = async () => {
+    try {
+      const blob = await loadBookFile(book);
+      if (!blob) { toast('The PDF isn’t on this device.', { kind: 'error' }); return; }
+      const name = book.fileName && /\.pdf$/i.test(book.fileName) ? book.fileName : `${sanitizeFilename(book.title)}.pdf`;
+      if (await saveBlob(blob, name)) toast('Saved a copy of the PDF', { kind: 'ok' });
+    } catch (e) { toast(e.message, { kind: 'error' }); }
+  };
+  const showNotes = () => { showNotebookFor(id); close(); go('notebook'); };
+
+  const pct = bookPercent(book);
+  const shelves = [...s.shelves.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const highlights = notes?.filter((n) => n.kind === 'highlight').length ?? 0;
+  const bookmarks = notes?.filter((n) => n.kind === 'bookmark').length ?? 0;
+  const page = book.progress?.page || 1;
+  const left = Math.max(0, book.pages - page);
+  const fileLine = s.mode === 'cloud' ? {
+    cloud: 'The PDF is saved in your account, so it opens on all your devices.',
+    uploading: 'Uploading the PDF to your account…',
+    device: book.fileNote === 'too-large' ? 'This PDF is over 20 MB, so it stays on the device you added it from.' : 'This PDF is only on the device you added it from.',
+  }[book.fileState] : null;
+
+  return html`
+    <${Sheet} title="Book details" size="lg" onClose=${close} cls="book-sheet"
+      footer=${html`
+        <button class="btn btn-danger-quiet" type="button" onClick=${del}><${Icon} name="trash" /><span>Delete</span></button>
+        <span class="spacer"></span>
+        ${canSaveFiles() ? html`<button class="btn btn-quiet hide-narrow" type="button" onClick=${download}><${Icon} name="download" /><span>Save PDF</span></button>` : null}
+        <button class="btn btn-primary" type="button" onClick=${() => { close(); openBookAction(id); }}>
+          <${Icon} name="book-open" /><span>${book.status === 'new' ? 'Start reading' : book.status === 'finished' ? 'Read again' : 'Continue'}</span>
+        </button>`}>
+      <div class="bd">
+        <div class="bd-side">
+          <button class="bd-cover" type="button" onClick=${() => openCoverAction(id)} aria-label="Change cover">
+            <${Cover} book=${book} size="lg" />
+            <span class="bd-cover-edit"><${Icon} name="image" />Change cover</span>
+          </button>
+          <div class="bd-progress">
+            <${Stroke} value=${pct} label=${`${pct}% read`} />
+            <span>${book.status === 'finished' ? 'Finished' : book.status === 'new' ? 'Not started' : `${pct}% · page ${page} of ${book.pages}`}</span>
+          </div>
+        </div>
+        <div class="bd-main">
+          <label class="field" for="bd-title">
+            <span class="field-label">Title</span>
+            <input id="bd-title" class="input bd-title" value=${title} onInput=${(e) => setTitle(e.currentTarget.value)} onBlur=${saveTitle}
+              onKeyDown=${(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+          </label>
+          <label class="field" for="bd-author">
+            <span class="field-label">Author</span>
+            <input id="bd-author" class="input" value=${author} placeholder="Unknown author" onInput=${(e) => setAuthor(e.currentTarget.value)}
+              onBlur=${() => commit({ author: author.trim() })} onKeyDown=${(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+          </label>
+          <div class="bd-inline">
+            <${Stars} value=${book.rating} onChange=${(v) => updateBook(id, { rating: v })} />
+            <button type="button" class=${'btn btn-sm' + (book.favorite ? ' is-fav' : '')} aria-pressed=${String(book.favorite)}
+              onClick=${() => updateBook(id, { favorite: !book.favorite })}>
+              <${Icon} name=${book.favorite ? 'heart-fill' : 'heart'} /><span>${book.favorite ? 'Favorite' : 'Add to favorites'}</span>
+            </button>
+          </div>
+          <div class="field">
+            <span class="field-label">Status</span>
+            <${Segmented} label="Status" size="full" value=${book.status} onChange=${(v) => {
+              const patch = { status: v };
+              if (v === 'new') patch.progress = { page: 1, percent: 0 };
+              updateBook(id, patch);
+            }} options=${[{ value: 'new', label: 'Not started' }, { value: 'reading', label: 'Reading' }, { value: 'finished', label: 'Finished' }]} />
+          </div>
+
+          <dl class="bd-facts">
+            <div><dt>Time spent</dt><dd>${time ? fmtDuration(time.ms) : '…'}</dd></div>
+            <div><dt>Last read</dt><dd>${book.openedAt ? fmtRelative(book.openedAt) : 'Not yet'}</dd></div>
+            ${book.status === 'reading' && left ? html`<div><dt>Time left</dt><dd>About ${fmtDuration(left * readingPace())}</dd></div>` : null}
+            ${book.finishedAt ? html`<div><dt>Finished</dt><dd>${fmtDate(book.finishedAt)}</dd></div>` : null}
+            <div><dt>Added</dt><dd>${fmtDate(book.addedAt)}</dd></div>
+            <div><dt>Length</dt><dd>${plural(book.pages, 'page')}${book.size ? ` · ${fmtBytes(book.size)}` : ''}</dd></div>
+            <div><dt>Your marks</dt><dd>${notes ? html`<button class="link-btn" type="button" onClick=${showNotes} disabled=${!highlights && !bookmarks}>${plural(highlights, 'highlight')}, ${plural(bookmarks, 'bookmark')}</button>` : '…'}</dd></div>
+          </dl>
+          ${notes && highlights + bookmarks > 0 && canSaveFiles() ? html`<button class="btn btn-sm" type="button" onClick=${() => exportNotes(book, notes)}><${Icon} name="download" /><span>Export highlights and notes</span></button>` : null}
+
+          <div class="field">
+            <span class="field-label">Shelves</span>
+            <div class="chip-set">
+              ${shelves.map((sh) => html`
+                <button key=${sh.id} type="button" class=${'chip' + (book.shelves.includes(sh.id) ? ' on' : '')} aria-pressed=${String(book.shelves.includes(sh.id))} onClick=${() => toggleShelf(sh.id)}>
+                  ${book.shelves.includes(sh.id) ? html`<${Icon} name="check" />` : null}<span>${sh.name}</span>
+                </button>`)}
+              <button type="button" class="chip chip-add" onClick=${newShelf}><${Icon} name="plus" /><span>New shelf</span></button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Tags</span>
+            <div class="chip-set">
+              ${book.tags.map((t) => html`
+                <span key=${t} class="tag">${t}<button type="button" aria-label=${`Remove tag ${t}`} onClick=${() => updateBook(id, { tags: book.tags.filter((x) => x !== t) })}><${Icon} name="x" /></button></span>`)}
+              <form class="tag-form" onSubmit=${addTag}>
+                <input id="bd-tag" class="tag-input" placeholder="Add a tag" value=${tag} onInput=${(e) => setTag(e.currentTarget.value)} onBlur=${() => tag.trim() && addTag()} />
+              </form>
+            </div>
+          </div>
+
+          <label class="field" for="bd-desc">
+            <span class="field-label">Your notes about this book</span>
+            <textarea id="bd-desc" class="input" rows="3" placeholder="Why you’re reading it, who recommended it, what you thought…" value=${desc}
+              onInput=${(e) => setDesc(e.currentTarget.value)} onBlur=${() => commit({ description: desc.trim() })}></textarea>
+          </label>
+          ${fileLine ? html`<p class="bd-file"><${Icon} name=${book.fileState === 'cloud' ? 'cloud' : 'device'} />${fileLine}</p>` : null}
+        </div>
+      </div>
+    </${Sheet}>`;
+}

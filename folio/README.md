@@ -1,0 +1,95 @@
+# Folio
+
+A private reading app for your PDF books. Add PDFs, give them covers, and read with your place, highlights and notes saved automatically. It works on phones, tablets and computers, installs like an app, and keeps working offline.
+
+## What it does
+
+**Library**
+- Add PDFs by picking them or dragging them in (or sharing them to Folio on Android). Title, author and page count are read from each file, and a cover is made from page 1. Duplicates are skipped.
+- *Continue reading* card with your page, percent read and estimated time left.
+- Filter by Reading, Not started, Finished, Favorites or your own **shelves**; sort by recent, added, title, author or progress; covers or list view; search titles, authors and tags.
+- Book details: edit title and author, star rating, favorite, status, shelves, tags, your own notes about the book, time spent, and file info.
+
+**Custom covers**
+- **Design** a cover: 5 styles × 12 book-cloth colors, serif or sans lettering, your own title text.
+- **Photo**: any picture, dragged and zoomed to fit the 2:3 shape.
+- **A page**: any page of the book.
+
+**Reader**
+- Exact position saved automatically and restored on any device that shares the library.
+- Layouts: continuous scroll, one page at a time, or side-by-side swiping; two-page spreads like an open book.
+- Pinch, Ctrl+scroll or buttons to zoom; fit width or fit page; rotate.
+- Page slider with chapter preview, go to page, chapter list, page thumbnails.
+- Page colors: Paper, Sepia, Dusk and Night, plus brightness and a warm night-light filter.
+- **Text only** mode re-flows the words into a single column with your choice of font, size, line spacing, margins and alignment.
+- Tap edges or swipe to turn, keyboard shortcuts, full screen, keep the screen awake, page-turn animation.
+- Password-protected PDFs (the password can be remembered).
+
+**Highlights and notes**
+- Select text to highlight in five colors, add notes, copy, look up a word, find it in the book, or have it read aloud.
+- Bookmarks with chapter labels.
+- **Notebook** of every highlight, note and bookmark across all books: search, filter by kind, book or color, copy with the source, and export as Markdown.
+- Full-text search inside a book with snippets and match navigation.
+
+**Listening, goals and more**
+- **Read aloud** with the device's voices: speed, voice choice, sentence skipping, sleep timer (minutes or end of chapter), automatic page turns, and the spoken sentence highlighted in Text only mode.
+- **Auto-scroll** at an adjustable speed.
+- **Stats**: today against a daily minutes goal, reading streaks, a yearly books goal, a reading calendar, minutes per day or month, and your most-read books.
+- **Backups**: one .zip with every PDF, cover, highlight, note, shelf and reading-time record; restore merges into any copy of Folio.
+- **Ask Claude** about a passage or page (explain, summarize, define, translate, or ask a question) when Folio runs on claude.ai.
+
+## Two ways to use it
+
+### Hosted on claude.ai
+Folio runs as a claude.ai artifact. There your library is saved privately in your claude.ai account, so books, progress, highlights and stats follow you between your phone and computer. PDFs larger than 20 MB stay on the device you added them from (open the same file on another device to read it there).
+
+### On your own site (installable app)
+Folio is plain static files: no build step and no server code. Serve this `folio/` folder from any web server:
+
+```bash
+cd folio
+python3 -m http.server 8000      # then open http://localhost:8000
+```
+
+Served over HTTPS (or from localhost), Folio is installable from the browser menu ("Install app" or "Add to Home Screen"), works offline, accepts PDFs shared from other apps on Android, and can open PDFs directly on desktop. In this mode your books are stored only in the browser on that device; use **Settings → Back up everything** to move a library between devices.
+
+To publish it with **GitHub Pages**: in the repository's settings open *Pages*, set *Source* to *GitHub Actions*, then run the **Deploy Folio to GitHub Pages** workflow from the *Actions* tab. (Pages on private repositories needs a paid GitHub plan.)
+
+## Privacy
+
+- Self-hosted: nothing is uploaded. PDFs, covers and notes live in the browser's IndexedDB storage on your device.
+- On claude.ai: data is stored under your own private area of the artifact's database (`data/users/<you>/…`), which other people who open the artifact can't read. PDFs and covers are stored as the artifact's files.
+- "Look up" on a self-hosted copy asks the free dictionaryapi.dev service for single words. Web search, Wikipedia and translation open in a new tab only when you tap them.
+
+## How it's built
+
+- Vanilla ES modules with [Preact](https://preactjs.com) + [htm](https://github.com/developit/htm), vendored in `vendor/`.
+- [PDF.js](https://mozilla.github.io/pdf.js/) 3.11.174 (with `isEvalSupported: false`, so documents can't run code) for rendering, text, search and outlines.
+- Storage adapters: `js/db/local.js` (IndexedDB) and `js/db/cloud.js` (the claude.ai document store, plus its file storage for PDFs and covers).
+- A service worker (`sw.js`) precaches the app for offline use. Bump `VERSION` in it when you change app files.
+
+```
+folio/
+  index.html, manifest.webmanifest, sw.js
+  css/app.css                 all styles (light and dark themes)
+  js/main.js                  start-up
+  js/store.js                 app state and saving
+  js/pdf.js, js/importer.js   PDF loading, metadata, covers
+  js/reader/                  viewer engine, search, read aloud
+  js/ui/                      screens: library, reader, notebook, stats, settings…
+  vendor/                     PDF.js, Preact + htm (with licenses)
+  samples/                    the sample guide
+  tools/                      make_sample.py, build-artifact.mjs
+```
+
+### Rebuilding
+- Sample guide: `pip install reportlab && python3 tools/make_sample.py`
+- claude.ai build: `npm i -D esbuild && node tools/build-artifact.mjs dist-artifact` (produces `page.html` and the files to publish next to it).
+
+## Limits
+
+- Scanned PDFs are pictures of pages, so they have no text to search, highlight, re-flow or read aloud.
+- Text only mode rebuilds paragraphs from the PDF's layout; complex layouts (tables, multiple columns, footnotes) may come out imperfect.
+- Read aloud uses the voices installed on your device; quality and languages vary by system.
+
+Licenses: PDF.js is Apache 2.0, Preact is MIT, htm is Apache 2.0 (see `vendor/`).

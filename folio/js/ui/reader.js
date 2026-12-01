@@ -1,0 +1,781 @@
+// The reading screen.
+
+import { html, useState, useEffect, useRef } from '../lib.js';
+import { Icon } from '../icons.js';
+import {
+  useStore, state, setProgress, updateBook, loadBookFile, getNotes, saveNote, deleteNote,
+  setSettings, flushAll,
+} from '../store.js';
+import { ensurePdfjs, openPdf, getOutline, pageParagraphs } from '../pdf.js';
+import { ReaderEngine, AutoScroller } from '../reader/engine.js';
+import { Speaker, ttsSupported, getVoices, sortVoices } from '../reader/tts.js';
+import { ReadingTracker, readingPace } from '../stats.js';
+import { askPasswordFor, relinkFile, pickFiles } from '../importer.js';
+import { leaveReader, takeJump } from './app.js';
+import { toast, openMenu, promptDialog } from './overlay.js';
+import { Cover, openSheetAction, openCoverAction } from './books.js';
+import {
+  ContentsPanel, DisplayPanel, SearchPanel, FindBar, SelectionBar, HighlightPopover,
+  openNoteEditor, openLookup, chapterAt,
+} from './reader-panels.js';
+import { TextMode } from './textmode.js';
+import { AiPanel, aiAvailable } from './ai.js';
+import { exportNotes } from '../export.js';
+import { saveBlob, canSaveFiles, platform } from '../platform.js';
+import { uid, debounce, clamp, fmtDuration, isTypingTarget, splitSentences, sanitizeFilename } from '../util.js';
+
+const RATES = [0.8, 1, 1.15, 1.3, 1.5, 1.75, 2];
+
+export function Reader({ bookId }) {
+  const s = useStore();
+  const book = s.books.get(bookId);
+  const rs = s.settings.reader;
+  const containerRef = useRef(null);
+  const viewerRef = useRef(null);
+  const textRef = useRef(null);
+  const engineRef = useRef(null);
+  const docRef = useRef(null);
+  const trackerRef = useRef(null);
+  const speakerRef = useRef(null);
+  const autoRef = useRef(null);
+  const bookRef = useRef(book);
+  bookRef.current = book;
+
+  const [phase, setPhase] = useState(book ? 'loading' : 'nobook');
+  const [attempt, setAttempt] = useState(0);
+  const [err, setErr] = useState('');
+  const [engineReady, setEngineReady] = useState(false);
+  const [page, setPage] = useState(book?.progress?.page || 1);
+  const [pages, setPages] = useState(book?.pages || 0);
+  const [chrome, setChrome] = useState(true);
+  const [panel, setPanel] = useState(null);
+  const [notes, setNotes] = useState([]);
+  const [outline, setOutline] = useState([]);
+  const [zoomPct, setZoomPct] = useState('');
+  const [sel, setSel] = useState(null);
+  const [hlPop, setHlPop] = useState(null);
+  const [textMode, setTextModeState] = useState(!!book?.textMode);
+  const [jump, setJump] = useState(null);
+  const [findQ, setFindQ] = useState('');
+  const [find, setFind] = useState(null);
+  const [tts, setTts] = useState(null);
+  const [auto, setAuto] = useState(null);
+  const [scrub, setScrub] = useState(null);
+  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+
+  const finishPrompted = useRef(false);
+  const chromeAnchor = useRef(0);
+  const quietUntil = useRef(0);
+  const textModeRef = useRef(textMode);
+  textModeRef.current = textMode;
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+
+  // ---- saving position -------------------------------------------------------------
+  const pending = useRef(null);
+  const saver = useRef(null);
+  if (!saver.current) {
+    saver.current = debounce(() => {
+      if (pending.current && bookRef.current) setProgress(bookRef.current.id, pending.current);
+      pending.current = null;
+    }, 400);
+  }
+  const savePos = (p) => { pending.current = p; saver.current(); };
+  const saveNow = () => { saver.current.flush(); flushAll(); };
+
+  const zoomSaver = useRef(null);
+  if (!zoomSaver.current) zoomSaver.current = debounce((z) => { const b = bookRef.current; if (b && b.zoom !== z) updateBook(b.id, { zoom: z }); }, 900);
+
+  // ---- engine callbacks (always see the latest state) ------------------------------
+  const cb = useRef({});
+  cb.current = {
+    onPage(n, total) {
+      setPage(n);
+      trackerRef.current?.setPage(n);
+      if (n >= total && total > 1 && bookRef.current?.status !== 'finished' && !finishPrompted.current) {
+        finishPrompted.current = true;
+        const b = bookRef.current;
+        toast(`You reached the last page of “${b.title}”`, {
+          action: { label: 'Mark as finished', onClick: () => { updateBook(b.id, { status: 'finished' }); toast('Marked as finished', { kind: 'ok' }); } },
+          duration: 10000,
+        });
+      }
+    },
+    onLocation(loc, frac) {
+      const e = engineRef.current;
+      if (!e || textModeRef.current) return;
+      const total = e.pages || 1;
+      const pct = e.layout === 'scroll' ? (loc.pageNumber - 1 + frac) / total : loc.pageNumber / total;
+      savePos({ page: loc.pageNumber, top: loc.top, left: loc.left, percent: clamp(pct, 0, 1) });
+    },
+    onScale(scale, preset) {
+      setZoomPct(`${Math.round(scale * 100)}%`);
+      const e = engineRef.current;
+      if (!e?.ready || Date.now() < quietUntil.current) return;
+      const def = e.layout === 'scroll' ? 'auto' : 'page-fit';
+      const z = preset ? (preset === def || preset === 'auto' ? null : preset) : Math.round(scale * 100) / 100;
+      zoomSaver.current(z);
+    },
+    onTap(zone) {
+      if (hlPop) { setHlPop(null); return; }
+      const e = engineRef.current;
+      const turnable = rs.tapZones && e && e.layout !== 'scroll';
+      if (zone !== 'center' && turnable) {
+        if (zone === 'left') e.prevPage(); else e.nextPage();
+        setChrome(false);
+        return;
+      }
+      showChrome(!chrome);
+    },
+    onHighlightTap(hit, ev) {
+      setSel(null);
+      setHlPop({ id: hit.id, x: ev.clientX, y: ev.clientY });
+    },
+    onReady() {
+      quietUntil.current = Date.now() + 900;
+      setEngineReady(true);
+      setZoomPct(`${Math.round(engineRef.current.scale * 100)}%`);
+    },
+    onFind(f) { setFind((old) => ({ ...old, ...f })); },
+    onUserScroll(byUser) {
+      if (!byUser) return;
+      trackerRef.current?.activity();
+      if (Date.now() < quietUntil.current || !chrome || panel || sel) return;
+      const c = containerRef.current;
+      const pos = engineRef.current?.layout === 'horizontal' ? c.scrollLeft : c.scrollTop;
+      if (Math.abs(pos - chromeAnchor.current) > 56) setChrome(false);
+    },
+  };
+
+  function showChrome(v) {
+    const c = containerRef.current;
+    if (v && c) chromeAnchor.current = engineRef.current?.layout === 'horizontal' ? c.scrollLeft : c.scrollTop;
+    setChrome(v);
+  }
+
+  // ---- open the book ------------------------------------------------------------------------
+  useEffect(() => {
+    if (!book) { setPhase('nobook'); return undefined; }
+    let cancelled = false;
+    let engine = null;
+    let doc = null;
+    setPhase('loading');
+    setEngineReady(false);
+    (async () => {
+      try {
+        await ensurePdfjs();
+        const blob = await loadBookFile(book);
+        if (cancelled) return;
+        if (!blob) { setPhase('nofile'); return; }
+        let remember = false;
+        const r = await openPdf(blob, { password: book.password, askPassword: askPasswordFor(book.title, (v) => { remember = v; }) });
+        if (cancelled) { r.doc.destroy(); return; }
+        doc = r.doc;
+        docRef.current = doc;
+        if (remember && r.password && r.password !== book.password) updateBook(book.id, { password: r.password });
+        setPages(doc.numPages);
+        const wrap = (k) => (...a) => cb.current[k]?.(...a);
+        engine = new ReaderEngine({
+          container: containerRef.current,
+          viewerEl: viewerRef.current,
+          onPage: wrap('onPage'), onLocation: wrap('onLocation'), onScale: wrap('onScale'), onTap: wrap('onTap'),
+          onHighlightTap: wrap('onHighlightTap'), onReady: wrap('onReady'), onFind: wrap('onFind'), onUserScroll: wrap('onUserScroll'),
+        });
+        engineRef.current = engine;
+        engine.animate = state.settings.reader.animate;
+        const jumpTo = takeJump(book.id);
+        const prog = jumpTo ? { page: jumpTo } : (book.progress || {});
+        if (jumpTo) setPage(jumpTo);
+        const r0 = state.settings.reader;
+        engine.open(doc, {
+          page: prog.page || 1, top: prog.top ?? null, left: prog.left ?? null,
+          zoom: book.zoom || r0.zoom, layout: r0.layout, spread: r0.spread, rotation: book.rotation || 0,
+        });
+        const patch = { openedAt: Date.now() };
+        if (book.status === 'new') patch.status = 'reading';
+        if (doc.numPages !== book.pages) patch.pages = doc.numPages;
+        updateBook(book.id, patch);
+        trackerRef.current = new ReadingTracker(book.id, {
+          isBusy: () => speakerRef.current?.status === 'playing' || !!autoRef.current,
+        });
+        trackerRef.current.setPage(prog.page || 1);
+        getNotes(book.id).then((list) => { if (!cancelled) setNotes(list); });
+        getOutline(doc).then((o) => { if (!cancelled) setOutline(o); }).catch(() => {});
+        setPhase('ready');
+      } catch (e) {
+        if (cancelled) return;
+        if (e?.code === 'cancelled') { setPhase('locked'); return; }
+        console.error(e);
+        setErr(e?.code === 'invalid' ? 'This file isn’t a readable PDF. It may be damaged.' : (e?.message || 'The book couldn’t be opened.'));
+        setPhase('error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      speakerRef.current?.stop();
+      speakerRef.current = null;
+      autoRef.current?.stop();
+      autoRef.current = null;
+      trackerRef.current?.stop();
+      trackerRef.current = null;
+      saveNow();
+      engine?.destroy();
+      engineRef.current = null;
+      doc?.destroy();
+      docRef.current = null;
+    };
+  }, [bookId, attempt]);
+
+  // ---- keep the engine in step with settings and notes --------------------------------------
+  useEffect(() => {
+    const e = engineRef.current;
+    if (!e?.ready) return;
+    if (e.layout !== rs.layout || e.spread !== rs.spread) {
+      quietUntil.current = Date.now() + 600;
+      e.setLayout(rs.layout, rs.spread);
+    }
+  }, [rs.layout, rs.spread, engineReady]);
+  useEffect(() => { if (engineRef.current) engineRef.current.animate = rs.animate; }, [rs.animate, engineReady]);
+  useEffect(() => {
+    const e = engineRef.current;
+    if (!e || phase !== 'ready') return;
+    e.setHighlights(notes.filter((n) => n.kind === 'highlight'));
+    e.setBookmarks(notes.filter((n) => n.kind === 'bookmark').map((n) => n.page));
+  }, [notes, phase, engineReady]);
+
+  // ---- selection -------------------------------------------------------------------------------
+  useEffect(() => {
+    if (phase !== 'ready') return undefined;
+    const onSel = debounce(() => {
+      const ds = document.getSelection();
+      if (textModeRef.current) {
+        const t = ds && !ds.isCollapsed ? ds.toString().trim() : '';
+        const inText = t && textRef.current?.contains(ds.anchorNode);
+        setSel(inText ? { text: t.replace(/\s+/g, ' '), page: pageRef.current, bounds: ds.getRangeAt(0).getBoundingClientRect(), textOnly: true } : null);
+        return;
+      }
+      const info = engineRef.current?.selection();
+      setSel(info || null);
+      if (info) setHlPop(null);
+    }, 220);
+    document.addEventListener('selectionchange', onSel);
+    return () => { document.removeEventListener('selectionchange', onSel); onSel.cancel(); };
+  }, [phase]);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+
+  // ---- screen wake lock -------------------------------------------------------------------------
+  useEffect(() => {
+    if (!rs.keepAwake || phase !== 'ready' || !navigator.wakeLock) return undefined;
+    let lock = null;
+    let alive = true;
+    const req = async () => { try { lock = await navigator.wakeLock.request('screen'); } catch { /* not allowed here */ } };
+    req();
+    const onVis = () => { if (alive && document.visibilityState === 'visible') req(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { alive = false; document.removeEventListener('visibilitychange', onVis); lock?.release?.().catch(() => {}); };
+  }, [rs.keepAwake, phase]);
+
+  useEffect(() => {
+    const f = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', f);
+    return () => document.removeEventListener('fullscreenchange', f);
+  }, []);
+
+  // ---- actions ------------------------------------------------------------------------------------
+  const total = pages || book?.pages || 1;
+  const chapter = chapterAt(outline, page);
+
+  function goPage(p) {
+    const n = clamp(Math.round(p), 1, total);
+    if (textModeRef.current) {
+      setPage(n);
+      setJump((j) => ({ page: n, seq: (j?.seq || 0) + 1 }));
+      savePos({ page: n, top: null, left: null, percent: n / total });
+    } else engineRef.current?.goTo(n);
+  }
+  function goItem(it) {
+    if (it.url && !it.page) { window.open(it.url, '_blank', 'noopener'); return; }
+    if (textModeRef.current || !it.dest) { if (it.page) goPage(it.page); return; }
+    engineRef.current?.goToDest(it.dest);
+  }
+
+  function setTextMode(v) {
+    if (v === textModeRef.current) return;
+    if (v) {
+      setJump((j) => ({ page: pageRef.current, seq: (j?.seq || 0) + 1 }));
+      setSel(null);
+      setHlPop(null);
+    } else {
+      setTimeout(() => engineRef.current?.goTo(pageRef.current), 30);
+    }
+    stopAuto();
+    setTextModeState(v);
+    if (book) updateBook(book.id, { textMode: v });
+  }
+
+  const setReader = (patch) => setSettings({ reader: patch });
+
+  function zoom(cmd) {
+    const e = engineRef.current;
+    if (!e?.ready) return;
+    if (cmd === 'in') e.zoomBy(1.15);
+    else if (cmd === 'out') e.zoomBy(1 / 1.15);
+    else e.setZoom(cmd);
+  }
+
+  function rotate() {
+    const r = engineRef.current?.rotate(90);
+    if (book && r != null) updateBook(book.id, { rotation: r });
+  }
+
+  async function toggleBookmark() {
+    const existing = notes.find((n) => n.kind === 'bookmark' && n.page === page);
+    if (existing) {
+      setNotes((ns) => ns.filter((x) => x.id !== existing.id));
+      deleteNote(existing.id);
+      toast(`Removed the bookmark on page ${page}`);
+      return;
+    }
+    let label = chapter?.title || '';
+    if (!label && docRef.current) {
+      try {
+        const paras = await pageParagraphs(docRef.current, page);
+        label = (paras.find((p) => p.text.length > 12)?.text || '').slice(0, 90);
+      } catch { /* no text */ }
+    }
+    const n = { id: uid(), bookId: book.id, kind: 'bookmark', page, label, text: '', createdAt: Date.now() };
+    setNotes((ns) => [...ns, n]);
+    saveNote(n);
+    toast(`Bookmarked page ${page}`, { kind: 'ok' });
+  }
+
+  async function addHighlight(color, withNote = false) {
+    const info = sel && !sel.textOnly ? sel : engineRef.current?.selection();
+    if (!info) return;
+    const n = {
+      id: uid(), bookId: book.id, kind: 'highlight', page: info.page, rects: info.rects,
+      text: info.text.slice(0, 6000), color, note: '', chapter: chapterAt(outline, info.page)?.title || '',
+      createdAt: Date.now(),
+    };
+    setNotes((ns) => [...ns, n]);
+    saveNote(n);
+    document.getSelection()?.removeAllRanges();
+    setSel(null);
+    if (withNote) editNote(n);
+  }
+
+  function updateNote(n) {
+    setNotes((ns) => ns.map((x) => (x.id === n.id ? n : x)));
+    saveNote(n);
+  }
+  function removeNote(n) {
+    setNotes((ns) => ns.filter((x) => x.id !== n.id));
+    deleteNote(n.id);
+    toast(n.kind === 'bookmark' ? 'Bookmark removed' : 'Highlight deleted');
+  }
+  function editNote(n) {
+    openNoteEditor(n, {
+      onSave: updateNote,
+      onDelete: removeNote,
+      canAsk: aiAvailable(),
+      onAsk: (x) => openAi({ text: x.text, page: x.page }, 'explain'),
+    });
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); toast('Copied'); }
+    catch { toast('Copying isn’t allowed here. Select the text and copy it yourself.'); }
+  }
+
+  function openAi(ctx, initial = 'explain') {
+    setSel(null);
+    setHlPop(null);
+    setPanel({ type: 'ai', ctx, initial });
+  }
+  async function askAboutPage() {
+    if (!docRef.current) return;
+    const paras = await pageParagraphs(docRef.current, page).catch(() => []);
+    const text = paras.map((p) => p.text).join('\n\n');
+    if (!text.trim()) { toast('This page has no text Claude can read. It may be a scanned image.'); return; }
+    openAi({ text, page, isPage: true }, 'summarize');
+  }
+
+  function openSearch(q) {
+    setSel(null);
+    setPanel({ type: 'search', query: q ?? findQ });
+  }
+  function runFind(q, opts) {
+    setFindQ(q);
+    engineRef.current?.find(q, opts);
+  }
+  function closeFind() {
+    setFindQ('');
+    setFind(null);
+    engineRef.current?.clearFind();
+  }
+
+  // ---- read aloud --------------------------------------------------------------------------
+  async function startSpeaking(text = null) {
+    if (!ttsSupported()) { toast('Read aloud isn’t supported in this browser.'); return; }
+    if (!speakerRef.current) {
+      speakerRef.current = new Speaker({
+        pages: total,
+        getPageText: async (p) => (await pageParagraphs(docRef.current, p)).flatMap((x) => splitSentences(x.text)),
+        onState: (st) => {
+          setTts(st.status === 'stopped' ? null : st);
+          if (st.status !== 'stopped') return;
+          if (st.reason === 'failed') toast('Read aloud didn’t work. Your device may not have a voice installed for this language.', { kind: 'error', duration: 8000 });
+          else if (st.reason === 'blocked') toast('Your browser blocked read aloud. Tap Read aloud again to start it.', { kind: 'error' });
+          else if (st.reason === 'sleep') toast('Sleep timer: read aloud stopped');
+          else if (st.reason === 'chapter') toast('Read aloud stopped at the end of the chapter');
+          else if (st.reason === 'end') toast('Read aloud reached the end of the book');
+        },
+        onPage: (p) => {
+          if (textModeRef.current) setPage(p);
+          else engineRef.current?.goTo(p);
+        },
+      });
+    }
+    const sp = speakerRef.current;
+    sp.setRate(state.settings.tts.rate || 1);
+    const voices = sortVoices(await getVoices());
+    const v = voices.find((x) => x.voiceURI === state.settings.tts.voice);
+    sp.voice = v || null;
+    setSel(null);
+    document.getSelection()?.removeAllRanges();
+    sp.start(pageRef.current, { text });
+    setChrome(false);
+  }
+
+  function ttsMenu(anchor, kind) {
+    const sp = speakerRef.current;
+    if (!sp) return;
+    if (kind === 'rate') {
+      openMenu(anchor, [{ heading: 'Speed' }, ...RATES.map((r) => ({
+        label: `${r}×`, checked: (state.settings.tts.rate || 1) === r,
+        onSelect: () => { setSettings({ tts: { rate: r } }); sp.setRate(r); },
+      }))], { align: 'start' });
+    } else if (kind === 'sleep') {
+      const next = outline.find((it) => it.page && it.page > pageRef.current);
+      openMenu(anchor, [
+        { heading: 'Stop reading' },
+        { label: 'Off', checked: !tts?.sleepAt && !tts?.stopAtPage, onSelect: () => sp.setSleep(0) },
+        ...[10, 20, 30, 45, 60].map((m) => ({ label: `In ${m} minutes`, onSelect: () => { sp.setSleep(m); toast(`Read aloud will stop in ${m} minutes`); } })),
+        next ? { label: 'At the end of this chapter', checked: !!tts?.stopAtPage, onSelect: () => { sp.setStopAtPage(next.page); toast('Read aloud will stop at the end of this chapter'); } } : null,
+      ], { align: 'start' });
+    } else if (kind === 'voice') {
+      getVoices().then((list) => {
+        const voices = sortVoices(list).slice(0, 40);
+        openMenu(anchor, [{ heading: 'Voice' },
+          { label: 'Device default', checked: !state.settings.tts.voice, onSelect: () => { setSettings({ tts: { voice: '' } }); sp.setVoice(null); } },
+          ...voices.map((v) => ({
+            label: `${v.name}`, hint: v.lang, checked: state.settings.tts.voice === v.voiceURI,
+            onSelect: () => { setSettings({ tts: { voice: v.voiceURI } }); sp.setVoice(v); },
+          }))], { align: 'start' });
+      });
+    }
+  }
+
+  // ---- auto-scroll -----------------------------------------------------------------------------
+  function startAuto() {
+    const speed = auto?.speed || 40;
+    if (!textModeRef.current && engineRef.current?.layout !== 'scroll') {
+      setReader({ layout: 'scroll' });
+      toast('Switched to scroll layout for auto-scroll');
+    }
+    setTimeout(() => {
+      autoRef.current?.stop();
+      const el = textModeRef.current ? textRef.current?.querySelector('.textmode') : containerRef.current;
+      if (!el) return;
+      autoRef.current = new AutoScroller(el, speed, () => { autoRef.current = null; setAuto(null); toast('Reached the end'); });
+      setAuto({ speed, paused: false });
+      setChrome(false);
+    }, 80);
+  }
+  function stopAuto() { autoRef.current?.stop(); autoRef.current = null; setAuto(null); }
+  function autoSpeed(delta) {
+    setAuto((a) => {
+      if (!a) return a;
+      const speed = clamp(a.speed + delta, 10, 240);
+      autoRef.current?.setSpeed(speed);
+      return { ...a, speed };
+    });
+  }
+  function autoPause() {
+    setAuto((a) => {
+      if (!a || !autoRef.current) return a;
+      autoRef.current.paused = !a.paused;
+      autoRef.current.last = performance.now();
+      return { ...a, paused: !a.paused };
+    });
+  }
+
+  // ---- menus ------------------------------------------------------------------------------------
+  async function goToPageDialog() {
+    const r = await promptDialog({ title: 'Go to page', label: `Page number (1–${total})`, type: 'number', value: String(page), confirmLabel: 'Go' });
+    const n = parseInt(r?.value, 10);
+    if (n) goPage(n);
+  }
+
+  async function downloadPdf() {
+    try {
+      const blob = await loadBookFile(book);
+      if (!blob) { toast('The PDF isn’t on this device.', { kind: 'error' }); return; }
+      const name = book.fileName || `${sanitizeFilename(book.title)}.pdf`;
+      const ok = await saveBlob(blob, /\.pdf$/i.test(name) ? name : name + '.pdf');
+      if (ok) toast('Saved a copy of the PDF', { kind: 'ok' });
+    } catch (e) { toast(e.message, { kind: 'error' }); }
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    else document.documentElement.requestFullscreen?.().catch(() => toast('Full screen isn’t available here.'));
+  }
+
+  function moreMenu(e) {
+    openMenu(e.currentTarget, [
+      ttsSupported() ? { label: tts ? 'Stop reading aloud' : 'Read aloud', icon: 'headphones', onSelect: () => (tts ? speakerRef.current?.stop() : startSpeaking()) } : null,
+      { label: auto ? 'Stop auto-scroll' : 'Auto-scroll', icon: 'auto-scroll', onSelect: () => (auto ? stopAuto() : startAuto()) },
+      { label: 'Search this book', icon: 'search', onSelect: () => openSearch() },
+      { label: 'Go to page…', icon: 'pages', onSelect: goToPageDialog },
+      aiAvailable() ? { label: 'Ask Claude about this page', icon: 'sparkles', onSelect: askAboutPage } : null,
+      { divider: true },
+      { label: 'Book details', icon: 'info', onSelect: () => openSheetAction(book.id) },
+      { label: 'Change cover', icon: 'image', onSelect: () => openCoverAction(book.id) },
+      { label: 'Export highlights and notes', icon: 'download', onSelect: () => exportNotes(book, notes), disabled: !canSaveFiles() },
+      { label: 'Save a copy of the PDF', icon: 'download', onSelect: downloadPdf, disabled: !canSaveFiles() },
+      document.fullscreenEnabled ? { label: fullscreen ? 'Exit full screen' : 'Full screen', icon: fullscreen ? 'minimize' : 'maximize', onSelect: toggleFullscreen } : null,
+    ]);
+  }
+
+  // ---- keyboard ---------------------------------------------------------------------------------
+  const kb = useRef(null);
+  kb.current = { phase, sel, panel, hlPop, textMode, total, tts };
+  useEffect(() => {
+    const onKey = (e) => {
+      const k = kb.current;
+      if (k.phase !== 'ready' || isTypingTarget(e.target) || e.altKey) return;
+      if (document.querySelector('.overlay')) return;
+      const eng = engineRef.current;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); return; }
+      if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoom('in'); return; }
+      if (mod && e.key === '-') { e.preventDefault(); zoom('out'); return; }
+      if (mod && e.key === '0') { e.preventDefault(); zoom('auto'); return; }
+      if (mod) return;
+      const paged = eng && eng.layout !== 'scroll';
+      switch (e.key) {
+        case 'ArrowRight': if (!k.textMode) { e.preventDefault(); eng?.nextPage(); } break;
+        case 'ArrowLeft': if (!k.textMode) { e.preventDefault(); eng?.prevPage(); } break;
+        case 'PageDown': case ' ': if (paged && !k.textMode) { e.preventDefault(); eng.nextPage(); } break;
+        case 'PageUp': if (paged && !k.textMode) { e.preventDefault(); eng.prevPage(); } break;
+        case 'Home': e.preventDefault(); goPage(1); break;
+        case 'End': e.preventDefault(); goPage(k.total); break;
+        case 'b': toggleBookmark(); break;
+        case 't': setPanel({ type: 'contents' }); break;
+        case '/': e.preventDefault(); openSearch(); break;
+        case 'f': if (document.fullscreenEnabled) toggleFullscreen(); break;
+        case '+': case '=': zoom('in'); break;
+        case '-': zoom('out'); break;
+        case 'Escape':
+          if (k.hlPop) setHlPop(null);
+          else if (k.sel) { document.getSelection()?.removeAllRanges(); setSel(null); }
+          else leaveReader();
+          break;
+        default:
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  // ---- rendering ----------------------------------------------------------------------------------
+  if (!book) {
+    return html`
+      <div class="reader reader-msg">
+        <div class="msg-box">
+          <h1>This book isn’t in your library</h1>
+          <p>It may have been deleted on another device.</p>
+          <button class="btn btn-primary" type="button" onClick=${leaveReader}>Back to library</button>
+        </div>
+      </div>`;
+  }
+
+  const pct = Math.round(((book.progress?.percent ?? page / total) || 0) * 100);
+  const pagesLeft = Math.max(0, total - page);
+  const chapterEnd = outline.find((it) => it.page && it.page > page)?.page;
+  const leftInChapter = chapterEnd ? chapterEnd - page : null;
+  const isBookmarked = notes.some((n) => n.kind === 'bookmark' && n.page === page);
+  const showUI = chrome || !!panel;
+  const hlNote = hlPop && notes.find((n) => n.id === hlPop.id);
+  const scrubPage = scrub ?? page;
+
+  return html`
+    <div class=${'reader' + (showUI ? ' chrome-on' : ' chrome-off')} data-page-theme=${rs.pageTheme} data-layout=${rs.layout}
+      data-mode=${textMode ? 'text' : 'page'} style=${`--brightness:${rs.brightness};--warmth:${rs.warmth}`}>
+      <div class="reader-stage" aria-hidden=${textMode ? 'true' : undefined}>
+        <div class="reader-viewport" ref=${containerRef} tabindex="-1">
+          <div class="pdfViewer" ref=${viewerRef}></div>
+        </div>
+      </div>
+
+      ${textMode && phase === 'ready' ? html`
+        <div class="textmode-wrap" ref=${textRef}>
+          <${TextMode} doc=${docRef.current} startPage=${page} pages=${total} typo=${rs.reflow} jump=${jump} tts=${tts}
+            onPage=${(p) => { setPage(p); trackerRef.current?.setPage(p); savePos({ page: p, top: null, left: null, percent: p / total }); }} />
+        </div>` : null}
+
+      <div class="reader-dim" aria-hidden="true"></div>
+      <div class="reader-warm" aria-hidden="true"></div>
+
+      ${phase !== 'ready' ? html`<${ReaderState} phase=${phase} book=${book} err=${err}
+          onRetry=${() => setAttempt((a) => a + 1)} onRelink=${async () => {
+            const [file] = await pickFiles({ multiple: false });
+            if (file && await relinkFile(book, file)) setAttempt((a) => a + 1);
+          }} />` : null}
+
+      <header class="r-top" aria-label="Reader controls">
+        <button class="icon-btn" type="button" aria-label="Back to library" onClick=${leaveReader}><${Icon} name="arrow-left" /></button>
+        <div class="r-title">
+          <span class="r-book">${book.title}</span>
+          <span class="r-chapter">${chapter?.title || book.author || ''}</span>
+        </div>
+        <button class="icon-btn hide-narrow" type="button" aria-label="Search this book" onClick=${() => openSearch()}><${Icon} name="search" /></button>
+        <button class=${'icon-btn' + (isBookmarked ? ' marked' : '')} type="button" aria-pressed=${String(isBookmarked)}
+          aria-label=${isBookmarked ? 'Remove bookmark' : 'Bookmark this page'} onClick=${toggleBookmark} disabled=${phase !== 'ready'}>
+          <${Icon} name=${isBookmarked ? 'bookmark-fill' : 'bookmark'} />
+        </button>
+        <button class="icon-btn" type="button" aria-label="Contents and notes" onClick=${() => setPanel({ type: 'contents' })} disabled=${phase !== 'ready'}><${Icon} name="toc" /></button>
+        <button class="icon-btn" type="button" aria-label="Display settings" onClick=${() => setPanel({ type: 'display' })}><${Icon} name="type" /></button>
+        <button class="icon-btn" type="button" aria-label="More" onClick=${moreMenu} disabled=${phase !== 'ready'}><${Icon} name="more" /></button>
+      </header>
+
+      ${findQ && !panel ? html`<${FindBar} query=${findQ} find=${find}
+          onPrev=${() => runFind(findQ, { again: true, previous: true })} onNext=${() => runFind(findQ, { again: true })}
+          onClose=${closeFind} onOpen=${() => openSearch(findQ)} />` : null}
+
+      <footer class="r-bottom" aria-label="Page navigation">
+        <div class="r-scrub">
+          ${scrub != null ? html`<div class="scrub-bubble" style=${`--at:${total > 1 ? (scrub - 1) / (total - 1) : 0}`}>
+              <strong>Page ${scrub}</strong>${chapterAt(outline, scrub)?.title ? html`<span>${chapterAt(outline, scrub).title}</span>` : null}
+            </div>` : null}
+          <input id="page-slider" type="range" min="1" max=${total} value=${scrubPage} aria-label="Page"
+            aria-valuetext=${`Page ${scrubPage} of ${total}`} disabled=${phase !== 'ready'}
+            onInput=${(e) => setScrub(Number(e.currentTarget.value))}
+            onChange=${(e) => { const n = Number(e.currentTarget.value); setScrub(null); goPage(n); }} />
+        </div>
+        <div class="r-nav">
+          <button class="icon-btn sm" type="button" aria-label="Previous page" onClick=${() => (textMode ? goPage(page - 1) : engineRef.current?.prevPage())}><${Icon} name="chevron-left" /></button>
+          <button class="r-pagebtn" type="button" onClick=${goToPageDialog}>Page ${page} <span>of ${total}</span></button>
+          <span class="r-left">${pct}%${leftInChapter ? ` · ${fmtDuration(leftInChapter * readingPace(), { short: true })} left in chapter` : pagesLeft ? ` · ${fmtDuration(pagesLeft * readingPace(), { short: true })} left` : ''}</span>
+          <button class="icon-btn sm" type="button" aria-label="Next page" onClick=${() => (textMode ? goPage(page + 1) : engineRef.current?.nextPage())}><${Icon} name="chevron-right" /></button>
+        </div>
+      </footer>
+
+      <div class="r-mini" aria-hidden="true">${page} / ${total}</div>
+
+      ${tts ? html`
+        <div class="ttsbar" role="region" aria-label="Read aloud">
+          <div class="tts-row">
+            <button class="icon-btn sm" type="button" aria-label="Previous sentence" onClick=${() => speakerRef.current?.skip(-1)}><${Icon} name="skip-back" /></button>
+            <button class="icon-btn tts-play" type="button" aria-label=${tts.status === 'playing' ? 'Pause' : 'Play'}
+              onClick=${() => (tts.status === 'playing' ? speakerRef.current?.pause() : speakerRef.current?.resume())}>
+              <${Icon} name=${tts.status === 'playing' ? 'pause' : 'play'} />
+            </button>
+            <button class="icon-btn sm" type="button" aria-label="Next sentence" onClick=${() => speakerRef.current?.skip(1)}><${Icon} name="skip-forward" /></button>
+            <p class="tts-now"><span>Page ${tts.page}</span>${tts.sentence}</p>
+          </div>
+          <div class="tts-row tts-tools">
+            <button class="btn btn-sm btn-quiet" type="button" onClick=${(e) => ttsMenu(e.currentTarget, 'rate')}>${state.settings.tts.rate || 1}×</button>
+            <button class="btn btn-sm btn-quiet" type="button" onClick=${(e) => ttsMenu(e.currentTarget, 'voice')}><${Icon} name="speaker" /><span>Voice</span></button>
+            <button class=${'btn btn-sm btn-quiet' + (tts.sleepAt || tts.stopAtPage ? ' on' : '')} type="button" onClick=${(e) => ttsMenu(e.currentTarget, 'sleep')}>
+              <${Icon} name="timer" /><span>${tts.sleepAt ? `${Math.max(1, Math.round((tts.sleepAt - Date.now()) / 60000))} min` : tts.stopAtPage ? 'Chapter end' : 'Sleep'}</span>
+            </button>
+            <button class="btn btn-sm btn-quiet" type="button" onClick=${() => speakerRef.current?.stop()}><${Icon} name="stop" /><span>Stop</span></button>
+          </div>
+        </div>` : null}
+
+      ${auto ? html`
+        <div class="autobar" role="region" aria-label="Auto-scroll">
+          <${Icon} name="auto-scroll" />
+          <button class="icon-btn sm" type="button" aria-label="Slower" onClick=${() => autoSpeed(-10)}><${Icon} name="minus" /></button>
+          <output class="auto-speed">${auto.speed}</output>
+          <button class="icon-btn sm" type="button" aria-label="Faster" onClick=${() => autoSpeed(10)}><${Icon} name="plus" /></button>
+          <button class="icon-btn sm" type="button" aria-label=${auto.paused ? 'Resume' : 'Pause'} onClick=${autoPause}><${Icon} name=${auto.paused ? 'play' : 'pause'} /></button>
+          <button class="icon-btn sm" type="button" aria-label="Stop auto-scroll" onClick=${stopAuto}><${Icon} name="x" /></button>
+        </div>` : null}
+
+      ${sel && !panel ? html`<${SelectionBar} sel=${sel}
+          onColor=${sel.textOnly ? null : (c) => addHighlight(c)}
+          onNote=${sel.textOnly ? null : () => addHighlight('yellow', true)}
+          onCopy=${() => { copyText(sel.text); }}
+          onLookup=${() => openLookup(sel.text, { canAsk: aiAvailable(), onAsk: () => openAi({ text: sel.text, page: sel.page }, 'define') })}
+          onSearch=${() => { const q = sel.text.slice(0, 80); document.getSelection()?.removeAllRanges(); setSel(null); openSearch(q); }}
+          onSpeak=${ttsSupported() ? () => startSpeaking(sel.text) : null}
+          onAsk=${aiAvailable() ? () => openAi({ text: sel.text, page: sel.page }) : null} />` : null}
+
+      ${hlNote ? html`<${HighlightPopover} note=${hlNote} at=${hlPop} onClose=${() => setHlPop(null)}
+          onColor=${(c) => updateNote({ ...hlNote, color: c })}
+          onNote=${() => { setHlPop(null); editNote(hlNote); }}
+          onCopy=${() => { setHlPop(null); copyText(hlNote.text); }}
+          onDelete=${() => { setHlPop(null); removeNote(hlNote); }}
+          onAsk=${aiAvailable() ? () => openAi({ text: hlNote.text, page: hlNote.page }) : null} />` : null}
+
+      ${panel?.type === 'contents' ? html`<${ContentsPanel} doc=${docRef.current} outline=${outline} notes=${notes} page=${page} pages=${total}
+          tab=${panel.tab} onClose=${() => setPanel(null)} onGoPage=${goPage} onGoItem=${goItem}
+          onEditNote=${(n) => { setPanel(null); editNote(n); }} onDeleteNote=${removeNote} />` : null}
+      ${panel?.type === 'display' ? html`<${DisplayPanel} settings=${rs} set=${setReader} textMode=${textMode} setTextMode=${setTextMode}
+          zoomPct=${zoomPct} onZoom=${zoom} onRotate=${rotate} onClose=${() => setPanel(null)} />` : null}
+      ${panel?.type === 'search' ? html`<${SearchPanel} doc=${docRef.current} query=${panel.query} onClose=${() => setPanel(null)}
+          onQuery=${(q) => runFind(q)}
+          onPick=${(p, q) => { setPanel(null); if (textMode) setTextMode(false); goPage(p); setTimeout(() => runFind(q), 120); }} />` : null}
+      ${panel?.type === 'ai' ? html`<${AiPanel} book=${book} ctx=${panel.ctx} initial=${panel.initial} onClose=${() => setPanel(null)} />` : null}
+    </div>`;
+}
+
+function ReaderState({ phase, book, err, onRetry, onRelink }) {
+  if (phase === 'loading') {
+    return html`
+      <div class="reader-msg" role="status">
+        <div class="msg-box">
+          <div class="msg-cover"><${Cover} book=${book} size="lg" /></div>
+          <p class="msg-loading"><span class="spinner"></span>Opening “${book.title}”…</p>
+        </div>
+      </div>`;
+  }
+  const cloud = state.mode === 'cloud';
+  const content = {
+    nofile: {
+      title: cloud ? 'This book’s PDF is on another device' : 'The PDF file for this book is missing',
+      text: cloud
+        ? (book.fileNote === 'too-large'
+          ? 'It’s larger than 20 MB, so it stays on the device you added it from. Choose the same PDF on this device to read it here.'
+          : 'It hasn’t been uploaded to your library yet. Open Folio on the device you added it from, or choose the same PDF here.')
+        : 'Choose the same PDF again to keep reading. Your progress and notes are still here.',
+      action: html`<button class="btn btn-primary" type="button" onClick=${onRelink}><${Icon} name="upload" /><span>Choose the PDF</span></button>`,
+    },
+    locked: {
+      title: `“${book.title}” is locked`,
+      text: 'This PDF needs its password before it can be shown.',
+      action: html`<button class="btn btn-primary" type="button" onClick=${onRetry}><${Icon} name="lock" /><span>Enter password</span></button>`,
+    },
+    error: {
+      title: 'This book couldn’t be opened',
+      text: err,
+      action: html`<button class="btn btn-primary" type="button" onClick=${onRetry}><${Icon} name="refresh" /><span>Try again</span></button>`,
+    },
+  }[phase] || { title: '', text: '' };
+  return html`
+    <div class="reader-msg">
+      <div class="msg-box">
+        <div class="msg-cover"><${Cover} book=${book} size="lg" /></div>
+        <h1>${content.title}</h1>
+        <p>${content.text}</p>
+        <div class="msg-actions">
+          ${content.action}
+          <button class="btn" type="button" onClick=${leaveReader}>Back to library</button>
+        </div>
+      </div>
+    </div>`;
+}

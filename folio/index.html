@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Folio Reader</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="A private reading app for your PDF books: covers, progress, highlights, notes and reading stats.">
+<meta name="theme-color" content="#F5F6F8">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Folio">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<script>
+  // Installable-app extras only when Folio is served from its own site.
+  if (!window.claude) {
+    [['manifest', 'manifest.webmanifest'], ['icon', 'icons/icon.svg'], ['apple-touch-icon', 'icons/apple-touch-icon.png']]
+      .forEach(function (pair) { var l = document.createElement('link'); l.rel = pair[0]; l.href = pair[1]; document.head.appendChild(l); });
+  }
+</script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div id="app">
+  <div class="splash" role="status" aria-live="polite">
+    <svg class="splash-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="4" width="20" height="25" rx="2.5" fill="var(--accent)"/><rect x="8" y="4" width="17" height="25" rx="1.5" fill="var(--accent-deep)"/><path d="M18 4h5v12l-2.5-2-2.5 2z" fill="var(--marker)"/></svg>
+    <p>Opening your library…</p>
+  </div>
+</div>
+<noscript><p style="padding:24px;font-family:system-ui">Folio needs JavaScript to run.</p></noscript>
+</body>
+</html>

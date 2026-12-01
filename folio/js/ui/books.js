@@ -1,0 +1,202 @@
+// Covers, progress strokes, book cards and the per-book menu.
+
+import { html, useRef } from '../lib.js';
+import { Icon } from '../icons.js';
+import { coverSrc, bookPercent, updateBook, deleteBook, state, createShelf } from '../store.js';
+import { clothFor } from '../covers.js';
+import { openMenu, confirmDialog, toast, promptDialog } from './overlay.js';
+import { fmtRelative } from '../util.js';
+
+let openBookImpl = () => {};
+let openSheetImpl = () => {};
+let openCoverImpl = () => {};
+export function wireBookActions({ openBook, openSheet, openCover }) {
+  openBookImpl = openBook;
+  openSheetImpl = openSheet;
+  openCoverImpl = openCover;
+}
+export const openBookAction = (id) => openBookImpl(id);
+export const openSheetAction = (id) => openSheetImpl(id);
+export const openCoverAction = (id) => openCoverImpl(id);
+
+export function Cover({ book, size = 'md', src }) {
+  const url = src === undefined ? coverSrc(book) : src;
+  if (url) {
+    return html`<div class=${'cover cover-' + size}><img src=${url} alt="" loading="lazy" decoding="async" draggable="false" /></div>`;
+  }
+  const c = clothFor(book.id || book.title);
+  return html`
+    <div class=${'cover cover-' + size + ' cover-type'} style=${`--cloth:${c.bg};--cloth-fg:${c.fg};--cloth-accent:${c.accent}`}>
+      <span class="ct-title">${book.title}</span>
+      ${book.author ? html`<span class="ct-author">${book.author}</span>` : null}
+    </div>`;
+}
+
+export function Stroke({ value, label }) {
+  const v = Math.max(0, Math.min(100, value || 0));
+  return html`
+    <div class="stroke" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${v}
+      aria-label=${label || 'Progress'}>
+      <i style=${`width:${v}%`}></i>
+    </div>`;
+}
+
+export function statusText(book) {
+  if (book.status === 'finished') return 'Finished';
+  if (book.status === 'new') return book.pages ? `${book.pages} pages` : 'Not started';
+  return `${bookPercent(book)}%`;
+}
+
+function fileBadge(book) {
+  if (state.mode !== 'cloud') return null;
+  if (book.fileState === 'uploading') return html`<span class="badge badge-sync" title="Uploading"><span class="spinner xs"></span></span>`;
+  if (book.fileState === 'device') return html`<span class="badge badge-device" title="Only on the device it was added from"><${Icon} name="device" /></span>`;
+  return null;
+}
+
+function useLongPress(onLong) {
+  const t = useRef(null);
+  const fired = useRef(false);
+  const start = useRef(null);
+  const clear = () => { clearTimeout(t.current); t.current = null; };
+  return {
+    onPointerDown: (e) => {
+      if (e.pointerType !== 'touch') return;
+      fired.current = false;
+      start.current = [e.clientX, e.clientY];
+      const target = e.currentTarget;
+      t.current = setTimeout(() => { fired.current = true; navigator.vibrate?.(8); onLong(target); }, 520);
+    },
+    onPointerMove: (e) => {
+      if (!t.current || !start.current) return;
+      if (Math.hypot(e.clientX - start.current[0], e.clientY - start.current[1]) > 10) clear();
+    },
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onContextMenu: (e) => { if (fired.current || t.current) e.preventDefault(); },
+    onClickCapture: (e) => { if (fired.current) { e.preventDefault(); e.stopPropagation(); fired.current = false; } },
+  };
+}
+
+export function BookCard({ book }) {
+  const pct = bookPercent(book);
+  const lp = useLongPress((el) => bookMenu(el, book));
+  return html`
+    <article class="card" data-status=${book.status}>
+      <button class="card-cover" type="button" aria-label=${`Open ${book.title}`} onClick=${() => openBookAction(book.id)} ...${lp}>
+        <${Cover} book=${book} />
+        <span class="card-badges">
+          ${book.favorite ? html`<span class="badge badge-fav" title="Favorite"><${Icon} name="heart-fill" /></span>` : null}
+          ${fileBadge(book)}
+        </span>
+        ${book.status === 'finished' ? html`<span class="ribbon-done"><${Icon} name="check" /> Finished</span>` : null}
+      </button>
+      <div class="card-meta">
+        <div class="card-text">
+          <h3 class="card-title" title=${book.title}>${book.title}</h3>
+          <p class="card-author">${book.author || 'Unknown author'}</p>
+        </div>
+        <button class="icon-btn sm card-more" type="button" aria-label=${`More for ${book.title}`}
+          onClick=${(e) => bookMenu(e.currentTarget, book)}><${Icon} name="more" /></button>
+      </div>
+      <div class="card-progress">
+        <${Stroke} value=${pct} label=${`${pct}% read`} />
+        <span class="card-pct">${statusText(book)}</span>
+      </div>
+    </article>`;
+}
+
+export function BookRow({ book }) {
+  const pct = bookPercent(book);
+  const lp = useLongPress((el) => bookMenu(el, book));
+  return html`
+    <article class="row-book" data-status=${book.status}>
+      <button class="row-main" type="button" onClick=${() => openBookAction(book.id)} ...${lp}>
+        <${Cover} book=${book} size="sm" />
+        <span class="row-text">
+          <span class="row-title">${book.title}</span>
+          <span class="row-author">${book.author || 'Unknown author'}</span>
+          <span class="row-meta">
+            ${book.status === 'finished' ? 'Finished' : book.status === 'new' ? 'Not started' : `Page ${book.progress?.page || 1} of ${book.pages}`}
+            ${book.openedAt ? ` · ${fmtRelative(book.openedAt)}` : ''}
+          </span>
+        </span>
+      </button>
+      <div class="row-progress">
+        <${Stroke} value=${pct} label=${`${pct}% read`} />
+        <span class="card-pct">${statusText(book)}</span>
+      </div>
+      <button class="icon-btn sm" type="button" aria-label=${`More for ${book.title}`}
+        onClick=${(e) => bookMenu(e.currentTarget, book)}><${Icon} name="more" /></button>
+    </article>`;
+}
+
+export async function confirmDeleteBook(book) {
+  const ok = await confirmDialog({
+    title: `Delete “${book.title}”?`,
+    message: state.mode === 'cloud'
+      ? 'The PDF, its cover and all its highlights and notes will be removed from your library on every device.'
+      : 'The PDF, its cover and all its highlights and notes will be removed from this device.',
+    confirmLabel: 'Delete book',
+    danger: true,
+  });
+  if (!ok) return false;
+  await deleteBook(book.id);
+  toast(`Deleted “${book.title}”`);
+  return true;
+}
+
+export function toggleFinished(book) {
+  if (book.status === 'finished') {
+    updateBook(book.id, { status: 'reading' });
+    toast(`Moved “${book.title}” back to Reading`);
+  } else {
+    updateBook(book.id, { status: 'finished' });
+    toast(`Marked “${book.title}” as finished`, { kind: 'ok' });
+  }
+}
+
+export function shelfMenu(anchor, book) {
+  const shelves = [...state.shelves.values()].sort((a, b) => a.name.localeCompare(b.name));
+  openMenu(anchor, [
+    { heading: 'Shelves' },
+    ...shelves.map((sh) => ({
+      label: sh.name,
+      icon: 'shelf',
+      checked: book.shelves.includes(sh.id),
+      onSelect: () => {
+        const cur = state.books.get(book.id);
+        const has = cur.shelves.includes(sh.id);
+        updateBook(book.id, { shelves: has ? cur.shelves.filter((x) => x !== sh.id) : [...cur.shelves, sh.id] });
+        toast(has ? `Removed from ${sh.name}` : `Added to ${sh.name}`);
+      },
+    })),
+    shelves.length ? { divider: true } : null,
+    {
+      label: 'New shelf…',
+      icon: 'plus',
+      onSelect: async () => {
+        const r = await promptDialog({ title: 'New shelf', label: 'Shelf name', placeholder: 'For example: To read next', confirmLabel: 'Create' });
+        if (!r?.value?.trim()) return;
+        const sh = createShelf(r.value);
+        const cur = state.books.get(book.id);
+        updateBook(book.id, { shelves: [...cur.shelves, sh.id] });
+        toast(`Added to ${sh.name}`);
+      },
+    },
+  ]);
+}
+
+export function bookMenu(anchor, book) {
+  openMenu(anchor, [
+    { label: book.status === 'new' ? 'Start reading' : 'Continue reading', icon: 'book-open', onSelect: () => openBookAction(book.id) },
+    { label: 'Details and notes', icon: 'info', onSelect: () => openSheetAction(book.id) },
+    { label: 'Change cover', icon: 'image', onSelect: () => openCoverAction(book.id) },
+    { label: 'Shelves…', icon: 'shelf', onSelect: () => shelfMenu(anchor, state.books.get(book.id) || book) },
+    { label: book.favorite ? 'Remove from favorites' : 'Add to favorites', icon: book.favorite ? 'heart-fill' : 'heart',
+      onSelect: () => updateBook(book.id, { favorite: !book.favorite }) },
+    { label: book.status === 'finished' ? 'Mark as not finished' : 'Mark as finished', icon: 'check', onSelect: () => toggleFinished(book) },
+    { divider: true },
+    { label: 'Delete', icon: 'trash', danger: true, onSelect: () => confirmDeleteBook(book) },
+  ]);
+}
