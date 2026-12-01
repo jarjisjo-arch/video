@@ -1,0 +1,15 @@
+{
+  "appId": "com.folioreader.app",
+  "appName": "Folio",
+  "webDir": "www",
+  "backgroundColor": "#F5F6F8",
+  "android": {
+    "backgroundColor": "#F5F6F8"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DEFAULT",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+node_modules/
+www/
+android/
+Folio.apk
+# private signing keys never go in the repository (folio-share.keystore is the deliberately shared one)
+*.jks

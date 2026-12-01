@@ -1,6 +1,6 @@
 import { html, render } from './lib.js';
 import { initStore, onStoreError } from './store.js';
-import { App, openBook } from './ui/app.js';
+import { App, openBook, parseRoute, go } from './ui/app.js';
 import { wireBookActions } from './ui/books.js';
 import { openBookSheet } from './ui/booksheet.js';
 import { openCoverEditor } from './ui/cover-editor.js';
@@ -8,6 +8,7 @@ import { toast } from './ui/overlay.js';
 import { importFiles } from './importer.js';
 import { refreshPace } from './stats.js';
 import { platform } from './platform.js';
+import { isNativeApp, takeIncomingFiles, onIncomingFiles, onBackButton, exitApp, watchSystemBars } from './native.js';
 
 wireBookActions({ openBook, openSheet: openBookSheet, openCover: openCoverEditor });
 onStoreError((msg) => toast(msg, { kind: 'error', duration: 8000 }));
@@ -78,6 +79,38 @@ async function handleIncomingFiles() {
   }
 }
 
+// ---- the Android app -------------------------------------------------------------
+
+// Back: close whatever is open (as Esc does), then go back a screen, then leave.
+function nativeBack() {
+  const snap = () => `${location.hash}|${document.getElementsByTagName('*').length}|${document.getSelection()?.isCollapsed === false}`;
+  const before = snap();
+  // From the focused element, or the page body, like a real key press (so a panel that
+  // handles Esc can stop it before the reader sees it).
+  const target = document.activeElement && document.activeElement !== document.documentElement ? document.activeElement : document.body;
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  setTimeout(() => {
+    if (snap() !== before) return; // something closed, or the reader went back
+    if (parseRoute().name !== 'library') go('library');
+    else exitApp();
+  }, 160);
+}
+
+function startNativeApp() {
+  document.documentElement.classList.add('native-app');
+  watchSystemBars();
+  onBackButton(nativeBack);
+  // PDFs opened with Folio or shared to it: add them; a single one opens straight away.
+  const addIncoming = async () => {
+    try {
+      const files = await takeIncomingFiles();
+      if (files.length) importFiles(files, { onAdded: (book) => { if (files.length === 1) openBook(book.id); } });
+    } catch (e) { console.warn('incoming PDFs', e); }
+  };
+  onIncomingFiles(addIncoming);
+  addIncoming();
+}
+
 async function boot() {
   try {
     await initStore();
@@ -87,7 +120,8 @@ async function boot() {
   }
   render(html`<${App} />`, document.getElementById('app'));
   refreshPace();
-  if (!platform.isArtifact) {
+  if (isNativeApp) startNativeApp();
+  else if (!platform.isArtifact) {
     registerServiceWorker();
     handleIncomingFiles();
   }

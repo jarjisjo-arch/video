@@ -22,6 +22,7 @@ import { TextMode, textSelection, TEXT_MIN, TEXT_MAX } from './textmode.js';
 import { AiPanel, aiAvailable } from './ai.js';
 import { exportNotes } from '../export.js';
 import { saveBlob, canSaveFiles, platform } from '../platform.js';
+import { isNativeApp, keepAwake, setSystemBarsHidden } from '../native.js';
 import { uid, debounce, clamp, fmtDuration, isTypingTarget, splitSentences, sanitizeFilename } from '../util.js';
 
 const RATES = [0.8, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -63,6 +64,7 @@ export function Reader({ bookId }) {
   const [auto, setAuto] = useState(null);
   const [scrub, setScrub] = useState(null);
   const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const fullscreenRef = useRef(fullscreen);
 
   const finishPrompted = useRef(false);
   const chromeAnchor = useRef(0);
@@ -315,7 +317,9 @@ export function Reader({ bookId }) {
 
   // ---- screen wake lock -------------------------------------------------------------------------
   useEffect(() => {
-    if (!rs.keepAwake || phase !== 'ready' || !navigator.wakeLock) return undefined;
+    if (!rs.keepAwake || phase !== 'ready') return undefined;
+    if (isNativeApp) { keepAwake(true); return () => keepAwake(false); }
+    if (!navigator.wakeLock) return undefined;
     let lock = null;
     let alive = true;
     const req = async () => { try { lock = await navigator.wakeLock.request('screen'); } catch { /* not allowed here */ } };
@@ -326,6 +330,8 @@ export function Reader({ bookId }) {
   }, [rs.keepAwake, phase]);
 
   useEffect(() => {
+    // In the Android app, full screen hides the phone's status and navigation bars.
+    if (isNativeApp) return () => setSystemBarsHidden(false);
     const f = () => setFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', f);
     return () => document.removeEventListener('fullscreenchange', f);
@@ -655,7 +661,15 @@ export function Reader({ bookId }) {
     } catch (e) { toast(e.message, { kind: 'error' }); }
   }
 
+  const canFullscreen = isNativeApp || document.fullscreenEnabled;
   function toggleFullscreen() {
+    if (isNativeApp) {
+      const next = !fullscreenRef.current;
+      fullscreenRef.current = next;
+      setSystemBarsHidden(next);
+      setFullscreen(next);
+      return;
+    }
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     else document.documentElement.requestFullscreen?.().catch(() => toast('Full screen isn’t available here.'));
   }
@@ -672,7 +686,7 @@ export function Reader({ bookId }) {
       { label: 'Change cover', icon: 'image', onSelect: () => openCoverAction(book.id) },
       { label: 'Export highlights and notes', icon: 'download', onSelect: () => exportNotes(book, notes), disabled: !canSaveFiles() },
       { label: 'Save a copy of the PDF', icon: 'download', onSelect: downloadPdf, disabled: !canSaveFiles() },
-      document.fullscreenEnabled ? { label: fullscreen ? 'Exit full screen' : 'Full screen', icon: fullscreen ? 'minimize' : 'maximize', onSelect: toggleFullscreen } : null,
+      canFullscreen ? { label: fullscreen ? 'Exit full screen' : 'Full screen', icon: fullscreen ? 'minimize' : 'maximize', onSelect: toggleFullscreen } : null,
     ]);
   }
 
@@ -715,7 +729,7 @@ export function Reader({ bookId }) {
         case 'b': toggleBookmark(); break;
         case 't': setPanel({ type: 'contents' }); break;
         case '/': e.preventDefault(); openSearch(); break;
-        case 'f': if (document.fullscreenEnabled) toggleFullscreen(); break;
+        case 'f': if (isNativeApp || document.fullscreenEnabled) toggleFullscreen(); break;
         case '+': case '=': if (k.textMode) bumpSize(1); else zoom('in'); break;
         case '-': if (k.textMode) bumpSize(-1); else zoom('out'); break;
         case 'Escape':

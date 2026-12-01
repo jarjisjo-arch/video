@@ -1,0 +1,142 @@
+// Folio packaged as an Android app (Capacitor, see folio-android/). The app's
+// native helper (folio-android/native/FolioNativePlugin.java) reads aloud with
+// the phone's voices, saves files where the reader chooses, keeps the screen on,
+// passes on PDFs that other apps open with Folio, and reports the back button.
+// In a browser none of this runs.
+
+const cap = globalThis.Capacitor;
+export const isNativeApp = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+
+const call = (method, options = {}) => cap.nativePromise('FolioNative', method, options);
+const listen = (eventName, fn) => {
+  try { cap.nativeCallback('FolioNative', 'addListener', { eventName }, () => fn()); } catch (e) { console.warn('listener', eventName, e); }
+};
+
+const CHUNK = 1 << 20; // bytes per trip across the bridge
+
+function toBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function fromBase64(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+const MIME = { zip: 'application/zip', pdf: 'application/pdf', md: 'text/markdown', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', txt: 'text/plain' };
+const mimeFor = (name, blob) => blob.type || MIME[(/\.([a-z0-9]+)$/i.exec(name)?.[1] || '').toLowerCase()] || 'application/octet-stream';
+
+// ---- saving files -----------------------------------------------------------------
+
+/** Opens Android's "Save as" screen. True when saved, false when the reader backed out. */
+export async function nativeSave(blob, filename) {
+  const { id } = await call('fileStart', { name: filename });
+  for (let off = 0; off < blob.size; off += CHUNK) {
+    const part = new Uint8Array(await blob.slice(off, off + CHUNK).arrayBuffer());
+    await call('fileAppend', { id, data: toBase64(part) });
+  }
+  const r = await call('fileSave', { id, name: filename, mime: mimeFor(filename, blob) });
+  return !!r?.saved;
+}
+
+// ---- read aloud -----------------------------------------------------------------------
+
+let languageNames = null;
+function languageName(tag) {
+  try {
+    languageNames ||= new Intl.DisplayNames([navigator.language || 'en'], { type: 'language' });
+    return languageNames.of(tag) || tag;
+  } catch { return tag; }
+}
+
+// Android voice ids look like "en-us-x-iob-local" or "en-US-language".
+function voiceLabel(v) {
+  const code = /-x-([a-z0-9]+)-/i.exec(v.id)?.[1] || (/-language$/i.test(v.id) ? '' : v.id);
+  return [languageName(v.lang), code && code.toUpperCase(), v.network && 'online'].filter(Boolean).join(' · ');
+}
+
+export const nativeTts = {
+  async voices() {
+    const r = await call('getVoices');
+    return (r?.voices || []).map((v) => ({
+      name: voiceLabel(v), voiceURI: v.id, lang: v.lang, localService: !v.network, default: v.id === r.defaultVoice, native: true,
+    }));
+  },
+  /** Resolves when the sentence has been read, with { stopped: true } if it was cut off. */
+  speak(text, { rate = 1, voice = null } = {}) {
+    return call('speak', { text, rate, voice: voice?.voiceURI || null, lang: voice?.lang || null });
+  },
+  stop() { return call('stopSpeaking').catch(() => {}); },
+};
+
+// ---- screen, system bars, back button -------------------------------------------------------
+
+export const keepAwake = (on) => call('keepAwake', { on }).catch(() => {});
+export const exitApp = () => call('exitApp').catch(() => {});
+export const onBackButton = (fn) => listen('back', fn);
+
+export function setSystemBarsHidden(hidden) {
+  return cap.nativePromise('SystemBars', hidden ? 'hide' : 'show', {}).catch(() => {});
+}
+
+// The status and navigation bar icons follow the colour Folio shows behind them
+// (light icons over a dark reader at night, dark icons over the paper theme).
+function backgroundAt(x, y) {
+  for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/.exec(getComputedStyle(el).backgroundColor);
+    if (m && (m[4] === undefined || Number(m[4]) > 0.5)) return [m[1], m[2], m[3]].map(Number);
+  }
+  return null;
+}
+const isDark = (rgb) => rgb && (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 < 0.5;
+const barStyles = { StatusBar: '', NavigationBar: '' };
+function syncBars() {
+  const x = innerWidth / 2;
+  for (const [bar, y] of [['StatusBar', 1], ['NavigationBar', innerHeight - 1]]) {
+    const rgb = backgroundAt(x, y);
+    if (!rgb) continue;
+    const style = isDark(rgb) ? 'DARK' : 'LIGHT';
+    if (barStyles[bar] === style) continue;
+    barStyles[bar] = style;
+    cap.nativePromise('SystemBars', 'setStyle', { style, bar }).catch(() => {});
+  }
+}
+export function watchSystemBars() {
+  let timer = 0;
+  const later = () => { if (!timer) timer = setTimeout(() => { timer = 0; syncBars(); }, 200); };
+  new MutationObserver(later).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-theme', 'data-page-theme', 'style'] });
+  addEventListener('resize', later);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', later);
+  later();
+}
+
+// ---- PDFs opened with Folio or shared to it --------------------------------------------------
+
+export async function takeIncomingFiles() {
+  const { files = [] } = (await call('takeIncoming')) || {};
+  const out = [];
+  for (const f of files) {
+    try {
+      const parts = [];
+      for (let off = 0; ;) {
+        const r = await call('readIncoming', { id: f.id, offset: off, length: CHUNK });
+        const bytes = fromBase64(r?.data || '');
+        parts.push(bytes);
+        off += bytes.length;
+        if (r?.done || !bytes.length) break;
+      }
+      out.push(new File(parts, f.name || 'Shared.pdf', { type: 'application/pdf' }));
+    } catch (e) {
+      console.warn('incoming file', f.name, e);
+    } finally {
+      call('releaseIncoming', { id: f.id }).catch(() => {});
+    }
+  }
+  return out;
+}
+
+export const onIncomingFiles = (fn) => listen('incoming', fn);

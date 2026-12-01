@@ -5,6 +5,12 @@
 // Hosted on claude.ai: `window.claude.use()` exposes a private cloud database,
 // file storage, downloads and Claude itself, so the library follows the reader
 // between devices.
+// Android app (folio-android/): like self-hosted, plus a native helper for
+// saving files, reading aloud and PDFs opened from other apps (see native.js).
+
+import { isNativeApp, nativeSave } from './native.js';
+
+export { isNativeApp };
 
 export const platform = {
   isArtifact: false,
@@ -57,12 +63,21 @@ export async function promptInstall() {
 // ---- saving files ------------------------------------------------------------
 
 export function canSaveFiles() {
+  if (isNativeApp) return true;
   return platform.isArtifact ? !!platform.caps.downloads : true;
 }
 
 // Returns true when saved, false when the person declined. Throws with a
 // readable message otherwise.
 export async function saveBlob(blob, filename) {
+  if (isNativeApp) {
+    try {
+      return await nativeSave(blob, filename);
+    } catch (e) {
+      console.warn('save failed', e);
+      throw new Error('The file couldn’t be saved.');
+    }
+  }
   if (platform.isArtifact) {
     const dl = platform.caps.downloads;
     if (!dl) throw new Error('Saving files isn’t available in this view.');

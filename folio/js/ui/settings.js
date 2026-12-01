@@ -8,7 +8,7 @@ import { exportBackup, importBackup } from '../backup.js';
 import { pickFiles } from '../importer.js';
 import { getVoices, sortVoices, ttsSupported } from '../reader/tts.js';
 import {
-  platform, canPromptInstall, promptInstall, onInstallChange, isIOS, isStandalone, canSaveFiles,
+  platform, canPromptInstall, promptInstall, onInstallChange, isIOS, isStandalone, canSaveFiles, isNativeApp,
 } from '../platform.js';
 import { fmtBytes, plural } from '../util.js';
 import { Brand } from './app.js';
@@ -60,7 +60,7 @@ export function Settings() {
   const used = info?.used;
   const quota = info?.quota;
   const cloud = info?.cloud;
-  const installable = !platform.isArtifact;
+  const installable = !platform.isArtifact && !isNativeApp;
 
   return html`
     <div class="view settings">

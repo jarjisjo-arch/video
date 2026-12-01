@@ -38,7 +38,7 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 - **Backups**: one .zip with every PDF, cover, highlight, note, shelf and reading-time record; restore merges into any copy of Folio.
 - **Ask Claude** about a passage or page (explain, summarize, define, translate, or ask a question) when Folio runs on claude.ai.
 
-## Two ways to use it
+## Three ways to use it
 
 ### Hosted on claude.ai
 Folio runs as a claude.ai artifact. There your library is saved privately in your claude.ai account, so books, progress, highlights and stats follow you between your phone and computer. PDFs larger than 20 MB stay on the device you added them from (open the same file on another device to read it there).
@@ -55,9 +55,22 @@ Served over HTTPS (or from localhost), Folio is installable from the browser men
 
 To publish it with **GitHub Pages**: in the repository's settings open *Pages*, set *Source* to *GitHub Actions*, then run the **Deploy Folio to GitHub Pages** workflow from the *Actions* tab. (Pages on private repositories needs a paid GitHub plan.)
 
+### Android app
+Download **[Folio.apk](https://github.com/jarjisjo-arch/video/releases/download/folio-latest/Folio.apk)** on an Android phone (Android 7 or newer), open it and allow the install. Installing a newer version over it keeps your library.
+
+The app is the same Folio with a few things only an app can do:
+- **Open with Folio**: PDFs in your file manager, browser downloads or chat apps open straight in Folio, and you can share PDFs to it.
+- **Read aloud** uses the phone's own voices (Settings → Text-to-speech on the phone adds more).
+- Backups, exported notes and PDF copies go through Android's **Save** screen, so you choose the folder.
+- The screen stays on while reading (if you keep that setting on), full screen hides the phone's bars, and the back button closes panels before leaving a book.
+
+Books are stored in the app on that phone, not in the claude.ai library. **Settings → Back up everything** and **Restore a backup** move a library between the two.
+
+How it's built: `folio-android/` wraps this folder with [Capacitor](https://capacitorjs.com) 8 and adds a small native helper (`folio-android/native/`). The **Build Folio Android app** workflow (`.github/workflows/folio-apk.yml`) runs on every push that changes `folio/` or `folio-android/`, builds a signed APK and uploads it to the `folio-latest` release. The signing key (`folio-share.keystore`) is kept in the repository on purpose, with its password in `build-android.sh`, so every build is signed the same way and updates install over each other. It is not a secret, so this APK is for sideloading only; a Google Play release would need its own private key.
+
 ## Privacy
 
-- Self-hosted: nothing is uploaded. PDFs, covers and notes live in the browser's IndexedDB storage on your device.
+- Self-hosted and the Android app: nothing is uploaded. PDFs, covers and notes live in IndexedDB storage on your device.
 - On claude.ai: data is stored under your own private area of the artifact's database (`data/users/<you>/…`), which other people who open the artifact can't read. PDFs and covers are stored as the artifact's files.
 - "Look up" on a self-hosted copy asks the free dictionaryapi.dev service for single words. Web search, Wikipedia and translation open in a new tab only when you tap them.
 
@@ -77,6 +90,7 @@ folio/
   js/pdf.js, js/importer.js   PDF loading, metadata, covers
   js/reader/                  viewer engine, search, read aloud
   js/ui/                      screens: library, reader, notebook, stats, settings…
+  js/native.js                the Android app's bridge to its native helper
   vendor/                     PDF.js, Preact + htm (with licenses)
   samples/                    the sample guide
   tools/                      make_sample.py, build-artifact.mjs

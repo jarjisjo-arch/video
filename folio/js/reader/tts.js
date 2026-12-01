@@ -1,11 +1,20 @@
-// Read aloud with the device's own voices (Web Speech API). Reads sentence
-// by sentence and turns pages as it goes.
+// Read aloud with the device's own voices (the Web Speech API in a browser, the
+// phone's text-to-speech engine in the Android app). Reads sentence by sentence
+// and turns pages as it goes.
 
 import { splitSentences, chunkForSpeech } from '../util.js';
+import { isNativeApp, nativeTts } from '../native.js';
 
-export const ttsSupported = () => typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
+export const ttsSupported = () => isNativeApp
+  || (typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined');
+
+function cancelSpeech() {
+  if (isNativeApp) nativeTts.stop();
+  else if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+}
 
 export function getVoices() {
+  if (isNativeApp) return nativeTts.voices().catch(() => []);
   if (!ttsSupported()) return Promise.resolve([]);
   const now = speechSynthesis.getVoices();
   if (now.length) return Promise.resolve(now);
@@ -22,6 +31,8 @@ export function sortVoices(voices) {
     const al = a.lang?.startsWith(lang) ? 0 : 1;
     const bl = b.lang?.startsWith(lang) ? 0 : 1;
     if (al !== bl) return al - bl;
+    // The Android app's voices: the ones on the phone before the ones that need internet.
+    if (a.native && b.native && a.localService !== b.localService) return a.localService ? -1 : 1;
     const an = /natural|neural|premium|enhanced|siri|google/i.test(a.name) ? 0 : 1;
     const bn = /natural|neural|premium|enhanced|siri|google/i.test(b.name) ? 0 : 1;
     return an - bn || a.name.localeCompare(b.name);
@@ -70,7 +81,7 @@ export class Speaker {
   async start(page, { text = null } = {}) {
     if (!ttsSupported()) return;
     this.token++;
-    speechSynthesis.cancel();
+    cancelSpeech();
     this.page = page;
     this.status = 'playing';
     if (text) {
@@ -96,9 +107,7 @@ export class Speaker {
     const token = this.token;
     if (this.status !== 'playing') return;
     if (this.index >= this.queue.length) { this._advance(token); return; }
-    const u = new SpeechSynthesisUtterance(this.queue[this.index]);
-    u.rate = this.rate;
-    if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; }
+    const text = this.queue[this.index];
     const started = performance.now();
     // A device without a working voice ends every sentence at once; don't
     // race through the whole book when that happens.
@@ -108,19 +117,35 @@ export class Speaker {
       if (this.fastFails >= 6) { this.fastFails = 0; this.stop('failed'); return true; }
       return false;
     };
-    u.onend = () => {
-      if (token !== this.token || this.status !== 'playing') return;
+    const next = () => {
       if (checkFast()) return;
       this.index++;
       this._speak();
+    };
+    if (isNativeApp) {
+      this._emit();
+      nativeTts.speak(text, { rate: this.rate, voice: this.voice }).then((r) => {
+        if (token !== this.token || this.status !== 'playing' || r?.stopped) return;
+        next();
+      }, (e) => {
+        if (token !== this.token) return;
+        if (/engine/i.test(String(e?.message || e))) { this.stop('failed'); return; }
+        next();
+      });
+      return;
+    }
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = this.rate;
+    if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; }
+    u.onend = () => {
+      if (token !== this.token || this.status !== 'playing') return;
+      next();
     };
     u.onerror = (e) => {
       if (token !== this.token) return;
       if (e.error === 'interrupted' || e.error === 'canceled') return;
       if (e.error === 'not-allowed') { this.stop('blocked'); return; }
-      if (checkFast()) return;
-      this.index++;
-      this._speak();
+      next();
     };
     this._emit();
     speechSynthesis.speak(u);
@@ -147,7 +172,7 @@ export class Speaker {
     if (this.status !== 'playing') return;
     this.token++;
     this.status = 'paused';
-    speechSynthesis.cancel();
+    cancelSpeech();
     this._emit();
   }
 
@@ -162,7 +187,7 @@ export class Speaker {
   skip(delta) {
     if (this.status === 'stopped') return;
     this.token++;
-    speechSynthesis.cancel();
+    cancelSpeech();
     this.index = Math.max(0, Math.min(this.queue.length, this.index + delta));
     if (this.status === 'playing') this._speak(); else this._emit();
   }
@@ -170,7 +195,7 @@ export class Speaker {
   _restartSentence() {
     if (this.status !== 'playing') return;
     this.token++;
-    speechSynthesis.cancel();
+    cancelSpeech();
     this._speak();
   }
 
@@ -181,7 +206,7 @@ export class Speaker {
     this.stopAtPage = null;
     this.status = 'stopped';
     this.reason = reason;
-    if (ttsSupported()) speechSynthesis.cancel();
+    if (ttsSupported()) cancelSpeech();
     this._emit();
   }
 
