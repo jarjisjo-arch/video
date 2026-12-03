@@ -41,15 +41,29 @@ function loadScript(src) {
 function folioGlyph(s) {
   if (typeof s !== 'string' || !s) return s;
   const re = folioGlyph.re || (folioGlyph.re = {
-    forms: /[\uFB1D-\uFDFF\uFE71\uFE77\uFE79\uFE7B\uFE7D\uFE7F\uFE80-\uFEFC]/,
+    forms: /[\uFB1D-\uFDFF\uFE70-\uFEFC]/,
     rtl: /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/,
+    spacedMarks: /^\s+([\u064B-\u065F\u0670]+)$/,
   });
   if (re.forms.test(s)) {
     const plain = s.normalize('NFKC');
-    if (!/^\s|\s$/.test(plain)) s = plain;
+    const m = re.spacedMarks.exec(plain);
+    // A vowel mark in its standalone form (ﹼ ﹸ ﹰ …) takes up room like a letter and
+    // would split its word: it becomes the mark itself, which sits on its letter.
+    if (m) s = m[1];
+    else if (!/^\s|\s$/.test(plain)) s = plain;
   }
   if (s.length > 1 && re.rtl.test(s[0]) && re.rtl.test(s[s.length - 1])) s = [...s].reverse().join('');
   return s;
+}
+
+// PDF.js adds a zero-width vowel mark to the text before it without looking where it is
+// drawn: a mark is meant to sit on the letter just drawn. Some PDFs draw a mark before
+// its letter, and when that letter starts a new line the mark landed on the line above.
+// This tells the worker when a mark is drawn on another baseline (another line).
+function folioMarkOffLine(t, prev) {
+  if (!prev || t[1] || t[2]) return false; // rotated text: leave it to PDF.js
+  return Math.abs(t[5] - prev[5]) > (Math.abs(t[3]) || 1) * 0.9;
 }
 
 // Some hosts don't allow workers made from page data; then PDF.js runs as shipped.
@@ -82,8 +96,14 @@ async function fixedWorkerUrl(src) {
     const code = await res.text();
     const at = /function runBidiTransform\((\w+)\)\{let (\w+)=\1\.str\.join\(""\);/;
     if (!at.test(code)) return null; // a different PDF.js build: leave it as it is
-    const fixed = `var __folioGlyph=(${folioGlyph});\n`
+    let fixed = `var __folioGlyph=(${folioGlyph});\nvar __folioMarkOffLine=(${folioMarkOffLine});\n`
       + code.replace(at, (m, a, b) => `function runBidiTransform(${a}){let ${b}=${a}.str.map(__folioGlyph).join("");`);
+    // (the text state and current item are named differently in each build: read them off)
+    const names = /if\(!(\w+)\.font\|\|!(\w+)\.prevTransform\)return!0;/.exec(fixed);
+    const markAt = /if\(!(\w+)\.isZeroWidthDiacritic&&!compareWithLastPosition\((\w+)\)\)/;
+    if (names && markAt.test(fixed)) {
+      fixed = fixed.replace(markAt, (m, cat, dim) => `if(!(${cat}.isZeroWidthDiacritic&&!__folioMarkOffLine(getCurrentTextTransform(),${names[2]}.prevTransform))&&!compareWithLastPosition(${dim}))`);
+    }
     return URL.createObjectURL(new Blob([fixed], { type: 'text/javascript' }));
   } catch (e) {
     console.warn('PDF.js right-to-left text fix not applied', e);
@@ -275,7 +295,8 @@ const PAGE_NUMBER = /^(?:page|p\.|\u0635\u0641\u062D\u0629|\u0635)?\s*[-\u2013\u
 const TERMINAL = /[.!?:"\u201D\u2019)\]\u00BB\u00AB\u061F\u06D4\u2026]$/;
 const MARKS = /\s+(?=[\u064B-\u065F\u0670\u06D6-\u06ED])/g; // a vowel mark belongs to the letter before it
 // Text that is only vowel marks or accents (drawn above or below a line, but part of it).
-const ONLY_MARKS = /^[\s\u0000\u0300-\u036F\u0591-\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF]*$/;
+// Tatweel (ـ, which stretches Arabic words to justify lines) counts with them.
+const ONLY_MARKS = /^[\s\u0000\u0300-\u036F\u0591-\u05C7\u0610-\u061A\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF]*$/;
 
 const LEADER = /(?:[ \t]*[.\u00B7\u2022\u2027\u2219\u22EF\u2026\u2025_]){4,}[ \t]*/;
 const NUMBER = /^[\divxlc\u0660-\u0669\u06F0-\u06F9]{1,5}$/i;
@@ -295,9 +316,9 @@ function tidyLeader(t) {
   return num ? `${title} … ${num}` : `${title} …`;
 }
 
-// Tidy a line for reading: no unmapped glyphs, contents leaders shortened, vowel
-// marks back on their letters, single spaces.
-const tidy = (t) => tidyLeader(t.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ''))
+// Tidy a line for reading: no unmapped glyphs or tatweel, contents leaders shortened,
+// vowel marks back on their letters, single spaces.
+const tidy = (t) => tidyLeader(t.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u0640]/g, ''))
   .replace(MARKS, '').replace(/\s+/g, ' ').trim();
 
 /**
@@ -314,9 +335,13 @@ export function textLines(items) {
     const size = Math.hypot(c, d) || Math.hypot(a, b) || it.height || 10;
     const w = it.width || 0;
     if (it.str.trim()) {
+      // Vowel marks sit above or below the line, so they may stray further from it;
+      // a line takes its height from its first letter, not a mark drawn before it.
       const mark = ONLY_MARKS.test(it.str);
-      if (cur && !mark && Math.abs(y - cur.y) > Math.max(cur.size, size) * 0.45) { segs.push(cur); cur = null; }
-      if (!cur) cur = { y, size, parts: [] };
+      const loose = mark || (cur && !cur.hasBase);
+      if (cur && Math.abs(y - cur.y) > Math.max(cur.size, size) * (loose ? 0.9 : 0.45)) { segs.push(cur); cur = null; }
+      if (!cur) cur = { y, size, parts: [], hasBase: false };
+      if (!mark && !cur.hasBase) { cur.y = y; cur.hasBase = true; }
       cur.size = Math.max(cur.size, size);
       cur.parts.push({ idx, str: it.str, x, right: x + w, size });
     } else if (cur && it.str) {
@@ -349,14 +374,47 @@ export function textLines(items) {
     let text = '';
     let order;
     if (L.dir === 'rtl') {
-      // by right edge: a vowel mark drawn over its letter then follows that letter
-      words.sort((p, q) => (q.right - p.right) || (p.idx - q.idx));
+      // Letters right to left. A vowel mark drawn as its own piece (shadda, damma …) goes
+      // with the letter it sits over, and spaces come only from gaps between letters: a
+      // mark sits inside its letter, so measuring from it would split the word in two.
+      const bases = words.filter((q) => !ONLY_MARKS.test(q.str)).sort((p, q) => (q.right - p.right) || (p.idx - q.idx));
+      const onBase = new Map();
+      const dist = (mk, b) => (mk.x < b.x ? b.x - mk.x : mk.x > b.right ? mk.x - b.right : 0);
+      const letters = bases.filter((b) => /\p{L}/u.test(b.str));
+      const inStream = [...bases].sort((p, q) => p.idx - q.idx);
+      for (const mk of words.filter((q) => ONLY_MARKS.test(q.str))) {
+        // the nearest letter it sits over (not a neighbouring colon or full stop)
+        let best = null;
+        let bestD = Infinity;
+        for (const b of letters) { const d = dist(mk, b); if (d < bestD) { bestD = d; best = b; } }
+        if (bestD > mk.size * 0.6) {
+          for (const b of bases) { const d = dist(mk, b); if (d < bestD) { bestD = d; best = b; } }
+        }
+        // Some PDFs (Chromium's) draw a mark on its own just before its letter: the letter
+        // drawn next, right beside it, beats a long run of text the mark merely overlaps.
+        const next = inStream.find((b) => b.idx > mk.idx);
+        if (next && next !== best && /\p{L}/u.test(next.str) && dist(mk, next) <= mk.size * 0.2
+          && (bestD > 0 || [...(best?.str || '')].length > 2)) best = next;
+        if (!onBase.has(best)) onBase.set(best, []);
+        onBase.get(best).push(mk);
+      }
+      const marks = words.filter((q) => ONLY_MARKS.test(q.str));
+      // the part of the gap between two letters that no mark covers
+      const openGap = (a, b) => {
+        let gap = b.x - a.right;
+        for (const mk of marks) gap -= Math.max(0, Math.min(mk.right, b.x) - Math.max(mk.x, a.right));
+        return gap;
+      };
       order = [];
-      words.forEach((q, k) => {
-        if (k && words[k - 1].x - q.right > q.size * 0.12 && !/\s$/.test(text) && !/^\s/.test(q.str)) text += ' ';
-        text += q.str;
-        order.push(q.idx);
-      });
+      let prevBase = null;
+      for (const b of bases) {
+        if (prevBase && openGap(b, prevBase) > b.size * 0.12 && !/\s$/.test(text) && !/^\s/.test(b.str)) text += ' ';
+        text += b.str;
+        order.push(b.idx);
+        for (const mk of onBase.get(b) || []) { text += mk.str; order.push(mk.idx); }
+        prevBase = b;
+      }
+      for (const mk of onBase.get(null) || []) { text += mk.str; order.push(mk.idx); } // a line of marks only
     } else {
       text = L.parts.map((q) => q.str).join('');
       order = words.map((q) => q.idx);
@@ -446,14 +504,20 @@ function pageLinesOf(doc, n) {
 }
 const signature = (l) => `${l.text.replace(DIGITS, '#').replace(/\s+/g, ' ').trim()}|${Math.round(l.size)}`;
 
-async function furniture(doc, n, lines) {
+async function furniture(doc, n, lines, view) {
   const drop = new Set();
   if (lines.length < 2) return drop;
+  const [, y0, , y1] = view || [0, 0, 612, 792];
+  const h = Math.abs(y1 - y0) || 792;
+  const bottom = Math.min(y0, y1);
   const near = [n - 2, n - 1, n + 1, n + 2].filter((q) => q >= 1 && q <= doc.numPages);
   const others = await Promise.all(near.map((q) => pageLinesOf(doc, q)));
   const repeats = (line, pick) => line.text.length <= 90 && others.some((o) => o.length > 1 && signature(pick(o)) === signature(line));
-  if (repeats(lines[0], (o) => o[0])) drop.add(0);
-  if (repeats(lines[lines.length - 1], (o) => o[o.length - 1])) drop.add(lines.length - 1);
+  const first = lines[0];
+  const last = lines[lines.length - 1];
+  // running heads and feet sit by the top and bottom edges of the page
+  if (first.y > bottom + h * 0.82 && repeats(first, (o) => o[0])) drop.add(0);
+  if (last.y < bottom + h * 0.18 && repeats(last, (o) => o[o.length - 1])) drop.add(lines.length - 1);
   return drop;
 }
 
@@ -463,7 +527,7 @@ export function pageParagraphs(doc, pageNumber) {
   if (!m.has(pageNumber)) {
     m.set(pageNumber, (async () => {
       const [{ items, view }, lines] = await Promise.all([getPageText(doc, pageNumber), pageLinesOf(doc, pageNumber)]);
-      const drop = await furniture(doc, pageNumber, lines).catch(() => new Set());
+      const drop = await furniture(doc, pageNumber, lines, view).catch(() => new Set());
       return buildParagraphs(items, view, { lines, drop });
     })());
   }
