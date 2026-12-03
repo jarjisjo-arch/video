@@ -66,6 +66,57 @@ function folioMarkOffLine(t, prev) {
   return Math.abs(t[5] - prev[5]) > (Math.abs(t[3]) || 1) * 0.9;
 }
 
+// Many PDFs draw a vowel mark just before its letter, nudged forward to sit over it, then
+// step back to draw the letter. PDF.js takes that nudge for the gap between two words
+// unless the mark is a plain combining character, so سخّرت came out as "سخ رت". When the
+// glyph after a mark starts right where the text before the mark ended, the mark didn't
+// separate anything: the space it brought is dropped and measuring goes on from there.
+function folioCmp(glyph, dim, item, cur, cmp) {
+  const u = glyph ? glyph.unicode : '';
+  const markLike = typeof u === 'string' && (u === '' || u === '\u0000'
+    || /^[\uFE70\uFE72\uFE74\uFE76\uFE78\uFE7A\uFE7C\uFE7E]$/.test(u) || (!dim && !/^\s*$/.test(u)));
+  const m = item.folioMark || null;
+  if (!markLike) {
+    item.folioMark = null;
+    if (m) {
+      const t = cur();
+      const p = m.prev;
+      const tol = (Math.abs(t[3]) || 10) * 0.12;
+      if (!t[1] && !t[2] && Math.abs(t[5] - p[5]) < tol * 3) {
+        const gap = t[4] - p[4]; // from the text before the mark to this glyph
+        const drop = (keep) => {
+          for (let k = m.spaces.length - 1; k >= keep; k--) if (item.str[m.spaces[k]] === ' ') item.str.splice(m.spaces[k], 1);
+        };
+        if (Math.abs(gap) < tol) {
+          // no gap at all: the mark sat inside a word
+          drop(0);
+          item.prevTransform = p;
+          item.width = m.width;
+        } else if (gap > 0 && m.spaces.length) {
+          // a real gap (a mark on the first letter drawn of a word): one space, the gap's width
+          drop(1);
+          item.prevTransform = t;
+          item.width = m.width + gap / (item.textAdvanceScale || 1);
+        } else {
+          item.prevTransform = p;
+          item.width = m.width;
+        }
+      }
+    }
+    return cmp();
+  }
+  const prev = m ? m.prev : item.prevTransform;
+  const width = m ? m.width : item.width;
+  const len = item.str.length;
+  const wasOpen = item.initialized;
+  const ok = cmp();
+  if (!ok || !prev || (wasOpen && !item.initialized) || item.str.length < len) { item.folioMark = null; return ok; }
+  const spaces = m ? m.spaces : [];
+  if (item.str.length > len && item.str[len] === ' ') spaces.push(len);
+  item.folioMark = { prev, spaces, width };
+  return ok;
+}
+
 // Some hosts don't allow workers made from page data; then PDF.js runs as shipped.
 function blobWorkersRun() {
   return new Promise((resolve) => {
@@ -96,13 +147,17 @@ async function fixedWorkerUrl(src) {
     const code = await res.text();
     const at = /function runBidiTransform\((\w+)\)\{let (\w+)=\1\.str\.join\(""\);/;
     if (!at.test(code)) return null; // a different PDF.js build: leave it as it is
-    let fixed = `var __folioGlyph=(${folioGlyph});\nvar __folioMarkOffLine=(${folioMarkOffLine});\n`
+    let fixed = `var __folioGlyph=(${folioGlyph});\nvar __folioMarkOffLine=(${folioMarkOffLine});\nvar __folioCmp=(${folioCmp});\n`
       + code.replace(at, (m, a, b) => `function runBidiTransform(${a}){let ${b}=${a}.str.map(__folioGlyph).join("");`);
     // (the text state and current item are named differently in each build: read them off)
     const names = /if\(!(\w+)\.font\|\|!(\w+)\.prevTransform\)return!0;/.exec(fixed);
+    const loop = /const (\w+)=\w+\[\w+\],\{category:(\w+)\}=\1;/.exec(fixed);
     const markAt = /if\(!(\w+)\.isZeroWidthDiacritic&&!compareWithLastPosition\((\w+)\)\)/;
-    if (names && markAt.test(fixed)) {
-      fixed = fixed.replace(markAt, (m, cat, dim) => `if(!(${cat}.isZeroWidthDiacritic&&!__folioMarkOffLine(getCurrentTextTransform(),${names[2]}.prevTransform))&&!compareWithLastPosition(${dim}))`);
+    if (names && loop && markAt.test(fixed)) {
+      const item = names[2];
+      fixed = fixed.replace(markAt, (m, cat, dim) => (cat !== loop[2] ? m
+        : `if(!(${cat}.isZeroWidthDiacritic&&!__folioMarkOffLine(getCurrentTextTransform(),${item}.prevTransform))`
+          + `&&!__folioCmp(${loop[1]},${dim},${item},getCurrentTextTransform,()=>compareWithLastPosition(${dim})))`));
     }
     return URL.createObjectURL(new Blob([fixed], { type: 'text/javascript' }));
   } catch (e) {
@@ -405,10 +460,14 @@ export function textLines(items) {
         for (const mk of marks) gap -= Math.max(0, Math.min(mk.right, b.x) - Math.max(mk.x, a.right));
         return gap;
       };
+      // PDF.js also marks word breaks with space items of its own between the pieces
+      const blanks = L.parts.filter((q) => q.blank).map((q) => q.idx);
+      const spaceBetween = (a, b) => blanks.some((k) => k > Math.min(a.idx, b.idx) && k < Math.max(a.idx, b.idx));
       order = [];
       let prevBase = null;
       for (const b of bases) {
-        if (prevBase && openGap(b, prevBase) > b.size * 0.12 && !/\s$/.test(text) && !/^\s/.test(b.str)) text += ' ';
+        if (prevBase && (openGap(b, prevBase) > b.size * 0.12 || spaceBetween(b, prevBase))
+          && !/\s$/.test(text) && !/^\s/.test(b.str)) text += ' ';
         text += b.str;
         order.push(b.idx);
         for (const mk of onBase.get(b) || []) { text += mk.str; order.push(mk.idx); }
@@ -421,9 +480,11 @@ export function textLines(items) {
     }
     text = tidy(text);
     if (!text || ONLY_MARKS.test(text)) continue;
+    const letters = words.filter((q) => !ONLY_MARKS.test(q.str));
+    const span = letters.length ? letters : words; // a mark drawn on its own doesn't widen the line
     lines.push({
       text, y: L.y, size: L.size, dir: L.dir || textDirection(text), order,
-      x: Math.min(...words.map((q) => q.x)), endX: Math.max(...words.map((q) => q.right)),
+      x: Math.min(...span.map((q) => q.x)), endX: Math.max(...span.map((q) => q.right)),
     });
   }
   return lines;
