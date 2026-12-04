@@ -16,8 +16,8 @@ npm ci --no-audit --no-fund
 rm -rf android
 npx cap add android
 npx capacitor-assets generate --android \
-  --iconBackgroundColor '#2A41B0' --iconBackgroundColorDark '#2A41B0' \
-  --splashBackgroundColor '#F5F6F8' --splashBackgroundColorDark '#141518'
+  --iconBackgroundColor '#2029B8' --iconBackgroundColorDark '#2029B8' \
+  --splashBackgroundColor '#2029B8' --splashBackgroundColorDark '#2029B8'
 
 # Folio's native helper, and the activity that loads it
 APP_ID=$(node -p "require('./capacitor.config.json').appId")

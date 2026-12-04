@@ -87,7 +87,7 @@ function useAppTheme(theme) {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       requestAnimationFrame(() => {
-        meta.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#F5F6F8';
+        meta.content = getComputedStyle(document.body).getPropertyValue('--band-top').trim() || '#2E3BD0';
       });
     }
   }, [theme]);
@@ -153,12 +153,7 @@ function Notice() {
 export function Brand({ compact = false }) {
   return html`
     <div class=${'brand' + (compact ? ' brand-compact' : '')}>
-      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-        <rect x="5" y="4" width="20" height="25" rx="2.5" fill="var(--accent)" />
-        <rect x="8" y="4" width="17" height="25" rx="1.5" fill="var(--accent-deep)" />
-        <path d="M18 4h5v12l-2.5-2-2.5 2z" fill="var(--marker)" />
-        <rect x="11" y="20" width="10" height="2" rx="1" fill="var(--accent-ink)" opacity=".75" />
-      </svg>
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="bm-bg" x1="0.15" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="#3D4BF2"/><stop offset=".55" stop-color="#2029B8"/><stop offset="1" stop-color="#0E115A"/></linearGradient><radialGradient id="bm-glow" cx=".5" cy=".42" r=".55"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".45"/><stop offset="1" stop-color="#AFB8FF" stop-opacity="0"/></radialGradient></defs><rect width="64" height="64" rx="15" fill="url(#bm-bg)"/><circle cx="32" cy="30" r="28" fill="url(#bm-glow)"/><path d="M32 27.3C25.8 24.3 18.5 23.3 11 24.3V45C18.5 44 25.8 45 32 48C38.2 45 45.5 44 53 45V24.3C45.5 23.3 38.2 24.3 32 27.3Z" fill="#0E1366"/><path d="M32 24.8C26.8 21.8 19.8 20.5 13.3 21.3V41.8C19.8 41 26.8 42.3 32 45Z" fill="#FFFFFF"/><path d="M32 24.8C37.2 21.8 44.2 20.5 50.7 21.3V41.8C44.2 41 37.2 42.3 32 45Z" fill="#E8E9F7"/><path d="M35.2 23.7h3.6v28l-1.8-1.8-1.8 1.8z" fill="#FF5A36"/></svg>
       <span class="brand-name">Folio</span>
     </div>`;
 }

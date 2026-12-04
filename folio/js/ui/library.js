@@ -1,6 +1,7 @@
+import { clothFor } from '../covers.js';
 import { html, useState, useRef, useEffect } from '../lib.js';
 import { Icon } from '../icons.js';
-import { useStore, setSettings, bookPercent, createShelf, deleteShelf, saveShelf } from '../store.js';
+import { useStore, setSettings, bookPercent, createShelf, deleteShelf, saveShelf, coverSrc } from '../store.js';
 import { importFiles, importSample, pickFiles } from '../importer.js';
 import { Cover, Stroke, BookCard, BookRow, openBookAction, bookMenu } from './books.js';
 import { openMenu, promptDialog, confirmDialog, toast } from './overlay.js';
@@ -131,6 +132,7 @@ export function Library() {
   return html`
     <div class=${'view library' + (dragging ? ' is-dragging' : '')}
       onDragEnter=${onDragEnter} onDragOver=${onDragOver} onDragLeave=${onDragLeave} onDrop=${onDrop}>
+      <div class="band">
       <header class="page-head">
         <div class="page-titles">
           <h1 class="page-title">Library</h1>
@@ -157,6 +159,7 @@ export function Library() {
         </div>` : null}
 
       ${hero ? html`<${ContinueCard} book=${hero} />` : null}
+      </div>
 
       ${all.length ? html`
         <div class="chips" role="toolbar" aria-label="Filter books">
@@ -191,9 +194,13 @@ function ContinueCard({ book }) {
   const page = Math.min(book.progress?.page || 1, book.pages || 1);
   const pace = readingPace();
   const left = Math.max(0, (book.pages || 0) - page);
+  // the cover's own colours, blurred into a glow behind it
+  const src = coverSrc(book);
+  const glow = src ? `background-image:url("${String(src).replace(/"/g, '%22')}")` : `background:${clothFor(book.id || book.title).bg}`;
   return html`
     <section class="hero" aria-label="Continue reading">
       <button class="hero-cover" type="button" onClick=${() => openBookAction(book.id)} aria-label=${`Resume ${book.title}`}>
+        <span class="hero-glow" aria-hidden="true" style=${glow}></span>
         <${Cover} book=${book} size="lg" />
         <span class="ribbon" aria-hidden="true"></span>
       </button>
@@ -216,6 +223,40 @@ function ContinueCard({ book }) {
     </section>`;
 }
 
+// An empty shelf waiting for books: clothbound volumes, one leaning, a ribbon and a sprig.
+const SHELF_ART = html`
+  <svg viewBox="0 0 330 190" role="presentation">
+    <defs>
+      <linearGradient id="sa-blue" x1="0" x2="1"><stop offset="0" stop-color="#3442DD" /><stop offset="1" stop-color="#1E28A8" /></linearGradient>
+      <linearGradient id="sa-red" x1="0" x2="1"><stop offset="0" stop-color="#FF6A45" /><stop offset="1" stop-color="#D9381B" /></linearGradient>
+      <linearGradient id="sa-ink" x1="0" x2="1"><stop offset="0" stop-color="#2A2E5C" /><stop offset="1" stop-color="#151833" /></linearGradient>
+      <linearGradient id="sa-sky" x1="0" x2="1"><stop offset="0" stop-color="#B9C2FF" /><stop offset="1" stop-color="#8F9BFF" /></linearGradient>
+      <linearGradient id="sa-sand" x1="0" x2="1"><stop offset="0" stop-color="#F3E3C4" /><stop offset="1" stop-color="#DCC497" /></linearGradient>
+      <radialGradient id="sa-glow" cx="0.5" cy="0.6" r="0.6"><stop offset="0" stop-color="#8F9BFF" stop-opacity="0.35" /><stop offset="1" stop-color="#8F9BFF" stop-opacity="0" /></radialGradient>
+    </defs>
+    <ellipse cx="165" cy="120" rx="170" ry="80" fill="url(#sa-glow)" />
+    <rect x="70" y="58" width="30" height="112" rx="3" fill="url(#sa-blue)" />
+    <rect x="70" y="72" width="30" height="3" fill="#F4D58D" opacity=".9" /><rect x="70" y="150" width="30" height="3" fill="#F4D58D" opacity=".9" />
+    <rect x="78" y="90" width="14" height="44" rx="2" fill="#FFFFFF" opacity=".16" />
+    <rect x="102" y="40" width="36" height="130" rx="3" fill="url(#sa-ink)" />
+    <rect x="102" y="56" width="36" height="2.5" fill="#F4D58D" opacity=".85" /><rect x="102" y="61" width="36" height="1.5" fill="#F4D58D" opacity=".6" />
+    <rect x="110" y="78" width="20" height="40" rx="2" fill="#FFFFFF" opacity=".12" />
+    <path d="M128 40h7v54l-3.5-4-3.5 4z" fill="url(#sa-red)" />
+    <rect x="140" y="66" width="24" height="104" rx="3" fill="url(#sa-sand)" />
+    <rect x="140" y="80" width="24" height="2.5" fill="#B08A4F" opacity=".7" />
+    <rect x="166" y="50" width="32" height="120" rx="3" fill="url(#sa-red)" />
+    <rect x="166" y="64" width="32" height="3" fill="#FFE2D8" opacity=".75" /><rect x="166" y="152" width="32" height="3" fill="#FFE2D8" opacity=".75" />
+    <rect x="174" y="84" width="16" height="42" rx="2" fill="#FFFFFF" opacity=".18" />
+    <g transform="rotate(14 214 170)">
+      <rect x="204" y="62" width="28" height="108" rx="3" fill="url(#sa-sky)" />
+      <rect x="204" y="78" width="28" height="2.5" fill="#FFFFFF" opacity=".7" />
+    </g>
+    <path d="M252 170c-2-26 8-44 22-52-4 16-10 30-22 52z" fill="#3E9C7A" />
+    <path d="M254 170c4-22-2-40-14-50 0 16 4 32 14 50z" fill="#5BB892" />
+    <path d="M256 170c10-14 24-18 34-16-10 8-20 13-34 16z" fill="#2F7F62" />
+    <rect x="22" y="170" width="286" height="7" rx="3.5" style="fill:var(--line-strong)" />
+  </svg>`;
+
 function EmptyLibrary() {
   const s = useStore();
   const openSample = async () => {
@@ -224,9 +265,7 @@ function EmptyLibrary() {
   };
   return html`
     <section class="empty" aria-label="Get started">
-      <div class="empty-art" aria-hidden="true">
-        <span class="spine s1"></span><span class="spine s2"></span><span class="spine s3"></span><span class="spine s4"></span><span class="spine s5"></span>
-      </div>
+      <div class="empty-art" aria-hidden="true">${SHELF_ART}</div>
       <h2 class="empty-title">Start your shelf</h2>
       <p class="empty-text">Add PDFs from your phone or computer. Folio remembers your page in every book, keeps your highlights and notes, and lets you give each book its own cover.</p>
       <div class="empty-actions">

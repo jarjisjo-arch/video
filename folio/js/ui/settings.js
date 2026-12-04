@@ -64,12 +64,14 @@ export function Settings() {
 
   return html`
     <div class="view settings">
+      <div class="band">
       <header class="page-head">
         <div class="page-titles">
           <h1 class="page-title">Settings</h1>
           <p class="page-sub">Changes are saved as you make them.</p>
         </div>
       </header>
+      </div>
 
       <div class="set-grid">
         <${Section} title="Appearance" id="set-appearance">

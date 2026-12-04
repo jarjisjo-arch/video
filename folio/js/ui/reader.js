@@ -824,6 +824,7 @@ export function Reader({ bookId }) {
               <strong>Page ${scrub}</strong>${chapterAt(outline, scrub)?.title ? html`<span>${chapterAt(outline, scrub).title}</span>` : null}
             </div>` : null}
           <input id="page-slider" type="range" min="1" max=${total} value=${scrubPage} aria-label="Page"
+            style=${`--v:${total > 1 ? ((scrubPage - 1) / (total - 1)) * 100 : 0}%`}
             aria-valuetext=${`Page ${scrubPage} of ${total}`} disabled=${phase !== 'ready'}
             onInput=${(e) => setScrub(Number(e.currentTarget.value))}
             onChange=${(e) => { const n = Number(e.currentTarget.value); setScrub(null); goPage(n); }} />

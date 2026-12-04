@@ -1,15 +1,60 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3552D4"/>
-      <stop offset="1" stop-color="#1B2C82"/>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#3D4BF2"/>
+      <stop offset="0.52" stop-color="#2029B8"/>
+      <stop offset="1" stop-color="#0E115A"/>
     </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.44" r="0.52">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="0.38" stop-color="#AFB8FF" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#AFB8FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pageL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.72" stop-color="#F6F5FB"/>
+      <stop offset="1" stop-color="#C7CAEC"/>
+    </linearGradient>
+    <linearGradient id="pageR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.72" stop-color="#F1F0F8"/>
+      <stop offset="1" stop-color="#BFC2E6"/>
+    </linearGradient>
+    <linearGradient id="rib" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FF7350"/>
+      <stop offset="0.55" stop-color="#FF5A36"/>
+      <stop offset="1" stop-color="#D9381B"/>
+    </linearGradient>
+    <linearGradient id="board" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#151B7C"/>
+      <stop offset="1" stop-color="#0A0D48"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="14"/></filter>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect x="146" y="104" width="232" height="304" rx="16" fill="#0F1A55" opacity=".35"/>
-  <rect x="136" y="92" width="232" height="304" rx="16" fill="#F7F7F4"/>
-  <rect x="136" y="92" width="30" height="304" rx="14" fill="#DCDFE8"/>
-  <rect x="196" y="300" width="128" height="12" rx="6" fill="#C9CEDB"/>
-  <rect x="196" y="328" width="92" height="12" rx="6" fill="#C9CEDB"/>
-  <path d="M286 92h52v128l-26-22-26 22z" fill="#FFE45C"/>
+  <rect width="512" height="512" rx="114" fill="url(#bg)"/>
+  <circle cx="256" cy="236" r="236" fill="url(#glow)"/>
+  <ellipse cx="256" cy="384" rx="168" ry="20" fill="#05072E" opacity=".55" filter="url(#soft)"/>
+  <!-- boards -->
+  <path d="M256 218C206 194 148 186 88 194V360C148 352 206 360 256 384C306 360 364 352 424 360V194C364 186 306 194 256 218Z" fill="url(#board)"/>
+  <!-- page block edges -->
+  <path d="M256 210C208 188 152 180 98 186V350C152 344 208 352 256 374C304 352 360 344 414 350V186C360 180 304 188 256 210Z" fill="#E1E3F6"/>
+  <path d="M98 340C152 334 208 342 256 364C304 342 360 334 414 340" fill="none" stroke="#B9BDE3" stroke-width="2"/>
+  <path d="M98 345C152 339 208 347 256 369C304 347 360 339 414 345" fill="none" stroke="#C9CCEB" stroke-width="2"/>
+  <!-- pages -->
+  <path d="M256 198C214 174 158 164 106 170V334C158 328 214 338 256 360Z" fill="url(#pageL)"/>
+  <path d="M256 198C298 174 354 164 406 170V334C354 328 298 338 256 360Z" fill="url(#pageR)"/>
+  <path d="M256 198V360" stroke="#A9ADDA" stroke-width="2.5"/>
+  <!-- lines of text -->
+  <g fill="none" stroke="#CDD1F0" stroke-width="7" stroke-linecap="round">
+    <path d="M134 202C168 198 200 202 228 214"/>
+    <path d="M134 226C168 222 200 226 228 238"/>
+    <path d="M134 250C168 246 200 250 228 262"/>
+    <path d="M134 274C160 271 182 273 200 279"/>
+    <path d="M328 214C346 205 362 200 380 199"/>
+    <path d="M328 238C346 229 362 224 380 223"/>
+    <path d="M328 262C346 253 362 248 380 247"/>
+  </g>
+  <!-- ribbon -->
+  <path d="M282 190H310V414L296 400L282 414Z" fill="url(#rib)"/>
+  <path d="M286 190H291V404L286 409Z" fill="#FFFFFF" opacity=".22"/>
 </svg>

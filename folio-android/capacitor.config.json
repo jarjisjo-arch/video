@@ -2,9 +2,9 @@
   "appId": "com.folioreader.app",
   "appName": "Folio",
   "webDir": "www",
-  "backgroundColor": "#F5F6F8",
+  "backgroundColor": "#2029B8",
   "android": {
-    "backgroundColor": "#F5F6F8"
+    "backgroundColor": "#2029B8"
   },
   "plugins": {
     "SystemBars": {

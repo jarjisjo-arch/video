@@ -288,6 +288,7 @@ export function Stats() {
 
   return html`
     <div class="view stats">
+      <div class="band">
       <header class="page-head">
         <div class="page-titles">
           <h1 class="page-title">Stats</h1>
@@ -295,6 +296,7 @@ export function Stats() {
         </div>
         <div class="page-actions"><button class="btn" type="button" onClick=${openGoals}><${Icon} name="target" /><span>Goals</span></button></div>
       </header>
+      </div>
 
       <div class="stats-top">
         <section class="card-panel today-card" aria-label="Today">
