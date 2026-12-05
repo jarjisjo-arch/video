@@ -11,8 +11,8 @@ cd "$(dirname "$0")"
 VERSION_CODE="${VERSION_CODE:-1}"
 KEY_PASS=folio-share  # not secret: the key is committed so every build is signed the same way
 
-./copy-web.sh
 npm ci --no-audit --no-fund
+./copy-web.sh
 rm -rf android
 npx cap add android
 npx capacitor-assets generate --android \

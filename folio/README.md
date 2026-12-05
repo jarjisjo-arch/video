@@ -22,6 +22,7 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 - Page slider with chapter preview, go to page, chapter list, page thumbnails.
 - Page colors: Paper, Sepia, Dusk and Night, plus brightness and a warm night-light filter.
 - **Flowing text**: the lines button at the top turns a book into one continuous column of text that you scroll through, at the text size you pick (A− and A+ at the bottom, a slider, pinching the text, or Ctrl + and −). Your place stays put while the size changes, sentences carry on across page breaks, small numbers mark where each original page begins, and highlights, notes, search and read aloud all work there. Arabic and Hebrew books flow right to left; running heads and printed page numbers are left out, and contents pages read as "Title … 12". Typeface, line spacing, margins and alignment are adjustable, and every book can open in flowing text if you prefer it.
+- **Reading pages from their pictures**: when a page is only a picture (a scan), or its hidden text is garbled, flowing text reads the words from the page image on your device and shows how far along it is. Scanned books are read page by page as you scroll; for a single picture page, tap *Read the text in its picture*. Poems keep their verse lines and the gap between half-lines. The language is guessed from the book and can be changed at the top of the text. Each page is read once and remembered, and read aloud uses the same text.
 - Tap edges or swipe to turn, keyboard shortcuts, full screen, keep the screen awake, page-turn animation.
 - Password-protected PDFs (the password can be remembered).
 
@@ -80,6 +81,7 @@ How it's built: `folio-android/` wraps this folder with [Capacitor](https://capa
 - [PDF.js](https://mozilla.github.io/pdf.js/) 3.11.174 (with `isEvalSupported: false`, so documents can't run code) for rendering, text, search and outlines.
 - Storage adapters: `js/db/local.js` (IndexedDB) and `js/db/cloud.js` (the claude.ai document store, plus its file storage for PDFs and covers).
 - A service worker (`sw.js`) precaches the app for offline use. Bump `VERSION` in it when you change app files.
+- [Tesseract.js](https://github.com/naptha/tesseract.js) 7 (`js/ocr.js`) reads pages that are only pictures, or whose hidden text is junk, in a background worker. `js/pdf.js` decides when a page needs it, renders the page in grey at about 200 dpi, and keeps the result in IndexedDB (`folio-ocr`). The Android app and the GitHub Pages workflow bundle the engine and the Arabic and English data under `vendor/tesseract/` (made from npm by `folio-android/copy-web.sh`; it isn't kept in git); without that folder it is loaded from jsDelivr when first needed.
 - PDF.js 3.11 reverses the letters of Arabic and Hebrew ligatures when it extracts text (يف for في). `js/pdf.js` starts its worker with a small fix for that (`folioGlyph`); if a host doesn't allow it, PDF.js runs unchanged.
 
 ```
@@ -103,8 +105,8 @@ folio/
 
 ## Limits
 
-- Scanned PDFs are pictures of pages, so they have no text to search, highlight, re-flow or read aloud.
+- Text read from a page's picture can have a few wrong words, especially in small, decorated or faint print. Search inside the book finds it on pages that have already been read this way. The Android app and the GitHub Pages copy read Arabic and English without downloading anything; other languages, and the claude.ai version, download what they need the first time (about 2 to 15 MB per language).
 - Flowing text rebuilds paragraphs from the PDF's layout; complex layouts (tables, multiple columns, footnotes) may come out imperfect, and pictures are left out (switch back to the original pages to see them). In some Arabic PDFs a vowel mark can land on the neighbouring letter.
 - Read aloud uses the voices installed on your device; quality and languages vary by system.
 
-Licenses: PDF.js is Apache 2.0, Preact is MIT, htm is Apache 2.0 (see `vendor/`).
+Licenses: PDF.js is Apache 2.0, Preact is MIT, htm is Apache 2.0, Tesseract.js and its language data are Apache 2.0 (see `vendor/`).

@@ -23,6 +23,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # the on-device text recognizer, as the Android app has it (otherwise it comes from a CDN)
+      - name: Add the text recognizer
+        working-directory: folio-android
+        run: |
+          npm ci --no-audit --no-fund
+          ./copy-web.sh
+          rm -rf ../folio/vendor/tesseract
+          cp -r www/vendor/tesseract ../folio/vendor/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

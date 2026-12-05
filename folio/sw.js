@@ -3,7 +3,7 @@
 //
 // When you change any app file, bump VERSION so installed copies update.
 
-const VERSION = 'folio-1.4.0';
+const VERSION = 'folio-1.5.0';
 const SHELL = [
   './',
   './index.html',
@@ -22,6 +22,7 @@ const SHELL = [
   './js/db/local.js',
   './js/db/cloud.js',
   './js/pdf.js',
+  './js/ocr.js',
   './js/covers.js',
   './js/importer.js',
   './js/stats.js',

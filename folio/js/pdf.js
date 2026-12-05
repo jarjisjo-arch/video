@@ -2,6 +2,7 @@
 // opened, so the library itself starts fast.
 
 import { canvasToBlob } from './util.js';
+import { recognizeImage, enqueueOcr, dropOcr, guessLanguage } from './ocr.js';
 
 // Where PDF.js comes from. The self-hosted app ships its own copy (works
 // offline); the claude.ai build loads the same version from jsDelivr, which
@@ -71,9 +72,10 @@ function folioMarkOffLine(t, prev) {
 // unless the mark is a plain combining character, so سخّرت came out as "سخ رت". When the
 // glyph after a mark starts right where the text before the mark ended, the mark didn't
 // separate anything: the space it brought is dropped and measuring goes on from there.
-function folioCmp(glyph, dim, item, cur, cmp) {
+function folioCmp(glyph, dim, item, cur, cmp, asLetter) {
   const u = glyph ? glyph.unicode : '';
-  const markLike = typeof u === 'string' && (u === '' || u === '\u0000'
+  // (a glyph inside an "actual text" note is never taken for a mark: the note says what it is)
+  const markLike = !asLetter && typeof u === 'string' && (u === '' || u === '\u0000'
     || /^[\uFE70\uFE72\uFE74\uFE76\uFE78\uFE7A\uFE7C\uFE7E]$/.test(u) || (!dim && !/^\s*$/.test(u)));
   const m = item.folioMark || null;
   if (!markLike) {
@@ -117,6 +119,367 @@ function folioCmp(glyph, dim, item, cur, cmp) {
   return ok;
 }
 
+// Many PDFs (made by Chrome, LibreOffice, Word …) say what some of their glyphs stand for
+// with an "actual text" note around them: a letter and its vowel mark drawn in another
+// order (اً), a ligature, a hyphen to leave out. PDF.js 3.11 skips these notes and reads
+// the glyphs one by one, so اً came out as "ً ا" and ligatures as stray letters. This
+// reads the note instead: the first glyph inside carries its text, the others add none,
+// and nothing inside counts as a gap between words. A glyph inside a note keeps its
+// width even when the PDF's own text map calls it a vowel mark (LibreOffice maps an alef
+// it reused from اً to the mark), or every such alef left a gap read as a space.
+//
+// It also decides what a small gap between Arabic letters is. Fonts kern some letters
+// apart (طريق's ر sits a little off the ي after it), and PDF.js reads any gap over a tenth
+// of the font size as a space: "طر يق". A PDF that draws its spaces as glyphs (the font
+// has one, or the page has used one) doesn't need gaps for spaces, so between two Arabic
+// letters a gap under a fifth of the font size is kerning. A wider gap in right-to-left
+// text ends the piece of text there, so text drawn into it later (a colon, a full stop,
+// a number LibreOffice draws after the line) is put back in its place, not after the
+// whole piece. Runs inside the worker.
+function folioActualText() {
+  const decode = (s) => {
+    if (s.startsWith('\xFE\xFF') || s.startsWith('\xFF\xFE')) {
+      const le = s[0] === '\xFF';
+      let out = '';
+      for (let i = 2; i + 1 < s.length; i += 2) {
+        out += String.fromCharCode(le ? (s.charCodeAt(i + 1) << 8) | s.charCodeAt(i) : (s.charCodeAt(i) << 8) | s.charCodeAt(i + 1));
+      }
+      return out;
+    }
+    if (s.startsWith('\xEF\xBB\xBF')) {
+      try { return decodeURIComponent(escape(s.slice(3))); } catch { return s.slice(3); }
+    }
+    return s;
+  };
+  const state = (item) => item.folioAT || (item.folioAT = { stack: [], active: null });
+  const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
+  const ARABIC = /[\u0620-\u065F\u066E-\u06D3\u06D5-\u06ED\u06FA-\u06FF\u0750-\u077F\u086C\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC]$/;
+  const spaced = new WeakMap();
+  const fontHasSpace = (font) => {
+    if (!font || typeof font !== 'object') return false;
+    if (!spaced.has(font)) {
+      let has = false;
+      try { has = !!font.toUnicode && typeof font.toUnicode.charCodeOf === 'function' && font.toUnicode.charCodeOf(' ') >= 0; } catch { /* no map */ }
+      spaced.set(font, has);
+    }
+    return spaced.get(font);
+  };
+  const isMark = (g) => !!g && typeof g === 'object' && (g.width === 0 || !!(g.category && g.category.isZeroWidthDiacritic));
+  return {
+    h: null, // this page's text (where notes and spaces are counted)
+    u: '', // the glyph being placed
+    mark: false, // … is a vowel mark (or a glyph with no text, drawn over a letter)
+    font: null,
+    last: '', // the text the last glyph added
+    lastKern: false,
+    // Called for each glyph before PDF.js measures the gap in front of it.
+    see(holder, g, font) {
+      this.h = holder;
+      const own = g && typeof g.unicode === 'string' ? g.unicode : '';
+      // a glyph with no width (a vowel mark or a dot drawn over a letter), or a vowel mark in
+      // its standalone form
+      this.mark = !(g && g.width > 0) || /^\p{Mn}+$/u.test(own) || /^[\uFE70-\uFE7F]$/.test(own);
+      // what it reads as: inside a note not yet given out, the note's text
+      const a = holder && holder.folioAT && holder.folioAT.active;
+      this.u = a && !a.used && typeof a.text === 'string' && a.text ? a.text : own;
+      this.font = font;
+      return true;
+    },
+    on(item) {
+      return !!(item && item.folioAT && item.folioAT.active);
+    },
+    // A glyph inside a note that its text map calls a space: still the note's first glyph.
+    wsText(item) {
+      const a = item && item.folioAT && item.folioAT.active;
+      return !!(a && !a.used && /\S/.test(a.text));
+    },
+    // A space glyph: counted for the page, and its width kept until the next glyph is placed.
+    sp(holder, adv) {
+      if (holder) holder.folioSP = (holder.folioSP || 0) + 1;
+      if (adv > 0) this.spaceAdv += adv;
+    },
+    spaceAdv: 0,
+    // 0: as PDF.js does; 1: kerning, no space; 2: a word gap that ends the piece of text.
+    gap(e, item) {
+      this.lastKern = false;
+      const size = item && item.spaceInFlowMin / 0.102;
+      // (a vowel mark nudged over its letter is left to folioCmp)
+      if (!(size > 0) || item.vertical || !(e > 0) || this.mark) return 0;
+      const em = e / size;
+      if (em > 0.6) return 0;
+      if (!RTL.test(this.u) && !RTL.test(this.last)) return 0;
+      const spaceEm = this.spaceAdv > 0 ? this.spaceAdv / size : 0;
+      if (spaceEm > 0) {
+        // a space glyph was drawn here: that space (as PDF.js reads it), unless more room
+        // was left beside it
+        return em - spaceEm < 0.2 ? 0 : 2;
+      }
+      const hasSpaces = (this.h && this.h.folioSP > 0) || fontHasSpace(this.font);
+      if (hasSpaces && em < 0.2 && ARABIC.test(this.u) && ARABIC.test(this.last)) { this.lastKern = true; return 1; }
+      return 2;
+    },
+    begin(item, props) {
+      const st = state(item);
+      let text = null;
+      if (!st.active && props && typeof props.get === 'function') {
+        const v = props.get('ActualText');
+        if (typeof v === 'string') text = decode(v);
+      }
+      const entry = {};
+      st.stack.push(entry);
+      if (text !== null) st.active = { entry, text, used: false };
+    },
+    end(item) {
+      const st = item.folioAT;
+      if (!st || !st.stack.length) return;
+      const entry = st.stack.pop();
+      if (st.active && st.active.entry === entry) {
+        const a = st.active;
+        st.active = null;
+        // a note holding marks only: its text where the first of them was drawn
+        if (!a.used && a.pending && a.text && Array.isArray(item.items)) {
+          const p = a.pending;
+          item.items.push({
+            str: a.text, dir: RTL.test(a.text) ? 'rtl' : 'ltr', width: 0, height: Math.abs(p.height) || 0,
+            transform: p.transform, fontName: p.fontName, hasEOL: false,
+          });
+        }
+      }
+    },
+    // The text a glyph adds: the note's text for the first glyph inside, null for the rest.
+    // The piece of text stretches over every glyph inside, wherever the PDF moved to draw
+    // it (a vowel mark is often drawn first, off to one side of its letter).
+    uni(holder, g, piece, cur) {
+      const unicode = g && typeof g === 'object' ? g.unicode : g;
+      // A piece of text that starts with a vowel mark (drawn before its letter, raised or
+      // lowered to sit on it) takes its baseline from the letter: ءً was put on a line of
+      // its own, below the one it belongs to.
+      try {
+        if (piece.folioLeadOf !== piece.transform) {
+          piece.folioLeadOf = piece.transform; // a new piece of text
+          piece.folioLead = isMark(g);
+        } else if (piece.folioLead && !isMark(g)) {
+          piece.folioLead = false;
+          const t = cur();
+          const s = piece.transform;
+          if (s && !t[1] && !t[2] && !s[1] && !s[2] && t[5] !== s[5]) {
+            piece.transform = [s[0], s[1], s[2], s[3], s[4], t[5]];
+            piece.folioLeadOf = piece.transform;
+          }
+        }
+      } catch { /* keep where PDF.js put it */ }
+      this.spaceAdv = 0;
+      const a = holder.folioAT && holder.folioAT.active;
+      if (!a) {
+        if (typeof unicode === 'string' && unicode && !this.mark) this.last = unicode;
+        return unicode;
+      }
+      if (!this.mark) {
+        try {
+          const t = cur();
+          const s = piece.transform;
+          if (s && piece.textAdvanceScale && !t[1] && !t[2] && !s[1] && !s[2] && t[0] > 0) {
+            const need = (t[4] - s[4]) / piece.textAdvanceScale;
+            if (need > piece.width) piece.width = need;
+          }
+        } catch { /* leave its width as PDF.js measured it */ }
+      }
+      if (a.used) return null;
+      a.used = true;
+      if (a.text) this.last = a.text;
+      return a.text;
+    },
+    cont(item) {
+      const a = item.folioAT && item.folioAT.active;
+      return !!(a && a.used);
+    },
+    // A dot or vowel mark drawn before its letter inside a note (Noto Naskh draws ف as a
+    // dotless body and a dot, the dot first and from another font): it is passed over, so
+    // the note's text goes with the letter, where the words around it are measured from.
+    drop(item, cur, ts, cs) {
+      const a = item.folioAT && item.folioAT.active;
+      if (!a || a.used || !this.mark) return false;
+      try {
+        const t = cur().slice();
+        a.pending ||= { transform: t, fontName: ts && ts.loadedName, height: Math.hypot(t[2], t[3]) };
+        // the spacing after it still applies (LibreOffice moves on from such a mark with it)
+        if (cs) {
+          if (ts.font && ts.font.vertical) ts.translateTextMatrix(0, -cs);
+          else ts.translateTextMatrix(cs * ts.textHScale, 0);
+        }
+      } catch { /* none */ }
+      return true;
+    },
+  };
+}
+
+// Glyphs the PDF's own text map leaves out (Arabic ligatures like لا and لم, a vowel-mark
+// pair, a kashida): PDF.js shows the glyph's number in their place, as a letter or sign
+// ("س$حً ا", "اVبكر", "وصوk"), or as a tab that reads as a space. These are looked up in
+// the font itself first: its Unicode table, which often lists such ligatures among the
+// Arabic presentation forms, and its glyph names. A glyph still unknown becomes a tag
+// (which glyph of which font) that flowing text draws with the PDF's own font, and that
+// other uses of the text leave out. Runs inside the worker.
+function folioUnknown() {
+  const S = '࡫';
+  const E = '࡬';
+  const SEP = '࡭';
+  const ZERO = '࡮';
+  const DIGITS = '޲޳޴޵޶޷޸޹޺޻޼޽޾޿߻߼';
+  const hex = (n) => n.toString(16).split('').map((c) => DIGITS[parseInt(c, 16)]).join('');
+  const NAMES = {
+    alef: 'ا', alefhamzaabove: 'أ', alefhamzabelow: 'إ', alefmadda: 'آ', alefmaddaabove: 'آ',
+    alefwasla: 'ٱ', beh: 'ب', teh: 'ت', theh: 'ث', jeem: 'ج', hah: 'ح', khah: 'خ',
+    dal: 'د', thal: 'ذ', reh: 'ر', zain: 'ز', seen: 'س', sheen: 'ش', sad: 'ص',
+    dad: 'ض', tah: 'ط', zah: 'ظ', ain: 'ع', ghain: 'غ', feh: 'ف', qaf: 'ق',
+    kaf: 'ك', lam: 'ل', meem: 'م', noon: 'ن', heh: 'ه', waw: 'و', yeh: 'ي',
+    alefmaksura: 'ى', tehmarbuta: 'ة', hamza: 'ء', wawhamzaabove: 'ؤ', yehhamzaabove: 'ئ',
+    tatweel: 'ـ', kashida: 'ـ', fathatan: 'ً', dammatan: 'ٌ', kasratan: 'ٍ', fatha: 'َ',
+    damma: 'ُ', kasra: 'ِ', shadda: 'ّ', sukun: 'ْ', peh: 'پ', tcheh: 'چ',
+    jeh: 'ژ', veh: 'ڤ', gaf: 'گ', keheh: 'ک', farsiyeh: 'ی',
+  };
+  // gid -> lowest Unicode code point the font's own cmap gives it (private use left out)
+  function readCmap(bytes) {
+    const rev = new Map();
+    if (!bytes || bytes.length < 4) return rev;
+    const u16 = (o) => (bytes[o] << 8) | bytes[o + 1];
+    const u32 = (o) => ((bytes[o] << 24) >>> 0) + (bytes[o + 1] << 16) + (bytes[o + 2] << 8) + bytes[o + 3];
+    const add = (cp, gid) => {
+      if (!gid || cp < 0x20 || (cp >= 0xE000 && cp <= 0xF8FF) || cp > 0x10FFFF) return;
+      const had = rev.get(gid);
+      if (had === undefined || cp < had) rev.set(gid, cp);
+    };
+    const n = u16(2);
+    for (let i = 0; i < n; i++) {
+      const rec = 4 + i * 8;
+      if (rec + 8 > bytes.length) break;
+      const pid = u16(rec);
+      const eid = u16(rec + 2);
+      if (!(pid === 0 || (pid === 3 && (eid === 1 || eid === 10)))) continue;
+      const off = u32(rec + 4);
+      if (off + 4 > bytes.length) continue;
+      const fmt = u16(off);
+      try {
+        if (fmt === 4) {
+          const segX2 = u16(off + 6);
+          const ends = off + 14;
+          const starts = ends + segX2 + 2;
+          const deltas = starts + segX2;
+          const ranges = deltas + segX2;
+          for (let s = 0; s < segX2; s += 2) {
+            const end = u16(ends + s);
+            const start = u16(starts + s);
+            const delta = u16(deltas + s);
+            const ro = u16(ranges + s);
+            if (start > end || end - start > 0x4000) continue;
+            for (let c = start; c <= end && c !== 0xFFFF; c++) {
+              let g;
+              if (!ro) g = (c + delta) & 0xFFFF;
+              else {
+                const at = ranges + s + ro + (c - start) * 2;
+                if (at + 2 > bytes.length) continue;
+                g = u16(at);
+                if (g) g = (g + delta) & 0xFFFF;
+              }
+              add(c, g);
+            }
+          }
+        } else if (fmt === 12) {
+          const groups = u32(off + 12);
+          for (let k = 0; k < groups && off + 16 + k * 12 + 12 <= bytes.length; k++) {
+            const at = off + 16 + k * 12;
+            const start = u32(at);
+            const end = u32(at + 4);
+            const g0 = u32(at + 8);
+            if (end - start > 0x4000) continue;
+            for (let c = start; c <= end; c++) add(c, g0 + (c - start));
+          }
+        } else if (fmt === 6) {
+          const first = u16(off + 6);
+          const count = u16(off + 8);
+          for (let k = 0; k < count; k++) add(first + k, u16(off + 10 + k * 2));
+        }
+      } catch { /* a damaged table: what was read stays */ }
+    }
+    return rev;
+  }
+  // "uni06440627", "u1EE00", "lam_alef.fina", "afii57444" … -> text, or '' when unsure
+  function nameText(name, glyphs) {
+    const base = String(name).split('.')[0];
+    if (!base || base === '.notdef') return '';
+    // Arabic fonts' own names first ("lam_alef"): the standard glyph list reads "alef" as
+    // the Hebrew letter
+    const key = (part) => part.toLowerCase().replace(/[-_]?(ar|arab|arabic)$/, '').replace(/[^a-z]/g, '');
+    const parts = base.split('_');
+    if (parts.every((part) => NAMES[key(part)] !== undefined)) return parts.map((part) => NAMES[key(part)]).join('');
+    let out = '';
+    for (const part of parts) {
+      let m;
+      if ((m = /^uni((?:[0-9A-F]{4})+)$/.exec(part))) {
+        for (let i = 0; i < m[1].length; i += 4) out += String.fromCodePoint(parseInt(m[1].slice(i, i + 4), 16));
+      } else if ((m = /^u([0-9A-F]{4,6})$/.exec(part))) {
+        out += String.fromCodePoint(parseInt(m[1], 16));
+      } else if (glyphs && typeof glyphs[part] === 'number' && glyphs[part] > 0) {
+        out += String.fromCodePoint(glyphs[part]);
+      } else {
+        const k = key(part);
+        if (NAMES[k] === undefined) return '';
+        out += NAMES[k];
+      }
+    }
+    return out;
+  }
+  return {
+    S, E, SEP, ZERO, DIGITS,
+    // Called as PDF.js builds a TrueType font, before it renumbers the glyphs for display.
+    stash(font, codeToGid, tables, props, glyphList) {
+      try {
+        font.folioUnk = {
+          gid: codeToGid,
+          cmap: tables && tables.cmap && tables.cmap.data ? tables.cmap.data : null,
+          names: props && Array.isArray(props.glyphNames) ? props.glyphNames : null,
+          glyphList,
+          rev: undefined,
+        };
+      } catch { /* no recovery for this font */ }
+    },
+    recover(font, code) {
+      const st = font && font.folioUnk;
+      if (!st) return '';
+      const gid = st.gid ? st.gid[code] : undefined;
+      if (typeof gid !== 'number' || gid <= 0) return '';
+      if (st.rev === undefined) st.rev = readCmap(st.cmap);
+      const cp = st.rev.get(gid);
+      if (cp) return String.fromCodePoint(cp);
+      const name = st.names && st.names[gid];
+      if (!name) return '';
+      let list = null;
+      try { list = typeof st.glyphList === 'function' ? st.glyphList() : null; } catch { list = null; }
+      return nameText(name, list);
+    },
+    tag(font, code, width) {
+      const fc = font && font.toFontChar ? font.toFontChar[code] : undefined;
+      if (typeof fc !== 'number' || font.isType3Font) return '';
+      return S + hex(fc) + SEP + hex(code) + (width ? '' : ZERO) + E;
+    },
+    // A glyph's text: its own entry in the text map; failing that, what the font says;
+    // failing that, a tag. (A glyph the map gives no text at all gets none.)
+    uni(font, code, width) {
+      const map = font && font.toUnicode;
+      if (!map) return code;
+      const identity = !map._map && typeof map.firstChar === 'number';
+      if (!identity && typeof map.has === 'function' && map.has(code)) {
+        const v = map.get(code);
+        return typeof v === 'string' ? v : (v || code);
+      }
+      const found = this.recover(font, code);
+      if (found) return found;
+      if (identity) return map.get(code) || code;
+      return this.tag(font, code, width) || '';
+    },
+  };
+}
+
 // Some hosts don't allow workers made from page data; then PDF.js runs as shipped.
 function blobWorkersRun() {
   return new Promise((resolve) => {
@@ -148,16 +511,67 @@ async function fixedWorkerUrl(src) {
     const at = /function runBidiTransform\((\w+)\)\{let (\w+)=\1\.str\.join\(""\);/;
     if (!at.test(code)) return null; // a different PDF.js build: leave it as it is
     let fixed = `var __folioGlyph=(${folioGlyph});\nvar __folioMarkOffLine=(${folioMarkOffLine});\nvar __folioCmp=(${folioCmp});\n`
+      + `var __folioAT=(${folioActualText})();\nvar __folioUnk=(${folioUnknown})();\n`
       + code.replace(at, (m, a, b) => `function runBidiTransform(${a}){let ${b}=${a}.str.map(__folioGlyph).join("");`);
+    // glyphs missing from the text map: what the font says, or a tag (see folioUnknown)
+    const toUni = /(\w+)=this\.widths\[(\w+)\];"number"!=typeof \1&&\(\1=this\.defaultWidth\);const (\w+)=this\.vmetrics\?\.\[\2\];let (\w+)=this\.toUnicode\.get\((\w+)\)\|\|\5;/;
+    const stashAt = /if\(!(\w+)\.cssFontInfo\)\{const (\w+)=adjustMapping\((\w+),hasGlyph,(\w+),this\.toUnicode\);this\.toFontChar=\2\.toFontChar;(\w+)\.cmap=\{tag:"cmap"/;
+    if (toUni.test(fixed)) {
+      fixed = fixed.replace(toUni, '$1=this.widths[$2];"number"!=typeof $1&&($1=this.defaultWidth);const $3=this.vmetrics?.[$2];let $4=__folioUnk.uni(this,$5,$1);');
+      const sm = stashAt.exec(fixed);
+      if (sm) {
+        const lists = [...fixed.slice(0, sm.index).matchAll(/\(0,(\w+)\.getGlyphsUnicode\)\(\)/g)];
+        const list = lists.length ? `()=>(0,${lists[lists.length - 1][1]}.getGlyphsUnicode)()` : 'null';
+        fixed = fixed.replace(stashAt, (m, props, res, map, zero, tables) => `__folioUnk.stash(this,${map},${tables},${props},${list});${m}`);
+      }
+    }
     // (the text state and current item are named differently in each build: read them off)
     const names = /if\(!(\w+)\.font\|\|!(\w+)\.prevTransform\)return!0;/.exec(fixed);
     const loop = /const (\w+)=\w+\[\w+\],\{category:(\w+)\}=\1;/.exec(fixed);
     const markAt = /if\(!(\w+)\.isZeroWidthDiacritic&&!compareWithLastPosition\((\w+)\)\)/;
     if (names && loop && markAt.test(fixed)) {
       const item = names[2];
+      // actual text: where marked content begins and ends, and what each glyph adds. The
+      // notes are kept on the page's text content object (the switch over drawing commands
+      // reuses other short names), which the glyph loop reads as __fat.
+      const tcName = /(\w+)\.items\.push\(\{type:"beginMarkedContent",/.exec(fixed);
+      const bmc = /(case \w+\.OPS\.beginMarkedContent:flushTextContentItem\(\);)/;
+      const bdc = /(case \w+\.OPS\.beginMarkedContentProps:flushTextContentItem\(\);)(if\(\w+\)\{\w+\.level\+\+;let \w+=null;(\w+)\[1\]instanceof)/;
+      const emc = /(case \w+\.OPS\.endMarkedContent:flushTextContentItem\(\);)/;
+      const build = /(function buildTextContentItem\(\{chars:\w+,extraSpacing:\w+\}\)\{)/;
+      const glyph = /const (\w+)=(\w+)\.unicode;saveLastChar\(\1\)&&(\w+)\.str\.push\(" "\);\3\.str\.push\(\1\);/;
+      const space = /\{(\w+)\+=(\w+)\+(\w+)\.wordSpacing;\3\.translateTextMatrix\(\1\*\3\.textHScale,0\)\}saveLastChar\(" "\);continue\}/;
+      const invisible = new RegExp(`if\\(${loop[2]}\\.isInvisibleFormatMark\\)continue;`);
+      const white = new RegExp(`if\\(${loop[2]}\\.isWhitespace\\)\\{`);
+      const zeroWidth = new RegExp(`${loop[2]}\\.isZeroWidthDiacritic&&\\((\\w+)=0\\);`);
+      const inFlow = /(function addFakeSpaces\((\w+),\w+,(\w+)\)\{)(if\(\3\*(\w+)\.spaceInFlowMin<=\2&&\2<=\3\*\5\.spaceInFlowMax\)\{)/;
+      const emptyWs = /(else if\(!addFakeSpaces\((\w+),(\w+)\.prevTransform,\w+\)\)if\(0===\3\.str\.length)(\)\{resetLastChars\(\);pushWhitespace\(\{width:Math\.abs\(\2\)\}\)\})/;
+      const at2 = !!tcName && [bmc, bdc, emc, build, glyph, space, invisible, white, zeroWidth].every((r) => r.test(fixed));
+      const gaps = at2 && inFlow.test(fixed) && emptyWs.test(fixed);
+      const font = `${names[1]}.font`;
+      const spacing = /let (\w+)=\w+\.charSpacing\+\(\w+\+1===\w+\?\w+:0\)/.exec(fixed);
       fixed = fixed.replace(markAt, (m, cat, dim) => (cat !== loop[2] ? m
-        : `if(!(${cat}.isZeroWidthDiacritic&&!__folioMarkOffLine(getCurrentTextTransform(),${item}.prevTransform))`
-          + `&&!__folioCmp(${loop[1]},${dim},${item},getCurrentTextTransform,()=>compareWithLastPosition(${dim})))`));
+        : `if(${at2 ? `__folioAT.see(__fat,${loop[1]},${font})&&(__folioAT.drop(__fat,getCurrentTextTransform,${names[1]},${spacing ? spacing[1] : 0})||!__folioAT.cont(__fat)&&` : '('}`
+          + `!(${cat}.isZeroWidthDiacritic&&${at2 ? '!__folioAT.on(__fat)&&' : ''}!__folioMarkOffLine(getCurrentTextTransform(),${item}.prevTransform))`
+          + `&&!__folioCmp(${loop[1]},${dim},${item},getCurrentTextTransform,()=>compareWithLastPosition(${dim})${at2 ? ',__folioAT.on(__fat)' : ''})))`));
+      if (at2) {
+        const tc = tcName[1];
+        fixed = fixed
+          .replace(bmc, `$1__folioAT.begin(${tc},null);`)
+          .replace(bdc, `$1__folioAT.begin(${tc},$3[1]);$2`)
+          .replace(emc, `$1__folioAT.end(${tc});`)
+          .replace(build, `$1const __fat=${tc};`)
+          .replace(glyph, 'const $1=__folioAT.uni(__fat,$2,$3,getCurrentTextTransform);if($1!==null){saveLastChar($1)&&$3.str.push(" ");$3.str.push($1)}')
+          .replace(space, '{$1+=$2+$3.wordSpacing;$3.translateTextMatrix($1*$3.textHScale,0)}__folioAT.cont(__fat)||saveLastChar(" ");__folioAT.sp(__fat,$1*$3.textHScale);continue}')
+          .replace(invisible, `if(${loop[2]}.isInvisibleFormatMark&&!__folioAT.on(__fat))continue;`)
+          .replace(white, `if(${loop[2]}.isWhitespace&&!__folioAT.wsText(__fat)){`)
+          .replace(zeroWidth, `${loop[2]}.isZeroWidthDiacritic&&!__folioAT.on(__fat)&&($1=0);`);
+        if (gaps) {
+          fixed = fixed
+            .replace(inFlow, (m, head, e, a, cond, it) => `${head}const __fg=__folioAT.gap(${e},${it});if(__fg===1)return!1;if(__fg!==2&&${cond.slice(3)}`)
+            .replace(emptyWs, '$1&&!__folioAT.lastKern$4');
+        }
+      }
     }
     return URL.createObjectURL(new Blob([fixed], { type: 'text/javascript' }));
   } catch (e) {
@@ -221,6 +635,8 @@ export async function openPdf(blob, { password = null, askPassword = null, range
   };
   try {
     const doc = await task.promise;
+    // (before anything reads text: selection, search and read aloud get it without tags)
+    try { patchTextContent(Object.getPrototypeOf(await doc.getPage(1))); } catch { /* read as shipped */ }
     return { doc, password: used };
   } catch (e) {
     if (cancelled) throw Object.assign(new Error('Cancelled'), { code: 'cancelled' });
@@ -301,21 +717,464 @@ export async function getOutline(doc) {
   return flat;
 }
 
+// ---- glyphs missing from a PDF's text map ---------------------------------------------
+// The worker tags such a glyph (see folioUnknown): which glyph of the item's font it is.
+// Selection, search and read aloud leave the tags out; flowing text asks for them and
+// gets one private character per glyph, which it draws with the PDF's own font.
+const TAG = /࡫([޲-޿߻߼]+)࡭([޲-޿߻߼]+)(࡮?)࡬/g;
+const TAG_DIGITS = '޲޳޴޵޶޷޸޹޺޻޼޽޾޿߻߼';
+const tagNumber = (s) => parseInt([...s].map((c) => TAG_DIGITS.indexOf(c).toString(16)).join(''), 16);
+const GLYPH_BASE = 0xF0000;
+const glyphKeys = new Map();
+const glyphList = [];
+const GLYPH_CHAR = /[\u{F0000}-\u{FFFFD}]/u;
+
+function untag(str) {
+  return str.indexOf('࡫') === -1 ? str : str.replace(TAG, '');
+}
+
+// A tag becomes one private character standing for that glyph (a vowel mark drawn on its
+// own, with no width, is left out: it can't be put back on its letter).
+function tagsToGlyphs(str, family) {
+  if (str.indexOf('࡫') === -1) return str;
+  return str.replace(TAG, (m, fc, code, zero) => {
+    if (zero || !family) return '';
+    const key = `${family}|${tagNumber(fc)}`;
+    let n = glyphKeys.get(key);
+    if (n === undefined) {
+      n = glyphList.length;
+      if (n > 0xFFFD) return '';
+      glyphList.push({ family, ch: String.fromCodePoint(tagNumber(fc)) });
+      glyphKeys.set(key, n);
+    }
+    return String.fromCodePoint(GLYPH_BASE + n);
+  });
+}
+
+let pagePatched = false;
+function patchTextContent(proto) {
+  if (pagePatched || !proto || typeof proto.streamTextContent !== 'function') return;
+  pagePatched = true;
+  const plain = proto.streamTextContent;
+  proto.streamTextContent = function streamTextContent(params = {}) {
+    const stream = plain.call(this, params);
+    if (params && params.folioRaw) return stream;
+    try {
+      return stream.pipeThrough(new TransformStream({
+        transform(chunk, ctrl) {
+          for (const it of chunk?.items || []) if (typeof it.str === 'string') it.str = untag(it.str);
+          ctrl.enqueue(chunk);
+        },
+      }));
+    } catch {
+      return stream;
+    }
+  };
+}
+
+const loadedFamilies = new Set();
+function fontLoaded(family) {
+  if (loadedFamilies.has(family)) return true;
+  try {
+    for (const f of document.fonts) {
+      if (f.family.replace(/^["']|["']$/g, '') === family && f.status === 'loaded') { loadedFamilies.add(family); return true; }
+    }
+  } catch { /* no font list */ }
+  return false;
+}
+
+// What a glyph looks like, from its ink: a flat bar (a kashida, which only stretched the
+// line to justify it), nothing at all (a space), or anything else.
+let glyphCtx = null;
+function glyphShape(g) {
+  if (g.shape) return g.shape;
+  let shape = 'glyph';
+  try {
+    glyphCtx ||= document.createElement('canvas').getContext('2d');
+    glyphCtx.font = `100px "${g.family}"`;
+    const m = glyphCtx.measureText(g.ch);
+    const h = (m.actualBoundingBoxAscent || 0) + (m.actualBoundingBoxDescent || 0);
+    const w = (m.actualBoundingBoxRight || 0) + (m.actualBoundingBoxLeft || 0);
+    if (h <= 0.5 && w <= 0.5) shape = m.width > 10 ? 'space' : 'none';
+    else if (h < 14 && w > h * 1.5) shape = 'bar';
+  } catch { /* draw it */ }
+  g.shape = shape;
+  return shape;
+}
+
+// Once the fonts are in: a kashida goes, a blank glyph becomes a space, so the words read
+// whole for search and speech as well as on screen.
+function settleGlyphs(items) {
+  for (const it of items) {
+    if (typeof it.str !== 'string' || !GLYPH_CHAR.test(it.str)) continue;
+    it.str = it.str.replace(/[\u{F0000}-\u{FFFFD}]/gu, (ch) => {
+      const g = glyphList[ch.codePointAt(0) - GLYPH_BASE];
+      if (!g || !fontLoaded(g.family)) return ch;
+      const shape = glyphShape(g);
+      return shape === 'glyph' ? ch : shape === 'space' ? ' ' : '';
+    });
+  }
+}
+
+/**
+ * Text with glyph characters split out: returns [string | { family, ch }], or the text
+ * itself when it has none. A glyph whose font isn't loaded is left out, as is a kashida.
+ */
+export function splitGlyphs(text) {
+  if (!text || !GLYPH_CHAR.test(text)) return text;
+  const out = [];
+  let buf = '';
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp >= GLYPH_BASE && cp <= 0xFFFFD) {
+      const g = glyphList[cp - GLYPH_BASE];
+      if (!g || !fontLoaded(g.family)) continue;
+      const shape = glyphShape(g);
+      if (shape === 'space') buf += ' ';
+      if (shape !== 'glyph') continue;
+      if (buf) out.push(buf);
+      buf = '';
+      out.push(g);
+      continue;
+    }
+    buf += ch;
+  }
+  if (buf) out.push(buf);
+  return out.length === 1 && typeof out[0] === 'string' ? out[0] : out;
+}
+
+/** The text with glyph characters left out (for speech, search and copying). */
+export function withoutGlyphs(text) {
+  return text && GLYPH_CHAR.test(text) ? text.replace(/[\u{F0000}-\u{FFFFD}]/gu, '') : text;
+}
+
 // ---- text ----------------------------------------------------------------------
 
+const rawCache = new WeakMap();
 const textCache = new WeakMap();
 const paraCache = new WeakMap();
+const perDoc = (cache, doc) => {
+  let m = cache.get(doc);
+  if (!m) { m = new Map(); cache.set(doc, m); }
+  return m;
+};
 
-export function getPageText(doc, pageNumber) {
-  let m = textCache.get(doc);
-  if (!m) { m = new Map(); textCache.set(doc, m); }
+// The page's text as the PDF holds it, with whether it can be read (need: see textNeed).
+function rawPageText(doc, pageNumber) {
+  const m = perDoc(rawCache, doc);
   if (!m.has(pageNumber)) {
     m.set(pageNumber, doc.getPage(pageNumber).then(async (page) => {
-      const tc = await page.getTextContent();
-      return { items: tc.items, styles: tc.styles || {}, view: page.view, rotate: page.rotate || 0 };
-    }).catch(() => ({ items: [], styles: {}, view: [0, 0, 612, 792], rotate: 0 })));
+      patchTextContent(Object.getPrototypeOf(page));
+      const tc = await page.getTextContent({ folioRaw: true });
+      let tagged = false;
+      for (const it of tc.items) {
+        if (typeof it.str === 'string' && it.str.indexOf('࡫') !== -1) {
+          tagged = true;
+          it.str = tagsToGlyphs(it.str, it.fontName);
+        }
+      }
+      // The PDF's fonts, to draw those glyphs with: PDF.js loads them as it reads the
+      // page's drawing commands (at most a few seconds: the text comes first).
+      if (tagged) {
+        await Promise.race([
+          page.getOperatorList().catch(() => null).then(() => document.fonts?.ready),
+          new Promise((r) => setTimeout(r, 4000)),
+        ]).catch(() => null);
+        settleGlyphs(tc.items);
+      }
+      return { items: tc.items, styles: tc.styles || {}, view: page.view, rotate: page.rotate || 0, need: textNeed(tc.items) };
+    }).catch(() => ({ items: [], styles: {}, view: [0, 0, 612, 792], rotate: 0, need: '' })));
   }
   return m.get(pageNumber);
+}
+
+/**
+ * The page's text: { items, styles, view, rotate, need, ocr }. When the PDF's own text
+ * can't be read (need), it's the text recognized from the page's picture once that has
+ * been done (ocr: true; placed on the page as shown, so rotate is 0), and no junk before.
+ */
+export function getPageText(doc, pageNumber) {
+  const m = perDoc(textCache, doc);
+  if (!m.has(pageNumber)) {
+    m.set(pageNumber, rawPageText(doc, pageNumber).then(async (raw) => {
+      if (!raw.need) return raw;
+      const saved = await savedOcr(doc, pageNumber).catch(() => null);
+      if (saved) return { items: saved.items, styles: {}, view: saved.view, rotate: 0, need: raw.need, ocr: true };
+      return raw.need === 'garbage' ? { ...raw, items: [] } : raw;
+    }));
+  }
+  return m.get(pageNumber);
+}
+
+// ---- pages whose own text can't be read ------------------------------------------------
+
+const SCRIPT_OF = [
+  ['latin', /\p{sc=Latin}/u], ['arabic', /\p{sc=Arabic}/u], ['hebrew', /\p{sc=Hebrew}/u], ['cyrillic', /\p{sc=Cyrillic}/u],
+  ['greek', /\p{sc=Greek}/u], ['cjk', /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u],
+];
+const scriptOf = (ch) => (SCRIPT_OF.find(([, re]) => re.test(ch)) || ['other'])[0];
+
+// How much a run of letters looks like a word: 1 for a word, less for what isn't one.
+function wordScore(tok) {
+  const letters = tok.match(/\p{L}/gu) || [];
+  if (new Set(letters.map(scriptOf)).size > 1) return 0; // scripts mixed inside a word
+  if (/\p{N}/u.test(tok)) return 0.5; // letters and digits mixed ("i1", "4b")
+  if (letters.length < 2 || scriptOf(letters[0]) !== 'latin') return 1;
+  if (/\p{Ll}\p{Lu}/u.test(tok) || /^\p{Lu}{2,}\p{Ll}/u.test(tok)) return 0.5; // "jXu", "OLo"
+  const accented = letters.filter((c) => c > '¿').length;
+  if (letters.length >= 3 && accented * 2 > letters.length) return 0.3; // "ÇáÔÚÑ"
+  if (letters.length >= 5 && !/[aeiouyà-ÿ]/i.test(tok) && !/^\p{Lu}+$/u.test(tok)) return 0.5; // no vowels
+  return 1;
+}
+
+/**
+ * Whether a page's text can be read: '' when it can, 'empty' when there's (almost) none
+ * (a scan, a picture), 'garbage' when its letters make no words (old fonts that map their
+ * glyphs to the wrong characters: an Arabic book that reads "OLo.i½1 ~4").
+ */
+export function textNeed(items) {
+  let text = '';
+  for (const it of items) if (typeof it.str === 'string') text += it.str + ' ';
+  text = text.replace(/[\u{F0000}-\u{FFFFD}]/gu, ''); // glyphs drawn with the PDF's font
+  const letters = countOf(text, /\p{L}/gu);
+  if (letters < 12) return 'empty';
+  let good = 0;
+  let all = 0;
+  for (const tok of text.split(/[\s\p{P}\p{S}\p{No}\p{C}]+/u)) {
+    const n = countOf(tok, /\p{L}/gu);
+    if (!n) continue;
+    all += n;
+    good += n * wordScore(tok);
+  }
+  // symbols, odd numbers (½ ±) and unmapped characters, which writing rarely uses much
+  const odd = countOf(text, /[\p{S}\p{No}\p{Co}�\u0000-\u0008\u000E-\u001F]/gu);
+  return all && (good / all < 0.6 || odd > letters * 0.2) ? 'garbage' : '';
+}
+
+const sampleCache = new WeakMap();
+function samplePages(doc) {
+  if (!sampleCache.has(doc)) {
+    const n = doc.numPages;
+    const picks = [...new Set([1, 2, 3, Math.ceil(n * 0.25), Math.ceil(n * 0.5), Math.ceil(n * 0.75), n - 1, n])]
+      .filter((p) => p >= 1 && p <= n);
+    sampleCache.set(doc, Promise.all(picks.map((p) => rawPageText(doc, p))));
+  }
+  return sampleCache.get(doc);
+}
+
+/** True when most of a book's pages hold no readable text of their own (a scanned book). */
+export async function bookNeedsOcr(doc) {
+  const sample = await samplePages(doc);
+  return sample.filter((r) => r.need).length >= Math.ceil(sample.length * 0.6);
+}
+
+// ---- reading pages from their pictures -----------------------------------------------------
+
+const OCR_DPI = 200; // what line finding copes with best for book-sized text
+const docKey = (doc) => doc.fingerprints?.[0] || `pages-${doc.numPages}`;
+
+// Recognized pages are kept (by book, page and language) so each is read only once.
+let ocrDbP = null;
+function ocrDb() {
+  ocrDbP ||= new Promise((resolve) => {
+    try {
+      const req = indexedDB.open('folio-ocr', 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('pages');
+        req.result.createObjectStore('books');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch { resolve(null); }
+  });
+  return ocrDbP;
+}
+async function idb(store, mode, fn) {
+  const db = await ocrDb();
+  if (!db) return undefined;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(store, mode);
+      const req = fn(tx.objectStore(store));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onerror = () => resolve(undefined);
+      tx.onabort = () => resolve(undefined);
+    } catch { resolve(undefined); }
+  });
+}
+const ocrMem = new Map();
+
+const hints = new WeakMap();
+/** What the book is called: a clue to its language when its own text can't tell. */
+export function setOcrHint(doc, title) {
+  if (doc) hints.set(doc, String(title || ''));
+}
+
+// The language of the text a book does hold (its readable pages), if there's enough.
+function languageOfText(text) {
+  const n = (re) => countOf(text, re);
+  const counts = [
+    ['ara', n(/\p{sc=Arabic}/gu)], ['lat', n(/\p{sc=Latin}/gu)], ['heb', n(/\p{sc=Hebrew}/gu)], ['rus', n(/\p{sc=Cyrillic}/gu)],
+    ['cjk', n(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu)], ['hin', n(/\p{sc=Devanagari}/gu)],
+  ].sort((a, b) => b[1] - a[1]);
+  const [best, count] = counts[0];
+  if (count < 40) return '';
+  if (best === 'ara') return n(/[پچژگ]/g) > count * 0.003 ? 'fas' : 'ara'; // letters Persian has
+  if (best === 'cjk') return guessLanguage(text);
+  if (best === 'lat') {
+    const mine = guessLanguage('');
+    return ['eng', 'fra', 'deu', 'spa', 'ita', 'por', 'nld', 'tur', 'ind'].includes(mine) ? mine : 'eng';
+  }
+  return best;
+}
+
+const langCache = new WeakMap();
+/** The language(s) this book's pages are recognized in, e.g. 'ara' or 'ara+eng'. */
+export function ocrLanguage(doc) {
+  if (!langCache.has(doc)) {
+    langCache.set(doc, (async () => {
+      const saved = await idb('books', 'readonly', (s) => s.get(docKey(doc)));
+      if (saved?.lang) return saved.lang;
+      const sample = await samplePages(doc);
+      const text = sample.filter((r) => !r.need).map((r) => itemsToPlainText(r.items)).join(' ');
+      return languageOfText(text) || guessLanguage(hints.get(doc) || '');
+    })().catch(() => guessLanguage(hints.get(doc) || '')));
+  }
+  return langCache.get(doc);
+}
+
+/** Recognize this book's pages in another language (pages already read are read again). */
+export async function setOcrLanguage(doc, lang) {
+  if (lang === (await ocrLanguage(doc))) return;
+  const key = docKey(doc);
+  langCache.set(doc, Promise.resolve(lang));
+  await idb('books', 'readwrite', (s) => s.put({ lang }, key));
+  dropOcr((k) => k.startsWith(key + '|'));
+  textCache.delete(doc);
+  lineCache.delete(doc);
+  paraCache.delete(doc);
+}
+
+async function savedOcr(doc, n) {
+  const key = `${docKey(doc)}|${n}|${await ocrLanguage(doc)}`;
+  if (ocrMem.has(key)) return ocrMem.get(key);
+  const v = await idb('pages', 'readonly', (s) => s.get(key));
+  if (v?.items) ocrMem.set(key, v);
+  return v?.items ? v : null;
+}
+
+// Its new text replaces what was known about the page (and the pages beside it, whose
+// running heads were matched against it).
+function forgetPage(doc, n) {
+  textCache.get(doc)?.delete(n);
+  lineCache.get(doc)?.delete(n);
+  for (let q = n - 2; q <= n + 2; q++) paraCache.get(doc)?.delete(q);
+}
+
+const ocrWatchers = new Map();
+/** Follow the recognition of a page: fn(progress 0..1, stage). Returns a function to stop. */
+export function watchOcr(doc, n, fn) {
+  const k = `${docKey(doc)}|${n}`;
+  if (!ocrWatchers.has(k)) ocrWatchers.set(k, new Set());
+  ocrWatchers.get(k).add(fn);
+  return () => {
+    const set = ocrWatchers.get(k);
+    set?.delete(fn);
+    if (set && !set.size) ocrWatchers.delete(k);
+  };
+}
+
+/**
+ * Recognize a page's text from its picture, after the pages already waiting (before them
+ * when urgent). Resolves once getPageText and pageParagraphs give the page's new text.
+ */
+export async function ocrPage(doc, n, { urgent = false } = {}) {
+  const lang = await ocrLanguage(doc);
+  if (await savedOcr(doc, n)) { forgetPage(doc, n); return; }
+  const k = `${docKey(doc)}|${n}`;
+  const report = (progress, stage) => ocrWatchers.get(k)?.forEach((f) => f(progress, stage));
+  report(0, 'waiting');
+  await enqueueOcr(`${k}|${lang}`, async () => {
+    const res = await recognizePage(doc, n, lang, report);
+    ocrMem.set(`${k}|${lang}`, res);
+    await idb('pages', 'readwrite', (s) => s.put(res, `${k}|${lang}`));
+    forgetPage(doc, n);
+  }, { urgent });
+}
+
+/** Leave out a page still waiting to be recognized (it's no longer on screen). */
+export async function dropOcrPage(doc, n) {
+  dropOcr(`${docKey(doc)}|${n}|${await ocrLanguage(doc)}`);
+}
+
+/** pageParagraphs, recognizing the page from its picture first when that's how it can be read. */
+export async function readableParagraphs(doc, n) {
+  const paras = await pageParagraphs(doc, n);
+  if (!paras.need || paras.ocr) return paras;
+  if (paras.need !== 'garbage' && !(await bookNeedsOcr(doc))) return paras;
+  try { await ocrPage(doc, n, { urgent: true }); } catch { return paras; }
+  return pageParagraphs(doc, n);
+}
+
+// The page as a grey picture for the recognizer (PGM: a short header, a byte a pixel).
+async function pageImage(page, scale) {
+  const vp = page.getViewport({ scale });
+  const w = Math.max(1, Math.round(vp.width));
+  const h = Math.max(1, Math.round(vp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  const px = ctx.getImageData(0, 0, w, h).data;
+  canvas.width = 0;
+  canvas.height = 0;
+  const head = new TextEncoder().encode(`P5\n${w} ${h}\n255\n`);
+  const pgm = new Uint8Array(head.length + w * h);
+  pgm.set(head);
+  for (let i = 0, j = head.length; i < px.length; i += 4, j++) pgm[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+  return { pgm, width: w, height: h };
+}
+
+async function recognizePage(doc, n, langs, report) {
+  const page = await doc.getPage(n);
+  const base = page.getViewport({ scale: 1 });
+  const most = Math.min(3200 / Math.max(base.width, base.height), Math.sqrt(6e6 / (base.width * base.height)));
+  const read = async (scale, stage) => {
+    const img = await pageImage(page, scale);
+    const r = await recognizeImage(img.pgm, { langs, dpi: 72 * scale, report: (p, s) => report(p, s === 'reading' ? stage : s) });
+    return { ...r, scale, height: img.height };
+  };
+  const scale = Math.min(OCR_DPI / 72, most);
+  let best = await read(scale, 'reading');
+  // Finding lines is fussy about the size of the text: a poor read gets a second look,
+  // larger (or smaller, when the page is as large as it can be already).
+  if (best.lines.length && best.conf < 70) {
+    const other = await read(scale * 1.3 <= most ? scale * 1.3 : scale * 0.8, 'checking');
+    const chars = (r) => r.lines.reduce((k, l) => k + l.text.length, 0);
+    if (other.conf > best.conf && chars(other) > chars(best) * 0.7) best = other;
+  }
+  return { items: ocrItems(best), view: [0, 0, base.width, base.height], conf: Math.round(best.conf), lang: langs, at: Date.now() };
+}
+
+// Recognized lines as text items, in points from the bottom left of the page as shown.
+function ocrItems({ lines, scale, height }) {
+  const ems = lines.map((l) => (l.size || (l.y1 - l.y0) / 1.3) / scale);
+  const sorted = [...ems].sort((a, b) => a - b);
+  const usual = sorted[Math.floor((sorted.length - 1) / 2)] || 10;
+  return lines.map((l, i) => {
+    // Sizes measured from letters are rough (they depend on which tall and deep letters a
+    // line has): only much bigger (a title) or much smaller (a page number) counts.
+    const r = ems[i] / usual;
+    const em = r >= 1.6 || r < 0.75 ? ems[i] : usual;
+    return {
+      str: l.text, dir: textDirection(l.text) || 'ltr', width: (l.x1 - l.x0) / scale, height: em,
+      transform: [em, 0, 0, em, l.x0 / scale, (height - l.base) / scale], fontName: '', hasEOL: true,
+    };
+  });
 }
 
 export function itemsToPlainText(items) {
@@ -372,9 +1231,62 @@ function tidyLeader(t) {
 }
 
 // Tidy a line for reading: no unmapped glyphs or tatweel, contents leaders shortened,
-// vowel marks back on their letters, single spaces.
+// vowel marks back on their letters, single spaces. An em space stays: it marks a wide
+// gap inside a line (between the two halves of a line of verse).
 const tidy = (t) => tidyLeader(t.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u0640]/g, ''))
-  .replace(MARKS, '').replace(/\s+/g, ' ').trim();
+  .replace(MARKS, '').replace(/\s*\u2003[\s\u2003]*/g, '\u2003').replace(/[^\S\u2003]+/g, ' ')
+  .trim();
+
+// Punctuation and symbols only: no letters, digits or vowel marks.
+const PUNCT_ONLY = /^[\s\p{P}\p{S}]+$/u;
+const OPENING = /^[\p{Ps}\p{Pi}]$/u;
+const CLOSING = /^[\p{Po}\p{Pe}\p{Pf}]$/u;
+let measureCtx = null;
+function measureWidth(str, family) {
+  measureCtx ||= document.createElement('canvas').getContext('2d');
+  measureCtx.font = `100px ${family || 'serif'}`;
+  return measureCtx.measureText(str).width;
+}
+
+// For a right-to-left line. Punctuation on its own reads right to left like the words
+// around it (PDF.js leaves such a piece as drawn, left to right: ".»" is "».").
+// And some PDFs (LibreOffice's) draw a word's colon or full stop after the rest of the
+// line, into the gap left for it inside a piece drawn earlier: that piece is split at
+// the space nearest the gap, with the colon or stop on the word before the space and
+// an opening quote or bracket on the word after it.
+function placePunctuation(words) {
+  const punct = (q) => PUNCT_ONLY.test(q.str) && !ONLY_MARKS.test(q.str);
+  const out = words.map((q) => (punct(q) && q.str.length > 1 ? { ...q, str: [...q.str].reverse().join('') } : q));
+  for (const p of out.filter(punct)) {
+    const mid = (p.x + p.right) / 2;
+    const i = out.findIndex((h) => h !== p && !PUNCT_ONLY.test(h.str) && !ONLY_MARKS.test(h.str) && h.str.includes(' ')
+      && mid > h.x + h.size * 0.2 && mid < h.right - h.size * 0.2);
+    if (i < 0) continue;
+    const h = out[i];
+    const scale = (h.right - h.x) / (measureWidth(h.str) || 1);
+    const xAt = (k) => h.right - measureWidth(h.str.slice(0, k)) * scale; // right to left
+    let best = -1;
+    let bestD = Infinity;
+    for (let k = 0; k < h.str.length; k++) {
+      if (h.str[k] !== ' ') continue;
+      const d = Math.abs((xAt(k) + xAt(k + 1)) / 2 - mid);
+      if (d < bestD) { bestD = d; best = k; }
+    }
+    if (best < 0 || bestD > h.size * 1.5) continue;
+    const mark = p.str.trim();
+    const opening = OPENING.test(mark);
+    const cut = opening ? best + 1 : best;
+    const from = h.from || 0;
+    // the word before (right) touches a closing mark, the word after (left) an opening
+    // one; anything else (a dash) gets a space on both sides
+    const gapR = CLOSING.test(mark) ? 0 : h.size * 0.3;
+    const gapL = opening ? 0 : h.size * 0.3;
+    out.splice(i, 1,
+      { ...h, str: h.str.slice(0, cut), x: p.right + gapR, right: Math.max(h.right, p.right + gapR), from, to: from + cut },
+      { ...h, str: h.str.slice(cut), x: Math.min(h.x, p.x - gapL), right: p.x - gapL, from: from + cut, to: h.to ?? from + h.str.length });
+  }
+  return out;
+}
 
 /**
  * The page's lines, top to bottom: { text, x, endX, y, size, dir, order }, where
@@ -400,7 +1312,7 @@ export function textLines(items) {
       cur.size = Math.max(cur.size, size);
       cur.parts.push({ idx, str: it.str, x, right: x + w, size });
     } else if (cur && it.str) {
-      cur.parts.push({ idx, str: it.str, blank: true });
+      cur.parts.push({ idx, str: it.str, blank: true, x, right: x + w });
     }
     if (it.hasEOL && cur) { segs.push(cur); cur = null; }
   });
@@ -432,12 +1344,13 @@ export function textLines(items) {
       // Letters right to left. A vowel mark drawn as its own piece (shadda, damma …) goes
       // with the letter it sits over, and spaces come only from gaps between letters: a
       // mark sits inside its letter, so measuring from it would split the word in two.
-      const bases = words.filter((q) => !ONLY_MARKS.test(q.str)).sort((p, q) => (q.right - p.right) || (p.idx - q.idx));
+      const pieces = placePunctuation(words);
+      const bases = pieces.filter((q) => !ONLY_MARKS.test(q.str)).sort((p, q) => (q.right - p.right) || (p.idx - q.idx));
       const onBase = new Map();
       const dist = (mk, b) => (mk.x < b.x ? b.x - mk.x : mk.x > b.right ? mk.x - b.right : 0);
       const letters = bases.filter((b) => /\p{L}/u.test(b.str));
       const inStream = [...bases].sort((p, q) => p.idx - q.idx);
-      for (const mk of words.filter((q) => ONLY_MARKS.test(q.str))) {
+      for (const mk of pieces.filter((q) => ONLY_MARKS.test(q.str))) {
         // the nearest letter it sits over (not a neighbouring colon or full stop)
         let best = null;
         let bestD = Infinity;
@@ -453,23 +1366,27 @@ export function textLines(items) {
         if (!onBase.has(best)) onBase.set(best, []);
         onBase.get(best).push(mk);
       }
-      const marks = words.filter((q) => ONLY_MARKS.test(q.str));
+      const marks = pieces.filter((q) => ONLY_MARKS.test(q.str));
       // the part of the gap between two letters that no mark covers
       const openGap = (a, b) => {
         let gap = b.x - a.right;
         for (const mk of marks) gap -= Math.max(0, Math.min(mk.right, b.x) - Math.max(mk.x, a.right));
         return gap;
       };
-      // PDF.js also marks word breaks with space items of its own between the pieces
-      const blanks = L.parts.filter((q) => q.blank).map((q) => q.idx);
-      const spaceBetween = (a, b) => blanks.some((k) => k > Math.min(a.idx, b.idx) && k < Math.max(a.idx, b.idx));
+      // PDF.js also marks word breaks with space items of its own between the pieces: one
+      // counts when it was made between the two and lies between them on the line (a piece
+      // drawn later, out of order, shouldn't take a space meant for somewhere else).
+      const blanks = L.parts.filter((q) => q.blank);
+      const spaceBetween = (a, b) => blanks.some((k) => k.idx > Math.min(a.idx, b.idx) && k.idx < Math.max(a.idx, b.idx)
+        && (k.x + k.right) / 2 >= a.right - a.size * 0.25 && (k.x + k.right) / 2 <= b.x + b.size * 0.25);
       order = [];
       let prevBase = null;
       for (const b of bases) {
-        if (prevBase && (openGap(b, prevBase) > b.size * 0.12 || spaceBetween(b, prevBase))
-          && !/\s$/.test(text) && !/^\s/.test(b.str)) text += ' ';
+        const gap = prevBase ? openGap(b, prevBase) : 0;
+        if (prevBase && (gap > b.size * 0.12 || spaceBetween(b, prevBase))
+          && !/\s$/.test(text) && !/^\s/.test(b.str)) text += gap > b.size * 2.2 ? '\u2003' : ' ';
         text += b.str;
-        order.push(b.idx);
+        order.push(b.to == null ? b.idx : [b.idx, b.from, b.to]);
         for (const mk of onBase.get(b) || []) { text += mk.str; order.push(mk.idx); }
         prevBase = b;
       }
@@ -492,11 +1409,15 @@ export function textLines(items) {
 
 /**
  * Rebuild readable paragraphs from a page's lines. Returns
- * [{ type: 'h' | 'p', text, dir, top, i0, i1, order }]: `top` is the PDF y of the
+ * [{ type: 'h' | 'p', text, dir, top, i0, i1, order, verse }]: `top` is the PDF y of the
  * paragraph's first line, `order` the text items it came from in reading order
  * (i0..i1 their range). `drop` lists lines to leave out (running heads and feet).
  * Works for ordinary text PDFs; scanned pages have no text and return [].
  */
+// An entry of a line's or paragraph's order: an item index, or [index, from, to] for
+// part of an item's text (an item split around punctuation drawn into it).
+const itemOf = (e) => (typeof e === 'number' ? e : e[0]);
+
 export function buildParagraphs(items, view, { lines = textLines(items), drop = new Set() } = {}) {
   const clean = lines.filter((l, i) => !drop.has(i));
   if (!clean.length) return [];
@@ -516,6 +1437,16 @@ export function buildParagraphs(items, view, { lines = textLines(items), drop = 
   const [, y0, , y1] = view || [0, 0, 612, 792];
   const h = Math.abs(y1 - y0) || 792;
   const bottom = Math.min(y0, y1);
+
+  // Verse keeps its lines: on a page whose lines mostly come in two halves (an em space
+  // between them) or are centred and shorter than the longest, each line is a paragraph
+  // of its own. (Prose lines run the full width, or start at the same edge.)
+  const plain = clean.filter((L) => L.size <= body * 1.22 && !PAGE_NUMBER.test(L.text));
+  const x0 = Math.min(...plain.map((L) => L.x));
+  const x1 = Math.max(...plain.map((L) => L.endX));
+  const verseLine = (L) => L.text.includes('\u2003') || (L.endX - L.x < (x1 - x0) * 0.85
+    && Math.abs((L.x + L.endX) / 2 - (x0 + x1) / 2) < body * 1.2);
+  const verse = plain.length >= 3 && plain.filter(verseLine).length >= plain.length * 0.6;
 
   const paras = [];
   let p = null;
@@ -542,8 +1473,13 @@ export function buildParagraphs(items, view, { lines = textLines(items), drop = 
       }
       if (heading !== (p.type === 'h')) brk = true;
       if (TOC_ENTRY.test(prev.text)) brk = true; // contents entries stay one per line
+      if (verse) brk = true;
     }
-    if (brk) { p = { type: heading ? 'h' : 'p', text: '', top: L.y + L.size, order: [] }; paras.push(p); }
+    if (brk) {
+      p = { type: heading ? 'h' : 'p', text: '', top: L.y + L.size, order: [] };
+      if (verse && !heading) p.verse = true;
+      paras.push(p);
+    }
     p.order.push(...L.order);
     if (L.dir) dir = L.dir;
     if (!p.text) p.text = L.text;
@@ -551,7 +1487,7 @@ export function buildParagraphs(items, view, { lines = textLines(items), drop = 
     else p.text += ' ' + L.text;
   }
   return paras.filter((x) => x.text.trim()).map((x) => ({
-    ...x, dir: textDirection(x.text) || dir || 'ltr', i0: Math.min(...x.order), i1: Math.max(...x.order),
+    ...x, dir: textDirection(x.text) || dir || 'ltr', i0: Math.min(...x.order.map(itemOf)), i1: Math.max(...x.order.map(itemOf)),
   }));
 }
 
@@ -587,9 +1523,10 @@ export function pageParagraphs(doc, pageNumber) {
   if (!m) { m = new Map(); paraCache.set(doc, m); }
   if (!m.has(pageNumber)) {
     m.set(pageNumber, (async () => {
-      const [{ items, view }, lines] = await Promise.all([getPageText(doc, pageNumber), pageLinesOf(doc, pageNumber)]);
+      const [{ items, view, need, ocr }, lines] = await Promise.all([getPageText(doc, pageNumber), pageLinesOf(doc, pageNumber)]);
       const drop = await furniture(doc, pageNumber, lines, view).catch(() => new Set());
-      return buildParagraphs(items, view, { lines, drop });
+      // need and ocr: see getPageText
+      return Object.assign(buildParagraphs(items, view, { lines, drop }), { need: need || '', ocr: !!ocr });
     })());
   }
   return m.get(pageNumber);
@@ -602,7 +1539,8 @@ export function pageParagraphs(doc, pageNumber) {
 // skipped rather than searched for to the end.
 function alignParagraph(para, items) {
   if (para._map) return para._map;
-  const seq = para.order || Array.from({ length: para.i1 - para.i0 + 1 }, (_, k) => para.i0 + k);
+  const seq = (para.order || Array.from({ length: para.i1 - para.i0 + 1 }, (_, k) => para.i0 + k))
+    .map((e) => (typeof e === 'number' ? [e, 0, Infinity] : e));
   const map = new Array(para.text.length).fill(null);
   let s = 0;
   let ci = 0;
@@ -613,9 +1551,11 @@ function alignParagraph(para, items) {
     let cc = ci;
     let steps = 0;
     while (ss < seq.length && steps < 200) {
-      const str = items[seq[ss]]?.str || '';
-      if (cc >= str.length) { ss++; cc = 0; continue; }
-      if (str[cc] === ch) { map[k] = [seq[ss], cc]; s = ss; ci = cc + 1; break; }
+      const [idx, from, to] = seq[ss];
+      const str = items[idx]?.str || '';
+      if (cc < from) cc = from;
+      if (cc >= Math.min(str.length, to)) { ss++; cc = 0; continue; }
+      if (str[cc] === ch) { map[k] = [idx, cc]; s = ss; ci = cc + 1; break; }
       cc++;
       steps++;
     }
@@ -624,14 +1564,11 @@ function alignParagraph(para, items) {
   return map;
 }
 
-let measureCtx = null;
 function widthFraction(str, n, family) {
   if (n <= 0) return 0;
   if (n >= str.length) return 1;
-  measureCtx ||= document.createElement('canvas').getContext('2d');
-  measureCtx.font = `100px ${family || 'serif'}`;
-  const all = measureCtx.measureText(str).width;
-  return all > 0 ? measureCtx.measureText(str.slice(0, n)).width / all : n / str.length;
+  const all = measureWidth(str, family);
+  return all > 0 ? measureWidth(str.slice(0, n), family) / all : n / str.length;
 }
 
 function rotateFrac([x, y, w, h], rot) {

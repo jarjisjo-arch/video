@@ -3,7 +3,10 @@
 // break is joined back together, with a small page number where the break was.
 
 import { html, useState, useEffect, useLayoutEffect, useRef } from '../lib.js';
-import { pageParagraphs } from '../pdf.js';
+import {
+  pageParagraphs, splitGlyphs, bookNeedsOcr, ocrPage, watchOcr, dropOcrPage, ocrLanguage, setOcrLanguage,
+} from '../pdf.js';
+import { OCR_LANGUAGES } from '../ocr.js';
 import { clamp, fold } from '../util.js';
 
 export const TEXT_MIN = 12;
@@ -20,31 +23,54 @@ function ensureLegibleFont() {
   document.head.append(l);
 }
 
-// Does the next page's first paragraph carry on the previous one?
+// Does the next page's first paragraph carry on the previous one? (Not after a short
+// line: a heading, a title, a caption.)
 function continues(prev, next) {
-  if (/[.!?…:;"”’)\]»«؟۔]\s*$/.test(prev)) return false;
+  if (prev.length < 50 || /[.!?…:;"”’)\]»«؟۔]\s*$/.test(prev)) return false;
   if (/^[•▪◦*\-–—]\s/.test(next) || /^\(?\d+[.)]\s/.test(next)) return false;
   return true;
+}
+
+// Pages without text that the reader asked to have read from their pictures, by book.
+const asked = new WeakMap();
+const askedFor = (doc) => {
+  if (!asked.has(doc)) asked.set(doc, new Set());
+  return asked.get(doc);
+};
+
+// A page's paragraphs, and whether its text is to be read from its picture (auto): pages
+// whose own text is junk, every page without text in a scanned book, and pages asked for.
+async function pageBlock(doc, page) {
+  const paras = await pageParagraphs(doc, page);
+  const auto = !!paras.need && !paras.ocr && (paras.need === 'garbage' || askedFor(doc).has(page)
+    || await bookNeedsOcr(doc).catch(() => false));
+  return { page, paras, need: paras.need || '', ocr: !!paras.ocr, auto };
 }
 
 function buildFlow(blocks) {
   const out = [];
   let prev = null;
   for (const b of blocks) {
+    if (b.auto && !b.ocr) {
+      out.push({ key: `o${b.page}`, type: 'ocr', page: b.page, segs: [] });
+      prev = null;
+      continue;
+    }
     if (!b.paras.length) {
-      out.push({ key: `e${b.page}`, type: 'empty', page: b.page, segs: [] });
+      out.push({ key: `e${b.page}`, type: 'empty', page: b.page, segs: [], canRead: b.need === 'empty' && !b.ocr });
       prev = null;
       continue;
     }
     b.paras.forEach((p, i) => {
       const seg = { page: b.page, para: i, text: p.text, marker: i === 0 };
       const last = prev?.segs[prev.segs.length - 1];
-      if (i === 0 && prev && prev.type === 'p' && p.type === 'p' && prev.dir === p.dir && continues(last.text, p.text)) {
+      if (i === 0 && prev && prev.type === 'p' && p.type === 'p' && prev.dir === p.dir && !prev.verse && !p.verse
+        && continues(last.text, p.text)) {
         if (/[A-Za-z]-$/.test(last.text) && /^[a-z]/.test(p.text)) { last.cut = true; seg.tight = true; }
         prev.segs.push(seg);
         return;
       }
-      const node = { key: `${b.page}:${i}`, type: p.type, dir: p.dir, segs: [seg] };
+      const node = { key: `${b.page}:${i}`, type: p.type, dir: p.dir, verse: !!p.verse, segs: [seg] };
       out.push(node);
       prev = node;
     });
@@ -52,9 +78,22 @@ function buildFlow(blocks) {
   return out;
 }
 
+// Glyphs the PDF's text map leaves out (some ligatures, a kashida) are drawn with the
+// PDF's own font, joined to the letters on either side.
+function glyphText(piece, at = 0) {
+  const parts = splitGlyphs(piece);
+  if (typeof parts === 'string') return parts;
+  const out = [];
+  parts.forEach((p, i) => {
+    if (typeof p === 'string') { out.push(p); return; }
+    out.push('\u200D', html`<span key=${`g${at}-${i}`} class="tm-glyph" style=${`font-family:"${p.family}"`}>${p.ch}</span>`, '\u200D');
+  });
+  return out;
+}
+
 // Split text at range boundaries; pieces inside ranges become <mark>s.
 function decorate(text, ranges) {
-  if (!ranges.length) return text;
+  if (!ranges.length) return glyphText(text);
   const cuts = new Set([0, text.length]);
   for (const r of ranges) { cuts.add(clamp(r.a, 0, text.length)); cuts.add(clamp(r.b, 0, text.length)); }
   const pts = [...cuts].sort((x, y) => x - y);
@@ -65,9 +104,9 @@ function decorate(text, ranges) {
     if (b <= a) continue;
     const piece = text.slice(a, b);
     const on = ranges.filter((r) => r.a <= a && r.b >= b);
-    if (!on.length) { out.push(piece); continue; }
+    if (!on.length) { out.push(glyphText(piece, a)); continue; }
     const hl = on.find((r) => r.id);
-    out.push(html`<mark key=${a} class=${on.map((r) => r.cls).join(' ')} data-id=${hl?.id}>${piece}</mark>`);
+    out.push(html`<mark key=${a} class=${on.map((r) => r.cls).join(' ')} data-id=${hl?.id}>${glyphText(piece, a)}</mark>`);
   }
   return out;
 }
@@ -112,6 +151,52 @@ export function textSelection(root) {
   return { text, segs, page: segs[0].page, bounds: range.getBoundingClientRect() };
 }
 
+// What went wrong, in words for the reader.
+function ocrError(e) {
+  const m = String(e?.message || e || '');
+  if (/load|fetch|network|import/i.test(m)) return 'Text recognition couldn’t be loaded. Check your internet connection and try again.';
+  return 'Something went wrong while reading it.';
+}
+
+// A page being read from its picture: progress, then its text takes the card's place.
+function OcrCard({ doc, page, onDone, onShowOriginal }) {
+  const [st, setSt] = useState({ progress: 0, stage: 'waiting', error: '' });
+  const [attempt, setAttempt] = useState(0);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    let live = true;
+    setSt({ progress: 0, stage: 'waiting', error: '' });
+    const stop = watchOcr(doc, page, (progress, stage) => {
+      if (live) setSt((x) => ({ ...x, progress, stage: stage || x.stage }));
+    });
+    ocrPage(doc, page).then(() => { if (live) done.current?.(page); }, (e) => {
+      if (live && !e?.cancelled) setSt((x) => ({ ...x, error: ocrError(e) }));
+    });
+    return () => { live = false; stop(); dropOcrPage(doc, page); };
+  }, [doc, page, attempt]);
+  const pct = Math.round(clamp(st.progress, 0, 1) * 100);
+  const msg = st.error ? `Couldn’t read page ${page}.`
+    : st.stage === 'waiting' ? `Page ${page} is waiting to be read…`
+      : st.stage === 'preparing' ? 'Getting text recognition ready…'
+        : st.stage === 'checking' ? `Taking a closer look at page ${page}…`
+          : `Reading page ${page} from its picture…`;
+  return html`
+    <div class="tm-empty tm-ocr" data-page=${page} aria-live="polite">
+      <span class="tm-pg" data-pg=${page}></span>
+      <span class="tm-ocr-msg">${msg}</span>
+      ${st.error
+        ? html`<span>${st.error}</span>`
+        : html`<span class="tm-ocr-bar" role="progressbar" aria-label=${`Reading page ${page}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${pct}>
+            <span style=${`width:${Math.max(3, pct)}%`}></span>
+          </span>`}
+      <span class="tm-ocr-acts">
+        ${st.error ? html`<button type="button" class="link-btn" onClick=${() => setAttempt((a) => a + 1)}>Try again</button>` : null}
+        <button type="button" class="link-btn" onClick=${() => onShowOriginal?.(page)}>View the original page</button>
+      </span>
+    </div>`;
+}
+
 export function TextMode({
   doc, pages, typo, start, jump, tts, highlights = [], findQuery = '',
   onPosition, onSize, onTap, onHighlightTap, onUserScroll, onShowOriginal,
@@ -145,9 +230,9 @@ export function TextMode({
     busy.current = g;
     const add = [];
     for (let p = r.last + 1; p <= Math.min(pages, r.last + count); p++) {
-      const paras = await pageParagraphs(doc, p);
+      const block = await pageBlock(doc, p);
       if (g !== gen.current) return;
-      add.push({ page: p, paras });
+      add.push(block);
     }
     r.last += add.length;
     setBlocks((b) => [...b, ...add]);
@@ -161,12 +246,25 @@ export function TextMode({
     if (r.first <= 1) return;
     busy.current = g;
     const p = r.first - 1;
-    const paras = await pageParagraphs(doc, p);
+    const block = await pageBlock(doc, p);
     if (g !== gen.current) return;
     r.first = p;
     pending.current = captureAnchor() || pending.current;
-    setBlocks((b) => [{ page: p, paras }, ...b]);
+    setBlocks((b) => [block, ...b]);
     busy.current = -1;
+  };
+
+  // A page read from its picture: its text takes the place of the card.
+  const pageRead = async (page) => {
+    const g = gen.current;
+    const block = await pageBlock(doc, page);
+    if (g !== gen.current) return;
+    pending.current = captureAnchor() || pending.current;
+    setBlocks((bs) => bs.map((b) => (b.page === page ? { ...block, auto: true } : b)));
+  };
+  const readPage = (page) => {
+    askedFor(doc).add(page);
+    setBlocks((bs) => bs.map((b) => (b.page === page ? { ...b, auto: true } : b)));
   };
 
   // ---- your place ------------------------------------------------------------------
@@ -200,7 +298,7 @@ export function TextMode({
     const el = ref.current;
     if (!el || !a) return false;
     const target = a.para < 0
-      ? el.querySelector(`.tm-empty[data-page="${a.page}"]`)
+      ? el.querySelector(`.tm-empty[data-page="${a.page}"]`) || el.querySelector(`.tm-seg[data-page="${a.page}"]`)
       : el.querySelector(`.tm-seg[data-page="${a.page}"][data-para="${a.para}"]`)
         || el.querySelector(`.tm-seg[data-page="${a.page}"]`);
     if (!target) return false;
@@ -227,19 +325,36 @@ export function TextMode({
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
 
-  // (Re)start at a place: on open, and when the reader jumps elsewhere.
-  useEffect(() => {
-    const target = jump || start || { page: 1, para: 0, frac: 0 };
+  // (Re)start at a place: on open, when the reader jumps elsewhere, and when pages are to
+  // be read again in another language.
+  function restart(target) {
     gen.current++;
     busy.current = -1;
     range.current = { first: target.page, last: target.page - 1 };
     anchor.current = { page: target.page, para: target.para ?? 0, frac: target.frac ?? 0 };
     pending.current = anchor.current;
-    pendingFind.current = jump?.find ? target.page : null;
     setBlocks([]);
     if (ref.current) ref.current.scrollTop = 0;
     loadNext(3);
+  }
+  useEffect(() => {
+    const target = jump || start || { page: 1, para: 0, frac: 0 };
+    pendingFind.current = jump?.find ? target.page : null;
+    restart(target);
   }, [doc, jump?.seq]);
+
+  // ---- pages read from their pictures --------------------------------------------------
+  const ocrUsed = blocks.some((b) => b.auto || b.ocr);
+  const [ocrLang, setOcrLang] = useState('');
+  useEffect(() => {
+    if (ocrUsed) ocrLanguage(doc).then(setOcrLang).catch(() => {});
+  }, [doc, ocrUsed]);
+  const changeOcrLang = async (lang) => {
+    setOcrLang(lang);
+    const at = captureAnchor() || anchor.current || { page: 1, para: 0, frac: 0 };
+    await setOcrLanguage(doc, lang).catch(() => {});
+    restart({ ...at, para: Math.max(0, at.para) });
+  };
 
   // After new text renders: put your place back where it was.
   useLayoutEffect(() => {
@@ -413,19 +528,36 @@ export function TextMode({
     <div class=${`textmode tm-font-${typo.font} tm-w-${typo.width} tm-align-${typo.align}${typo.pageNumbers === false ? ' tm-no-pg' : ''}`}
       ref=${ref} style=${style} onScroll=${onScroll} onClick=${onClick} tabindex="0" aria-label="Book text">
       <div class="tm-col">
+        ${ocrUsed ? html`
+          <div class="tm-ocr-note">
+            <span>Some pages are read from their pictures on this device, so a few words may be wrong.</span>
+            <label>
+              <span>Language</span>
+              <select value=${ocrLang} onChange=${(e) => changeOcrLang(e.currentTarget.value)}>
+                ${!ocrLang ? html`<option value="">…</option>` : null}
+                ${OCR_LANGUAGES.map(([code, name, own]) => html`<option key=${code} value=${code}>${own ? `${name} · ${own}` : name}</option>`)}
+              </select>
+            </label>
+          </div>` : null}
         ${range.current.first > 1 && blocks.length ? html`<p class="tm-more" aria-hidden="true">· · ·</p>` : null}
         ${flow.map((node) => {
+          if (node.type === 'ocr') {
+            return html`<${OcrCard} key=${node.key} doc=${doc} page=${node.page} onDone=${pageRead} onShowOriginal=${onShowOriginal} />`;
+          }
           if (node.type === 'empty') {
             return html`
               <p key=${node.key} class="tm-empty" data-page=${node.page}>
                 <span class="tm-pg" data-pg=${node.page}></span>
                 <span>Page ${node.page} has no text to show here. It may be a picture or a scanned page.</span>
-                <button type="button" class="link-btn" onClick=${() => onShowOriginal?.(node.page)}>View the original page</button>
+                <span class="tm-ocr-acts">
+                  ${node.canRead ? html`<button type="button" class="link-btn" onClick=${() => readPage(node.page)}>Read the text in its picture</button>` : null}
+                  <button type="button" class="link-btn" onClick=${() => onShowOriginal?.(node.page)}>View the original page</button>
+                </span>
               </p>`;
           }
           const Tag = node.type === 'h' ? 'h3' : 'p';
           return html`
-            <${Tag} key=${node.key} class=${node.type === 'h' ? 'tm-h' : 'tm-p'} dir=${node.dir || 'auto'}>
+            <${Tag} key=${node.key} class=${node.type === 'h' ? 'tm-h' : node.verse ? 'tm-p tm-verse' : 'tm-p'} dir=${node.dir || 'auto'}>
               ${node.segs.map((s, j) => [
                 j > 0 && !s.tight ? ' ' : null,
                 s.marker ? html`<span class=${'tm-pg' + (j > 0 && s.tight ? ' tm-pg-tight' : '')} data-pg=${s.page} aria-label=${`Page ${s.page}`}></span>` : null,

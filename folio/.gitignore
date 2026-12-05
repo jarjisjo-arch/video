@@ -1,2 +1,4 @@
 node_modules/
 dist-artifact/
+# the text recognizer (Tesseract): the Android build copies it in from npm
+vendor/tesseract/

@@ -2,6 +2,7 @@
 //   page.html        page content (claude.ai adds the doctype, head and body)
 //   js/app.js        all app modules bundled into one file
 //   samples/…        the sample guide
+//   vendor/tesseract the text recognizer (Arabic and English), if vendor/tesseract exists
 // PDF.js itself is loaded from jsDelivr (pinned to the vendored version),
 // one of the script hosts claude.ai allows.
 //
@@ -32,6 +33,19 @@ await build({
 
 const copy = (rel) => fs.cpSync(path.join(root, rel), path.join(out, rel), { recursive: true });
 copy('samples/reading-with-folio.pdf');
+
+// The text recognizer with Arabic and English, when vendor/tesseract is there (made by
+// folio-android/copy-web.sh). claude.ai pages can't download data from other sites.
+const tess = path.join(root, 'vendor/tesseract');
+if (fs.existsSync(path.join(tess, 'tesseract-core-simd-lstm.wasm.js'))) {
+  const keep = ['tesseract.min.js', 'worker.min.js', 'tesseract-core-simd-lstm.wasm.js', 'LICENSE-tesseract.js.md', 'LICENSE-tesseract-core'];
+  for (const f of keep) copy(`vendor/tesseract/${f}`);
+  const langs = ['ara', 'eng'].filter((l) => fs.existsSync(path.join(tess, `lang/${l}.traineddata.gz`)));
+  for (const l of langs) copy(`vendor/tesseract/lang/${l}.traineddata.gz`);
+  fs.writeFileSync(path.join(out, 'vendor/tesseract/files.json'), JSON.stringify({ core: ['tesseract-core-simd-lstm.wasm.js'], langs }));
+} else {
+  console.warn('vendor/tesseract is missing: reading pages from pictures will download the recognizer from a CDN');
+}
 
 // The page: title, viewport promise, fonts, inlined styles, the splash, and the app.
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

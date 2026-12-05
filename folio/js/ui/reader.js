@@ -6,7 +6,9 @@ import {
   useStore, state, setProgress, updateBook, loadBookFile, getNotes, saveNote, deleteNote,
   setSettings, flushAll,
 } from '../store.js';
-import { ensurePdfjs, openPdf, getOutline, pageParagraphs, getPageText, paragraphRects } from '../pdf.js';
+import {
+  ensurePdfjs, openPdf, getOutline, pageParagraphs, readableParagraphs, getPageText, paragraphRects, withoutGlyphs, setOcrHint,
+} from '../pdf.js';
 import { ReaderEngine, AutoScroller, mergeLineRects } from '../reader/engine.js';
 import { Speaker, ttsSupported, getVoices, sortVoices } from '../reader/tts.js';
 import { ReadingTracker, readingPace } from '../stats.js';
@@ -194,6 +196,7 @@ export function Reader({ bookId }) {
         if (cancelled) { r.doc.destroy(); return; }
         doc = r.doc;
         docRef.current = doc;
+        setOcrHint(doc, book.title); // the language of a book whose text must be read from its pictures
         if (remember && r.password && r.password !== book.password) updateBook(book.id, { password: r.password });
         setPages(doc.numPages);
         const wrap = (k) => (...a) => cb.current[k]?.(...a);
@@ -554,7 +557,8 @@ export function Reader({ bookId }) {
     if (!speakerRef.current) {
       speakerRef.current = new Speaker({
         pages: total,
-        getPageText: async (p) => (await pageParagraphs(docRef.current, p)).flatMap((x) => splitSentences(x.text)),
+        // pages read from their pictures first when that's how they can be read
+        getPageText: async (p) => (await readableParagraphs(docRef.current, p)).flatMap((x) => splitSentences(withoutGlyphs(x.text))),
         onState: (st) => {
           setTts(st.status === 'stopped' ? null : st);
           if (st.status !== 'stopped') return;

@@ -1303,6 +1303,7 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 .tm-h { font-family: var(--font-display); font-variation-settings: var(--soft); letter-spacing: -0.01em; }
 .tm-font-sans .tm-h, .tm-font-legible .tm-h { font-family: inherit; }
 .tm-p { margin: 0 0 0.85em; }
+.tm-glyph { font-style: normal; font-weight: inherit; }
 .tm-align-justify .tm-p { text-align: justify; -webkit-hyphens: auto; hyphens: auto; }
 .tm-h { margin: 1.5em 0 0.7em; font-size: 1.32em; line-height: 1.25; font-weight: 650; text-wrap: balance; }
 .tm-col > :first-child { margin-top: 0; }
@@ -1319,6 +1320,17 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 .tm-empty { display: grid; justify-items: start; gap: 6px; margin: 1.4em 0; padding: 12px 14px; border-radius: 10px; background: var(--tm-line); color: var(--tm-muted); font: 14px/1.5 var(--font-ui); }
 .tm-empty .tm-pg { margin: 0; }
 .tm-empty .link-btn { color: inherit; text-decoration: underline; font-weight: 700; }
+.tm-ocr-acts { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.tm-ocr-msg { color: var(--tm-fg); font-weight: 650; }
+.tm-ocr-bar { display: block; justify-self: stretch; height: 4px; margin: 2px 0 4px; border-radius: 99px; overflow: hidden; background: rgba(128, 128, 128, 0.22); }
+.tm-ocr-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.35s ease; }
+.tm-ocr-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 1.8em; padding: 10px 14px; border: 1px solid var(--tm-line); border-radius: 10px; color: var(--tm-muted); font: 13px/1.45 var(--font-ui); }
+.tm-ocr-note > span { flex: 1 1 15em; min-width: 0; }
+.tm-ocr-note label { display: inline-flex; align-items: center; gap: 8px; color: var(--tm-fg); font-weight: 650; }
+.tm-ocr-note select { max-width: 14em; min-height: 32px; padding: 4px 8px; border: 1px solid var(--tm-line); border-radius: 8px; background: var(--tm-bg); color: var(--tm-fg); font: 500 13px/1.3 var(--font-ui); }
+/* verse keeps its lines, the two halves of a line a space apart */
+.tm-p.tm-verse, .tm-align-justify .tm-p.tm-verse { margin: 0 0 0.4em; text-align: center; -webkit-hyphens: manual; hyphens: manual; text-wrap: balance; }
+.tm-verse + .tm-p:not(.tm-verse), .tm-verse + .tm-h { margin-top: 1em; }
 .tm-more { margin: 0 0 1.2em; text-align: center; color: var(--tm-muted); letter-spacing: 0.3em; }
 .tm-end { margin: 3em 0 1em; text-align: center; color: var(--tm-muted); font-family: var(--font-ui); font-size: 13px; }
 .textmode mark { color: inherit; border-radius: 3px; }
