@@ -117,6 +117,7 @@ function getWorker(langs) {
       workerPath: (local ? LOCAL : CDN) + 'worker.min.js',
       corePath: coreFile ? LOCAL + coreFile : CDN_CORE,
       langPath: shipped ? LOCAL + 'lang' : undefined, // default: the CDN, one package per language
+      gzip: !shipped || local.gzip !== false, // lang/<code>.traineddata.gz, or unzipped (the Android app)
       cacheMethod: shipped ? 'none' : 'write', // downloaded language data is kept (IndexedDB)
       logger: (m) => listener?.(m),
       errorHandler: () => {},

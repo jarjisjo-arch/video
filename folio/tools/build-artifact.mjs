@@ -40,9 +40,12 @@ const tess = path.join(root, 'vendor/tesseract');
 if (fs.existsSync(path.join(tess, 'tesseract-core-simd-lstm.wasm.js'))) {
   const keep = ['tesseract.min.js', 'worker.min.js', 'tesseract-core-simd-lstm.wasm.js', 'LICENSE-tesseract.js.md', 'LICENSE-tesseract-core'];
   for (const f of keep) copy(`vendor/tesseract/${f}`);
-  const langs = ['ara', 'eng'].filter((l) => fs.existsSync(path.join(tess, `lang/${l}.traineddata.gz`)));
-  for (const l of langs) copy(`vendor/tesseract/lang/${l}.traineddata.gz`);
-  fs.writeFileSync(path.join(out, 'vendor/tesseract/files.json'), JSON.stringify({ core: ['tesseract-core-simd-lstm.wasm.js'], langs }));
+  // zipped (lang/ara.traineddata.gz), or unzipped as copy-web.sh leaves them
+  const gzip = fs.existsSync(path.join(tess, 'lang/ara.traineddata.gz'));
+  const ext = gzip ? '.traineddata.gz' : '.traineddata';
+  const langs = ['ara', 'eng'].filter((l) => fs.existsSync(path.join(tess, `lang/${l}${ext}`)));
+  for (const l of langs) copy(`vendor/tesseract/lang/${l}${ext}`);
+  fs.writeFileSync(path.join(out, 'vendor/tesseract/files.json'), JSON.stringify({ core: ['tesseract-core-simd-lstm.wasm.js'], langs, gzip }));
 } else {
   console.warn('vendor/tesseract is missing: reading pages from pictures will download the recognizer from a CDN');
 }

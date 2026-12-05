@@ -13,12 +13,15 @@ rm -rf "$T" && mkdir -p "$T/lang"
 cp node_modules/tesseract.js/dist/tesseract.min.js node_modules/tesseract.js/dist/worker.min.js "$T/"
 # WebAssembly SIMD build only: Android's WebView has had SIMD since 2021 (others use the CDN)
 cp node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js "$T/"
-for l in ara eng; do cp "node_modules/@tesseract.js-data/$l/4.0.0_best_int/$l.traineddata.gz" "$T/lang/"; done
+# Unzipped: Android's packaging unzips any .gz asset and drops the extension, so the app
+# couldn't find them by their .gz names (files.json tells the app with "gzip": false).
+for l in ara eng; do gunzip -c "node_modules/@tesseract.js-data/$l/4.0.0_best_int/$l.traineddata.gz" > "$T/lang/$l.traineddata"; done
 cp node_modules/tesseract.js/LICENSE.md "$T/LICENSE-tesseract.js.md"
 cp node_modules/tesseract.js-core/LICENSE "$T/LICENSE-tesseract-core"
 cat > "$T/files.json" <<'JSON'
 {
   "core": ["tesseract-core-simd-lstm.wasm.js"],
-  "langs": ["ara", "eng"]
+  "langs": ["ara", "eng"],
+  "gzip": false
 }
 JSON

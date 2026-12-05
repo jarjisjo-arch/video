@@ -947,7 +947,7 @@ export function textNeed(items) {
     good += n * wordScore(tok);
   }
   // symbols, odd numbers (½ ±) and unmapped characters, which writing rarely uses much
-  const odd = countOf(text, /[\p{S}\p{No}\p{Co}�\u0000-\u0008\u000E-\u001F]/gu);
+  const odd = countOf(text, /[\p{S}\p{No}\p{Co}\uFFFD\u0000-\u0008\u000E-\u001F]/gu);
   return all && (good / all < 0.6 || odd > letters * 0.2) ? 'garbage' : '';
 }
 
