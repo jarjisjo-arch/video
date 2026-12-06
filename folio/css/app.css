@@ -1335,7 +1335,8 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
   position: absolute; z-index: 30; max-width: 940px; margin-inline: auto;
   left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px));
   background: var(--chrome-bg); color: var(--chrome-fg);
-  background: color-mix(in srgb, var(--chrome-bg) 80%, transparent);
+  /* solid enough that page text never shows through where a phone skips the blur */
+  background: color-mix(in srgb, var(--chrome-bg) 93%, transparent);
   border: 1px solid color-mix(in srgb, var(--chrome-fg) 10%, transparent);
   box-shadow: 0 18px 40px -20px rgb(0 0 0 / 0.5), 0 2px 8px -2px rgb(0 0 0 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.06);
   -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7);
