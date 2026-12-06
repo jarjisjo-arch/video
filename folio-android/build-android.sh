@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds Folio.apk: copies the Folio web app in, creates the Android project with Folio's native
-# helper (read aloud, saving files, keeping the screen on, PDFs from other apps, back button),
+# helper (read aloud, saving files, keeping the screen on, PDFs from other apps, back button,
+# reading-streak reminders),
 # icons and splash screen, then a signed APK.
 # Needs Node 22+, JDK 21 and the Android SDK. GitHub's ubuntu-latest runner has all of them
 # (see .github/workflows/folio-apk.yml).
@@ -23,9 +24,12 @@ npx capacitor-assets generate --android \
 APP_ID=$(node -p "require('./capacitor.config.json').appId")
 PKG_DIR="android/app/src/main/java/$(echo "$APP_ID" | tr . /)"
 test -f "$PKG_DIR/MainActivity.java"
-for f in MainActivity FolioNativePlugin; do
+for f in MainActivity FolioNativePlugin ReminderReceiver; do
   sed "s/^package .*;/package $APP_ID;/" "native/$f.java" > "$PKG_DIR/$f.java"
 done
+# the streak reminder's notification icon
+mkdir -p android/app/src/main/res/drawable
+cp native/res/drawable/ic_stat_folio.xml android/app/src/main/res/drawable/
 
 # "Open with Folio" for PDFs in file managers, browsers and chat apps, and "Share to Folio"
 python3 - <<'PY'
@@ -50,6 +54,25 @@ pdf = '''
             </intent-filter>
 '''
 s = s.replace(launcher, launcher + pdf, 1)
+# Reading-streak reminders: an alarm that shows a notification, set again after a restart.
+# (Android 13 and later ask the reader before Folio may show notifications.)
+receiver = """
+        <receiver android:name=".ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>"""
+assert s.count('</application>') == 1, 'application end not found'
+s = s.replace('    </application>', receiver, 1)
+assert 'ReminderReceiver' in s, 'receiver not added'
+perms = """    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+</manifest>
+"""
+assert s.rstrip().endswith('</manifest>'), 'manifest end not found'
+s = s.rstrip()[: -len('</manifest>')] + perms
 open(p, 'w').write(s)
 PY
 
@@ -58,6 +81,9 @@ sed -i "s/versionCode 1\$/versionCode ${VERSION_CODE}/; s/versionName \"1.0\"/ve
 grep -q "versionCode ${VERSION_CODE}\$" android/app/build.gradle
 grep -q 'android:mimeType="application/pdf"' android/app/src/main/AndroidManifest.xml
 grep -q 'registerPlugin(FolioNativePlugin.class)' "$PKG_DIR/MainActivity.java"
+grep -q 'android:name=".ReminderReceiver"' android/app/src/main/AndroidManifest.xml
+grep -q 'POST_NOTIFICATIONS' android/app/src/main/AndroidManifest.xml
+test -f android/app/src/main/res/drawable/ic_stat_folio.xml
 
 [ "${SKIP_GRADLE:-}" = 1 ] && { echo "Android project ready (Gradle skipped)"; exit 0; }
 

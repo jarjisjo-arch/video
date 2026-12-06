@@ -7,6 +7,7 @@ import { openCoverEditor } from './ui/cover-editor.js';
 import { toast } from './ui/overlay.js';
 import { importFiles } from './importer.js';
 import { refreshPace } from './stats.js';
+import { startStreaks } from './streak.js';
 import { platform } from './platform.js';
 import { isNativeApp, takeIncomingFiles, onIncomingFiles, onBackButton, exitApp, watchSystemBars } from './native.js';
 
@@ -120,6 +121,7 @@ async function boot() {
   }
   render(html`<${App} />`, document.getElementById('app'));
   refreshPace();
+  startStreaks().catch((e) => console.warn('streak', e));
   if (isNativeApp) startNativeApp();
   else if (!platform.isArtifact) {
     registerServiceWorker();

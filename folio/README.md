@@ -35,7 +35,8 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 **Listening, goals and more**
 - **Read aloud** with the device's voices: speed, voice choice, sentence skipping, sleep timer (minutes or end of chapter), automatic page turns, and the spoken sentence highlighted in flowing text.
 - **Auto-scroll** at an adjustable speed.
-- **Stats**: today against a daily minutes goal, reading streaks, a yearly books goal, a reading calendar, minutes per day or month, and your most-read books.
+- **Reading streak**: the flame at the top of the Library and Stats counts the days in a row you've read. A day counts after 5 minutes of reading (or 1, 10 or 15; you choose). The Today card shows this week and warns you in the evening if today's reading is still missing. A full-screen celebration marks each new day, with confetti for milestones (3 days, 1 week, 2 weeks, 1 month and on up to 1,000 days). **Streak freezes** cover a missed day so the streak carries on: you start with one, earn another every 7 days in a row, and can hold two. Tap the flame for the calendar, milestones and settings. In the Android app you can also turn on a **daily reminder** at a time you choose. It only comes if you haven't read yet that day, with a last call in the evening.
+- **Stats**: today against a daily minutes goal, a yearly books goal, a reading calendar (days covered by a freeze are marked), minutes per day or month, and your most-read books.
 - **Backups**: one .zip with every PDF, cover, highlight, note, shelf and reading-time record; restore merges into any copy of Folio.
 - **Ask Claude** about a passage or page (explain, summarize, define, translate, or ask a question) when Folio runs on claude.ai.
 
@@ -64,6 +65,7 @@ The app is the same Folio with a few things only an app can do:
 - **Read aloud** uses the phone's own voices (Settings → Text-to-speech on the phone adds more).
 - Backups, exported notes and PDF copies go through Android's **Save** screen, so you choose the folder.
 - The screen stays on while reading (if you keep that setting on), full screen hides the phone's bars, and the back button closes panels before leaving a book.
+- **Streak reminders**: tap the flame, then turn on **Daily reminder**. Android 13 and newer ask whether Folio may show notifications. Reminders are set with Android's alarms and come back after the phone restarts, so they work even when Folio is closed.
 
 Books are stored in the app on that phone, not in the claude.ai library. **Settings → Back up everything** and **Restore a backup** move a library between the two.
 
@@ -90,6 +92,7 @@ folio/
   css/app.css                 all styles (light and dark themes)
   js/main.js                  start-up
   js/store.js                 app state and saving
+  js/streak.js                the reading streak: counting days, freezes, celebrations, reminders
   js/pdf.js, js/importer.js   PDF loading, metadata, covers
   js/reader/                  viewer engine, search, read aloud
   js/ui/                      screens: library, reader, notebook, stats, settings…

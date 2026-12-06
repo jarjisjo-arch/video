@@ -4,10 +4,12 @@
 import { html, useState, useEffect, useRef, useLayoutEffect } from '../lib.js';
 import { Icon } from '../icons.js';
 import { useStore, getDays, setSettings, state } from '../store.js';
-import { aggregate, streakInfo } from '../stats.js';
+import { aggregate } from '../stats.js';
 import { Cover } from './books.js';
 import { openBook } from './app.js';
 import { Segmented, Sheet, pushOverlay } from './overlay.js';
+import { StreakPill, Flame, Ring, WeekRow, openStreak, useStreak } from './streak.js';
+import { milestoneName } from '../streak.js';
 import { dayKey, addDays, parseDay, fmtDuration, plural, clamp } from '../util.js';
 
 const nf = new Intl.NumberFormat();
@@ -105,7 +107,7 @@ function BarChart({ data, goal, label, unit = 'min', height = 190 }) {
     </details>`;
 }
 
-function Heatmap({ byDay, goal }) {
+function Heatmap({ byDay, goal, frozen = new Set() }) {
   const ref = useRef(null);
   const width = useWidth(ref);
   const [tip, setTip] = useState(null);
@@ -149,13 +151,13 @@ function Heatmap({ byDay, goal }) {
           ${months.map((mo) => html`<text key=${mo.c} class="tick" x=${labelW + mo.c * step} y="11">${mo.label}</text>`)}
           ${[0, 2, 4].map((r) => html`<text key=${r} class="tick" x="0" y=${18 + r * step + size - 2}>${weekdayFmt.format(addDays(start, r)).slice(0, 3)}</text>`)}
           ${cells.map((cl) => html`
-            <rect key=${cl.key} class=${'cell lv' + cl.lv + (cl.key === dayKey(today) ? ' is-today' : '')}
+            <rect key=${cl.key} class=${'cell lv' + cl.lv + (cl.key === dayKey(today) ? ' is-today' : '') + (!cl.lv && frozen.has(cl.key) ? ' is-frozen' : '')}
               x=${labelW + cl.c * step} y=${18 + cl.r * step} width=${size} height=${size} rx="3"
               onPointerEnter=${() => setTip({ x: labelW + cl.c * step + size / 2, y: 18 + cl.r * step, cl })}
               onPointerLeave=${() => setTip(null)} />`)}
         </svg>` : null}
       ${tip ? html`<div class="chart-tip" style=${`left:${clamp(tip.x, 70, width - 70)}px;top:${tip.y - 6}px`}>
-          <strong>${tip.cl.ms ? fmtDuration(tip.cl.ms) : 'No reading'}</strong><span>${dayFmt.format(tip.cl.d)}</span></div>` : null}
+          <strong>${tip.cl.ms ? fmtDuration(tip.cl.ms) : frozen.has(tip.cl.key) ? 'Streak freeze' : 'No reading'}</strong><span>${dayFmt.format(tip.cl.d)}</span></div>` : null}
       <div class="heat-legend" aria-hidden="true">
         <span>Less</span>${[0, 1, 2, 3, 4].map((l) => html`<i key=${l} class=${'cell-key lv' + l}></i>`)}<span>More</span>
         <span class="heat-note">Darkest means at least twice your daily goal</span>
@@ -208,7 +210,7 @@ function GoalsSheet({ close }) {
             <button class="icon-btn sm" type="button" aria-label="More books" onClick=${() => setYearly(clamp(yearly + 1, 1, 365))}><${Icon} name="plus" /></button>
           </div>
         </div>
-        <p class="disp-hint">A day counts toward your streak once you read for at least a minute.</p>
+        <p class="disp-hint">Your streak counts a day once you read for ${state.settings.goals.streakMinutes || 5} minutes. Change it from the streak flame.</p>
       </div>
     </${Sheet}>`;
 }
@@ -230,7 +232,7 @@ export function Stats() {
   const byDay = aggregate(days || []);
   const todayKey = dayKey();
   const todayMs = byDay.get(todayKey)?.ms || 0;
-  const streak = streakInfo(byDay);
+  const streak = useStreak();
   const year = new Date().getFullYear();
   const books = [...s.books.values()];
   const finishedThisYear = books.filter((b) => b.status === 'finished' && b.finishedAt && new Date(b.finishedAt).getFullYear() === year)
@@ -294,20 +296,34 @@ export function Stats() {
           <h1 class="page-title">Stats</h1>
           <p class="page-sub">${anyReading ? 'Time is counted while a book is open and you’re reading.' : 'Your reading time, streaks and goals.'}</p>
         </div>
-        <div class="page-actions"><button class="btn" type="button" onClick=${openGoals}><${Icon} name="target" /><span>Goals</span></button></div>
+        <div class="page-actions"><${StreakPill} /><button class="btn" type="button" onClick=${openGoals}><${Icon} name="target" /><span>Goals</span></button></div>
       </header>
       </div>
 
       <div class="stats-top">
-        <section class="card-panel today-card" aria-label="Today">
-          <p class="eyebrow">Today</p>
-          <p class="hero-fig">${fmtDuration(todayMs)}</p>
-          <${Meter} value=${mins(todayMs)} max=${goal} label="Today’s reading against your daily goal" />
-          <p class="card-note">${mins(todayMs) >= goal ? html`<strong>Daily goal reached.</strong> ` : `${goal - mins(todayMs)} min to your ${goal}-minute goal. `}</p>
-          <div class="streaks">
-            <p class="streak"><${Icon} name="flame" /><span><strong>${plural(streak.current, 'day')}</strong> in a row</span></p>
-            <p class="streak streak-best"><span>Longest: ${plural(streak.longest, 'day')}</span></p>
-          </div>
+        <section class="card-panel ring-card" aria-label="Today">
+          <${Ring} value=${mins(todayMs)} max=${goal} size=${200} stroke=${15} cls="ring-xl"
+            label=${`Today: ${mins(todayMs)} of ${goal} minutes`}>
+            <span class="eyebrow">Today</span>
+            <strong class="ring-num">${mins(todayMs)}</strong>
+            <span class="ring-of">of ${goal} minutes</span>
+          </${Ring}>
+          <p class="card-note ring-note">${mins(todayMs) >= goal ? html`<strong>Daily goal reached.</strong> ${fmtDuration(todayMs)} today.` : `${goal - mins(todayMs)} min to your ${goal}-minute goal.`}</p>
+        </section>
+
+        <section class="card-panel streak-panel" aria-label="Reading streak">
+          ${streak ? html`
+            <button class="sp-main" type="button" onClick=${openStreak} aria-label=${`${plural(streak.current, 'day')} reading streak. Open streak details.`}>
+              <${Flame} state=${streak.todayDone ? 'lit' : 'off'} size=${58} />
+              <span class="sp-count"><strong>${streak.current}</strong><span>day streak</span></span>
+              <${Icon} name="chevron-right" />
+            </button>
+            <${WeekRow} week=${streak.week} />
+            <dl class="sp-facts">
+              <div><dt>Longest</dt><dd>${plural(streak.longest, 'day')}</dd></div>
+              <div><dt>Freezes</dt><dd><${Icon} name="snowflake" />${streak.freezes}</dd></div>
+              <div><dt>Next</dt><dd>${milestoneName(streak.next)}</dd></div>
+            </dl>` : html`<p class="card-note">Loading…</p>`}
         </section>
 
         <section class="card-panel year-card" aria-label=${`${year} reading goal`}>
@@ -324,7 +340,7 @@ export function Stats() {
 
       <section class="card-panel" aria-label="Reading calendar">
         <h2 class="panel-title">Reading calendar</h2>
-        ${days ? html`<${Heatmap} byDay=${byDay} goal=${goal} />` : html`<p class="card-note">Loading…</p>`}
+        ${days ? html`<${Heatmap} byDay=${byDay} goal=${goal} frozen=${streak?.frozen} />` : html`<p class="card-note">Loading…</p>`}
       </section>
 
       <div class="range-row">

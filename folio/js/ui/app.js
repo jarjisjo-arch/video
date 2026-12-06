@@ -7,6 +7,7 @@ import { Reader } from './reader.js';
 import { Notebook } from './notebook.js';
 import { Stats } from './stats.js';
 import { Settings } from './settings.js';
+import { StreakHost } from './streak.js';
 
 // ---- routing (plain #names so links survive every host) -------------------
 
@@ -55,6 +56,17 @@ export function takeJump(id) {
   const j = pendingJump && pendingJump.id === id ? pendingJump.page : null;
   pendingJump = null;
   return j;
+}
+// Open a book and start reading it aloud (Listen on the Library).
+let pendingListen = null;
+export function openBookListening(id) {
+  pendingListen = id;
+  openBook(id);
+}
+export function takeListen(id) {
+  const yes = pendingListen === id;
+  pendingListen = null;
+  return yes;
 }
 export function leaveReader() {
   if (openedFromApp) {
@@ -107,6 +119,7 @@ export function App() {
     <div class="app" data-route=${route.name}>
       <${Shell} view=${lastShellView} hidden=${reading} />
       ${reading ? html`<${Reader} key=${route.id} bookId=${route.id} />` : null}
+      <${StreakHost} reading=${reading} />
       <${OverlayHost} />
       <${ToastHost} />
     </div>`;
@@ -210,13 +223,14 @@ export function SyncBadge() {
   return html`<p class=${'sync-badge sync-' + s.mode}><${Icon} name=${m.icon} /><span>${m.text}</span></p>`;
 }
 
+// Phones: a floating glass capsule; the open section is a pill with its name, the others just icons.
 function TabBar({ view }) {
   return html`
     <nav class="tabbar" aria-label="Main">
       ${NAV.map((n) => html`
         <a key=${n.id} class=${'tab' + (view === n.id ? ' on' : '')} href=${'#' + n.id}
-          aria-current=${view === n.id ? 'page' : undefined}>
-          <${Icon} name=${n.icon} /><span>${n.label}</span>
+          aria-current=${view === n.id ? 'page' : undefined} aria-label=${n.label}>
+          <${Icon} name=${n.icon} /><span class="tab-label">${n.label}</span>
         </a>`)}
     </nav>`;
 }

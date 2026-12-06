@@ -1,12 +1,15 @@
 import { clothFor } from '../covers.js';
 import { html, useState, useRef, useEffect } from '../lib.js';
 import { Icon } from '../icons.js';
-import { useStore, setSettings, bookPercent, createShelf, deleteShelf, saveShelf, coverSrc } from '../store.js';
+import { useStore, setSettings, bookPercent, createShelf, deleteShelf, saveShelf, coverSrc, updateBook } from '../store.js';
 import { importFiles, importSample, pickFiles } from '../importer.js';
 import { Cover, Stroke, BookCard, BookRow, openBookAction, bookMenu } from './books.js';
 import { openMenu, promptDialog, confirmDialog, toast } from './overlay.js';
 import { fold, fmtRelative, fmtDuration, plural } from '../util.js';
 import { readingPace } from '../stats.js';
+import { ttsSupported } from '../reader/tts.js';
+import { openBookListening } from './app.js';
+import { StreakPill, TodayCard } from './streak.js';
 
 const SORTS = [
   { id: 'recent', label: 'Recently read' },
@@ -135,16 +138,16 @@ export function Library() {
       <div class="band">
       <header class="page-head">
         <div class="page-titles">
+          <p class="page-kicker">${greeting()}</p>
           <h1 class="page-title">Library</h1>
           <p class="page-sub">${subtitle}</p>
         </div>
         <div class="page-actions">
-          ${all.length ? html`
-            <button class=${'icon-btn search-toggle' + (searchOpen ? ' on' : '')} type="button" aria-label="Search library"
+          ${all.length ? html`<${StreakPill} />
+            <button class=${'icon-btn glass search-toggle' + (searchOpen ? ' on' : '')} type="button" aria-label="Search library"
               aria-expanded=${String(searchOpen)} onClick=${() => { setSearchOpen(!searchOpen); if (searchOpen) setQuery(''); }}>
               <${Icon} name="search" />
-            </button>
-            <button class="icon-btn" type="button" aria-label="Sort and view" onClick=${sortMenu}><${Icon} name="sort" /></button>` : null}
+            </button>` : null}
           <button class="btn btn-primary" type="button" onClick=${addPdfs}><${Icon} name="plus" /><span>Add PDF</span></button>
         </div>
       </header>
@@ -161,7 +164,10 @@ export function Library() {
       ${hero ? html`<${ContinueCard} book=${hero} />` : null}
       </div>
 
+      ${all.length ? html`<${TodayCard} goal=${s.settings.goals.dailyMinutes} />` : null}
+
       ${all.length ? html`
+        <div class="shelf-bar">
         <div class="chips" role="toolbar" aria-label="Filter books">
           ${chips.map((c) => html`
             <span key=${c.id} class=${'chip-wrap' + (c.shelf ? ' has-menu' : '')}>
@@ -173,6 +179,8 @@ export function Library() {
                   onClick=${(e) => shelfOptions(e, c.shelf)}><${Icon} name="more" /></button>` : null}
             </span>`)}
           <button type="button" class="chip chip-add" onClick=${newShelf}><${Icon} name="plus" /><span>Shelf</span></button>
+        </div>
+        <button class="icon-btn sort-btn" type="button" aria-label="Sort and view" onClick=${sortMenu}><${Icon} name="sort" /></button>
         </div>` : null}
 
       ${!all.length ? html`<${EmptyLibrary} />`
@@ -189,35 +197,44 @@ export function Library() {
     </div>`;
 }
 
+function greeting(d = new Date()) {
+  const h = d.getHours();
+  return h < 5 ? 'Reading late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
 function ContinueCard({ book }) {
   const pct = bookPercent(book);
   const page = Math.min(book.progress?.page || 1, book.pages || 1);
   const pace = readingPace();
   const left = Math.max(0, (book.pages || 0) - page);
-  // the cover's own colours, blurred into a glow behind it
+  // the cover's own colours, blurred into the light it stands in
   const src = coverSrc(book);
-  const glow = src ? `background-image:url("${String(src).replace(/"/g, '%22')}")` : `background:${clothFor(book.id || book.title).bg}`;
+  const cloth = clothFor(book.id || book.title);
+  const glow = src ? `background-image:url("${String(src).replace(/"/g, '%22')}")` : `background:${cloth.bg}`;
+  const flowing = () => { updateBook(book.id, { textMode: true }); openBookAction(book.id); };
   return html`
-    <section class="hero" aria-label="Continue reading">
+    <section class="hero" aria-label="Continue reading" style=${`--glow:${cloth.bg}`}>
+      <div class="hero-light" aria-hidden="true"><span style=${glow}></span></div>
       <button class="hero-cover" type="button" onClick=${() => openBookAction(book.id)} aria-label=${`Resume ${book.title}`}>
-        <span class="hero-glow" aria-hidden="true" style=${glow}></span>
-        <${Cover} book=${book} size="lg" />
+        <span class="book3d"><${Cover} book=${book} size="lg" /></span>
         <span class="ribbon" aria-hidden="true"></span>
       </button>
       <div class="hero-body">
         <p class="eyebrow">Continue reading</p>
         <h2 class="hero-title">${book.title}</h2>
-        ${book.author ? html`<p class="hero-author">${book.author}</p>` : null}
-        <p class="folio"><span class="folio-num">p. ${page}</span><span class="folio-of">of ${book.pages}</span></p>
-        <${Stroke} value=${pct} label=${`${pct}% read`} />
-        <p class="hero-meta">
-          <span>${pct}% read</span>
-          ${left ? html`<span>About ${fmtDuration(left * pace)} left</span>` : null}
-          <span>Last read ${fmtRelative(book.openedAt)}</span>
-        </p>
+        <p class="hero-author">${[book.author, plural(book.pages || 0, 'page')].filter(Boolean).join(' · ')}</p>
+        <div class="hero-progress">
+          <${Stroke} value=${pct} label=${`${pct}% read`} />
+          <p class="hero-meta">
+            <span class="folio-num">p. ${page} <span class="folio-of">of ${book.pages}</span></span>
+            <span>${left ? `About ${fmtDuration(left * pace)} left` : `Last read ${fmtRelative(book.openedAt)}`}</span>
+          </p>
+        </div>
         <div class="hero-actions">
-          <button class="btn btn-primary" type="button" onClick=${() => openBookAction(book.id)}><${Icon} name="book-open" /><span>Resume</span></button>
-          <button class="icon-btn" type="button" aria-label=${`More for ${book.title}`} onClick=${(e) => bookMenu(e.currentTarget, book)}><${Icon} name="more" /></button>
+          <button class="btn btn-primary btn-lg" type="button" onClick=${() => openBookAction(book.id)}><${Icon} name="book-open" /><span>Continue reading</span></button>
+          <button class="icon-btn glass" type="button" aria-label="Read as flowing text" title="Read as flowing text" onClick=${flowing}><${Icon} name="text" /></button>
+          ${ttsSupported() ? html`<button class="icon-btn glass" type="button" aria-label="Listen" title="Listen" onClick=${() => openBookListening(book.id)}><${Icon} name="headphones" /></button>` : null}
+          <button class="icon-btn glass" type="button" aria-label=${`More for ${book.title}`} onClick=${(e) => bookMenu(e.currentTarget, book)}><${Icon} name="more" /></button>
         </div>
       </div>
     </section>`;

@@ -25,7 +25,12 @@ export const DEFAULT_SETTINGS = {
     reflow: { font: 'serif', size: 19, lineHeight: 1.65, width: 'medium', align: 'left', pageNumbers: true },
     defaultMode: 'pages', // pages | text: how books open until you pick for a book
   },
-  goals: { dailyMinutes: 20, yearlyBooks: 12 },
+  goals: { dailyMinutes: 20, yearlyBooks: 12, streakMinutes: 5 },
+  // reading streak (see streak.js): days before `since` count after 1 minute, as they did before
+  streak: {
+    since: '', freezes: 1, frozen: [], awarded: [], banner: '', shown: '', goalDay: '', lostSeen: '',
+    reminder: false, reminderTime: '19:00', asked: false,
+  },
   tts: { voice: '', rate: 1 },
   ai: { enabled: true },
   sampleOffered: false,

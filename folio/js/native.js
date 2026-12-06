@@ -140,3 +140,12 @@ export async function takeIncomingFiles() {
 }
 
 export const onIncomingFiles = (fn) => listen('incoming', fn);
+
+// ---- streak reminders ------------------------------------------------------------------------
+
+/** Replaces the scheduled reminders with these: [{ id, at (ms), title, body }]. */
+export const setReminders = (items) => (isNativeApp ? call('setReminders', { items }).catch((e) => console.warn('reminders', e)) : Promise.resolve());
+/** { granted } — whether Folio may show notifications. */
+export const notificationsState = () => (isNativeApp ? call('notificationsState').catch(() => ({ granted: false })) : Promise.resolve({ granted: false }));
+/** Asks Android for permission to show notifications (Android 13 and later ask the reader). */
+export const requestNotifications = () => (isNativeApp ? call('requestNotifications').catch(() => ({ granted: false })) : Promise.resolve({ granted: false }));

@@ -13,7 +13,7 @@ import { ReaderEngine, AutoScroller, mergeLineRects } from '../reader/engine.js'
 import { Speaker, ttsSupported, getVoices, sortVoices } from '../reader/tts.js';
 import { ReadingTracker, readingPace } from '../stats.js';
 import { askPasswordFor, relinkFile, pickFiles } from '../importer.js';
-import { leaveReader, takeJump } from './app.js';
+import { leaveReader, takeJump, takeListen } from './app.js';
 import { toast, dismissToast, openMenu, promptDialog } from './overlay.js';
 import { Cover, openSheetAction, openCoverAction } from './books.js';
 import {
@@ -98,6 +98,7 @@ export function Reader({ bookId }) {
   // ---- engine callbacks (always see the latest state) ------------------------------
   const cb = useRef({});
   cb.current = {
+    listen: () => startSpeaking(),
     onPage(n, total) {
       setPage(n);
       trackerRef.current?.setPage(n);
@@ -238,6 +239,8 @@ export function Reader({ bookId }) {
         trackerRef.current = new ReadingTracker(book.id, {
           isBusy: () => speakerRef.current?.status === 'playing' || !!autoRef.current,
         });
+        // opened with Listen from the Library: start reading aloud once the page is up
+        if (takeListen(book.id)) setTimeout(() => { if (!cancelled) cb.current.listen?.(); }, 900);
         trackerRef.current.setPage(prog.page || 1);
         getNotes(book.id).then((list) => { if (!cancelled) setNotes(list); });
         getOutline(doc).then((o) => { if (!cancelled) setOutline(o); }).catch(() => {});

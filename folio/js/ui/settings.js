@@ -4,6 +4,7 @@ import { useStore, setSettings, storageInfo, requestPersistence, deleteEverythin
 import { Segmented, Switch, promptDialog, toast } from './overlay.js';
 import { PAGE_THEMES } from './reader-panels.js';
 import { openGoals } from './stats.js';
+import { openStreak } from './streak.js';
 import { exportBackup, importBackup } from '../backup.js';
 import { pickFiles } from '../importer.js';
 import { getVoices, sortVoices, ttsSupported } from '../reader/tts.js';
@@ -127,6 +128,10 @@ export function Settings() {
           <div class="set-row">
             <span class="set-label">${s.settings.goals.dailyMinutes} minutes a day · ${plural(s.settings.goals.yearlyBooks, 'book')} a year</span>
             <button class="btn btn-sm" type="button" onClick=${openGoals}><${Icon} name="target" /><span>Change</span></button>
+          </div>
+          <div class="set-row">
+            <span class="set-label">Reading streak<br /><span class="set-hint">Freezes, milestones, what counts as a day, and reminders</span></span>
+            <button class="btn btn-sm" type="button" onClick=${openStreak}><${Icon} name="flame" /><span>Streak</span></button>
           </div>
         </${Section}>
 

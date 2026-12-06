@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.speech.tts.TextToSpeech;
@@ -20,9 +21,12 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -40,10 +44,14 @@ import java.util.UUID;
 /**
  * What Folio needs from Android that a web page can't do inside an app: read aloud with the
  * phone's voices, save files where the reader chooses, keep the screen on, receive PDFs that
- * other apps open with Folio or share to it, and handle the back button.
+ * other apps open with Folio or share to it, handle the back button, and remind the reader
+ * before their reading streak ends.
  * Called from folio/js/native.js.
  */
-@CapacitorPlugin(name = "FolioNative")
+@CapacitorPlugin(
+    name = "FolioNative",
+    permissions = { @Permission(alias = "notifications", strings = { "android.permission.POST_NOTIFICATIONS" }) }
+)
 public class FolioNativePlugin extends Plugin {
 
     private static final int CHUNK = 1 << 20;
@@ -471,5 +479,42 @@ public class FolioNativePlugin extends Plugin {
         }
         if (f != null) f.delete();
         call.resolve();
+    }
+
+    // ---- reading-streak reminders ---------------------------------------------------------
+
+    /** Replaces the scheduled reminders with these: [{ id, at, title, body }] (see ReminderReceiver). */
+    @PluginMethod
+    public void setReminders(PluginCall call) {
+        try {
+            JSArray items = call.getArray("items");
+            ReminderReceiver.schedule(getContext(), items == null ? new JSArray() : items);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Couldn't set the reminders", e);
+        }
+    }
+
+    @PluginMethod
+    public void notificationsState(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("granted", ReminderReceiver.allowed(getContext()));
+        r.put("canAsk", Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED);
+        call.resolve(r);
+    }
+
+    /** Asks for permission to show notifications where Android needs one (13 and later). */
+    @PluginMethod
+    public void requestNotifications(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "notificationsAnswered");
+            return;
+        }
+        notificationsState(call);
+    }
+
+    @PermissionCallback
+    private void notificationsAnswered(PluginCall call) {
+        notificationsState(call);
     }
 }

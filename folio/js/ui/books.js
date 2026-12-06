@@ -5,7 +5,7 @@ import { Icon } from '../icons.js';
 import { coverSrc, bookPercent, updateBook, deleteBook, state, createShelf } from '../store.js';
 import { clothFor } from '../covers.js';
 import { openMenu, confirmDialog, toast, promptDialog } from './overlay.js';
-import { fmtRelative } from '../util.js';
+import { fmtRelative, hashString } from '../util.js';
 
 let openBookImpl = () => {};
 let openSheetImpl = () => {};
@@ -19,16 +19,21 @@ export const openBookAction = (id) => openBookImpl(id);
 export const openSheetAction = (id) => openSheetImpl(id);
 export const openCoverAction = (id) => openCoverImpl(id);
 
+const DECOS = ['frame', 'stars', 'band', 'rules', 'arch'];
+
 export function Cover({ book, size = 'md', src }) {
   const url = src === undefined ? coverSrc(book) : src;
   if (url) {
     return html`<div class=${'cover cover-' + size}><img src=${url} alt="" loading="lazy" decoding="async" draggable="false" /></div>`;
   }
   const c = clothFor(book.id || book.title);
+  // a gilt decoration that differs from book to book: a frame, stars, a band, rules or an arch
+  const deco = DECOS[hashString(`${book.id || book.title}~deco`) % DECOS.length];
   return html`
-    <div class=${'cover cover-' + size + ' cover-type'} style=${`--cloth:${c.bg};--cloth-fg:${c.fg};--cloth-accent:${c.accent}`}>
-      <span class="ct-title">${book.title}</span>
-      ${book.author ? html`<span class="ct-author">${book.author}</span>` : null}
+    <div class=${`cover cover-${size} cover-type deco-${deco}`} style=${`--cloth:${c.bg};--cloth-fg:${c.fg};--cloth-accent:${c.accent}`}>
+      <span class="ct-deco" aria-hidden="true"></span>
+      <span class="ct-title" dir="auto">${book.title}</span>
+      ${book.author ? html`<span class="ct-author" dir="auto">${book.author}</span>` : null}
     </div>`;
 }
 
