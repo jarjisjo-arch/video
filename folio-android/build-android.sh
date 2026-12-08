@@ -6,10 +6,13 @@
 # Needs Node 22+, JDK 21 and the Android SDK. GitHub's ubuntu-latest runner has all of them
 # (see .github/workflows/folio-apk.yml).
 # VERSION_CODE (a whole number that goes up each build) lets a new APK install over the old one
-# and keep the library.
+# and keep the library. The version name is 2.<VERSION_CODE>: builds 1.1 to 1.10 were named
+# 1.<VERSION_CODE>, and some phone installers and updaters read a version name as a decimal
+# number, which makes 1.10 (= 1.1) look older than 1.9. Every 2.x name is above every 1.x one.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION_CODE="${VERSION_CODE:-1}"
+VERSION_NAME="${VERSION_NAME:-2.${VERSION_CODE}}"
 KEY_PASS=folio-share  # not secret: the key is committed so every build is signed the same way
 
 npm ci --no-audit --no-fund
@@ -77,8 +80,9 @@ open(p, 'w').write(s)
 PY
 
 # a version number that goes up with every build
-sed -i "s/versionCode 1\$/versionCode ${VERSION_CODE}/; s/versionName \"1.0\"/versionName \"1.${VERSION_CODE}\"/" android/app/build.gradle
+sed -i "s/versionCode 1\$/versionCode ${VERSION_CODE}/; s/versionName \"1.0\"/versionName \"${VERSION_NAME}\"/" android/app/build.gradle
 grep -q "versionCode ${VERSION_CODE}\$" android/app/build.gradle
+grep -qF "versionName \"${VERSION_NAME}\"" android/app/build.gradle
 grep -q 'android:mimeType="application/pdf"' android/app/src/main/AndroidManifest.xml
 grep -q 'registerPlugin(FolioNativePlugin.class)' "$PKG_DIR/MainActivity.java"
 grep -q 'android:name=".ReminderReceiver"' android/app/src/main/AndroidManifest.xml

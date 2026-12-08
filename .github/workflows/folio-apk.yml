@@ -36,6 +36,7 @@ jobs:
         working-directory: folio-android
         env:
           VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 2.${{ github.run_number }}
         run: ./build-android.sh
 
       - uses: actions/upload-artifact@v4
@@ -47,11 +48,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION_NAME: 2.${{ github.run_number }}
         run: |
-          NOTES="Folio for Android, version 1.${{ github.run_number }} (built from ${GITHUB_SHA::7}). On an Android phone, download Folio.apk, open it and allow the install. Installing a newer version over it keeps your library."
+          NOTES="Folio for Android, version ${VERSION_NAME} (built from ${GITHUB_SHA::7}). On an Android phone, download Folio.apk (or Folio-${VERSION_NAME}.apk, the same file), open it and allow the install. Installing a newer version over it keeps your library."
           if gh release view folio-latest >/dev/null 2>&1; then
             gh release edit folio-latest --title "Folio for Android" --notes "$NOTES"
           else
             gh release create folio-latest --title "Folio for Android" --notes "$NOTES" --target "$GITHUB_SHA" --latest=false
           fi
-          gh release upload folio-latest folio-android/Folio.apk --clobber
+          # The same APK again under a name with its version, so a phone can't mix it up with an
+          # older Folio.apk it downloaded before. Only this version's named copy is kept.
+          cp folio-android/Folio.apk "Folio-${VERSION_NAME}.apk"
+          gh release upload folio-latest folio-android/Folio.apk "Folio-${VERSION_NAME}.apk" --clobber
+          gh release view folio-latest --json assets --jq '.assets[].name' \
+            | { grep -E '^Folio-[0-9.]+\.apk$' || true; } | { grep -vxF "Folio-${VERSION_NAME}.apk" || true; } \
+            | while read -r old; do gh release delete-asset folio-latest "$old" --yes; done
