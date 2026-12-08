@@ -6,6 +6,7 @@ import { state, newBook, addBookRecord, setCover, storeBookFile, getBook, update
 import { cleanTitle, cleanAuthor, isJunkTitle, titleFromFilename, plural } from './util.js';
 import { progressToast, promptDialog, confirmDialog, toast } from './ui/overlay.js';
 import { MAX_ASSET_BYTES } from './platform.js';
+import { t } from './i18n.js';
 
 const userError = (message) => Object.assign(new Error(message), { user: true });
 
@@ -22,12 +23,12 @@ async function looksLikePdf(file) {
 export function askPasswordFor(name, onRemember) {
   return async (retry) => {
     const r = await promptDialog({
-      title: retry ? 'That password didn’t work' : 'This PDF is locked',
-      message: retry ? `Try the password for “${name}” again.` : `Enter the password for “${name}”.`,
-      label: 'Password',
+      title: t(retry ? 'That password didn’t work' : 'This PDF is locked'),
+      message: t(retry ? 'Try the password for “{name}” again.' : 'Enter the password for “{name}”.', { name }),
+      label: t('Password'),
       type: 'password',
-      confirmLabel: 'Unlock',
-      checkbox: onRemember ? 'Remember this password' : null,
+      confirmLabel: t('Unlock'),
+      checkbox: onRemember ? t('Remember this password') : null,
     });
     if (!r) return null;
     onRemember?.(r.checked);
@@ -36,27 +37,31 @@ export function askPasswordFor(name, onRemember) {
 }
 
 function doneMessage(book) {
-  if (!book) return 'Added';
-  const name = `“${book.title}”`;
-  if (state.mode !== 'cloud') return `Added ${name}`;
-  if (book.fileState === 'cloud') return `Added ${name} to your library`;
-  if (book.fileNote === 'too-large') return `Added ${name}. Files over 20 MB stay on this device.`;
-  if (book.fileNote === 'full') return `Added ${name} on this device. Your cloud storage is full.`;
-  if (book.fileNote === 'no-upload') return `Added ${name} on this device.`;
-  return `Added ${name} on this device. Uploading didn’t work, so Folio will try again next time.`;
+  if (!book) return t('Added');
+  const v = { title: book.title };
+  if (state.mode !== 'cloud') return t('Added “{title}”', v);
+  if (book.fileState === 'cloud') return t('Added “{title}” to your library', v);
+  if (book.fileNote === 'too-large') return t('Added “{title}”. Files over 20 MB stay on this device.', v);
+  if (book.fileNote === 'full') return t('Added “{title}” on this device. Your cloud storage is full.', v);
+  if (book.fileNote === 'no-upload') return t('Added “{title}” on this device.', v);
+  return t('Added “{title}” on this device. Uploading didn’t work, so Folio will try again next time.', v);
 }
 
-export async function importFiles(fileList, { onAdded } = {}) {
+/**
+ * Adds PDFs to the library. For a single file, `as` gives the book's title and author (the To read
+ * list knows them better than the PDF does), and `action(book)` a button on the message that says it was added.
+ */
+export async function importFiles(fileList, { onAdded, as, action } = {}) {
   const files = [...(fileList || [])].filter(Boolean);
   const added = [];
   const batch = files.length > 1;
-  const many = batch ? progressToast(`Adding ${plural(files.length, 'book')}`) : null;
+  const many = batch ? progressToast(t('Adding {books}', { books: plural(files.length, 'book', { object: true }) })) : null;
   let failed = 0;
   let dups = 0;
   for (const [i, file] of files.entries()) {
-    const t = batch ? quiet(many, `Adding ${i + 1} of ${files.length}: “${file.name}”`) : progressToast(`Adding “${file.name}”`);
+    const prog = batch ? quiet(many, t('Adding {n} of {total}: “{name}”', { n: i + 1, total: files.length, name: file.name })) : progressToast(t('Adding “{name}”', { name: file.name }));
     try {
-      const r = await importOne(file, t);
+      const r = batch ? await importOne(file, prog) : await importOne(file, prog, as, action);
       if (r?.book) {
         added.push(r.book);
         if (r.duplicate) dups++;
@@ -64,20 +69,20 @@ export async function importFiles(fileList, { onAdded } = {}) {
       }
     } catch (e) {
       failed++;
-      if (e?.code === 'cancelled') t.done(`Skipped “${file.name}”`);
-      else if (e?.user || e?.code === 'invalid') t.fail(e.message);
+      if (e?.code === 'cancelled') prog.done(t('Skipped “{name}”', { name: file.name }));
+      else if (e?.user || e?.code === 'invalid') prog.fail(e.message);
       else {
         console.error(e);
-        t.fail(`Couldn’t add “${file.name}”. The file may be damaged.`);
+        prog.fail(t('Couldn’t add “{name}”. The file may be damaged.', { name: file.name }));
       }
     }
   }
   if (batch) {
     const n = added.length - dups;
     const parts = [];
-    if (n) parts.push(`Added ${plural(n, 'book')}`);
-    if (dups) parts.push(`${plural(dups, 'book was', 'books were')} already in your library`);
-    if (failed) parts.push(`${failed} couldn’t be added`);
+    if (n) parts.push(t('Added {books}', { books: plural(n, 'book', { object: true }) }));
+    if (dups) parts.push(t('{books} already in your library', { books: plural(dups, 'book was', 'books were') }));
+    if (failed) parts.push(t('{n} couldn’t be added', { n: failed }));
     many.done(parts.join('. '));
   }
   return added;
@@ -94,8 +99,8 @@ function quiet(many, text) {
   };
 }
 
-async function importOne(file, t, extra = {}) {
-  if (!(await looksLikePdf(file))) throw userError(`“${file.name}” isn’t a PDF.`);
+async function importOne(file, prog, extra = {}, action = null) {
+  if (!(await looksLikePdf(file))) throw userError(t('“{name}” isn’t a PDF.', { name: file.name }));
   let remember = false;
   const { doc, password } = await openPdf(file, { askPassword: askPasswordFor(file.name, (v) => { remember = v; }) });
   try {
@@ -103,12 +108,13 @@ async function importOne(file, t, extra = {}) {
     if (meta.fingerprint) {
       const dup = [...state.books.values()].find((b) => b.fingerprint === meta.fingerprint);
       if (dup) {
-        t.done(`“${dup.title}” is already in your library`);
+        prog.done(t('“{title}” is already in your library', { title: dup.title }));
         return { book: dup, duplicate: true };
       }
     }
     let title = cleanTitle(meta.title);
     if (isJunkTitle(title)) title = titleFromFilename(file.name);
+    if (extra.title) title = extra.title;
     const book = newBook({
       title,
       author: cleanAuthor(meta.author),
@@ -119,7 +125,7 @@ async function importOne(file, t, extra = {}) {
       password: password && remember ? password : null,
       ...extra,
     });
-    t.update(`Making a cover for “${title}”`);
+    prog.update(t('Making a cover for “{title}”', { title }));
     let cover = null;
     try {
       const page = await renderPageCanvas(doc, 1, { width: 480 });
@@ -130,10 +136,10 @@ async function importOne(file, t, extra = {}) {
     }
     await addBookRecord(book);
     if (cover) await setCover(book.id, cover, { kind: 'auto', page: 1 });
-    if (state.mode === 'cloud' && state.canUploadFiles && file.size <= MAX_ASSET_BYTES) t.update(`Saving “${title}” to your library`);
+    if (state.mode === 'cloud' && state.canUploadFiles && file.size <= MAX_ASSET_BYTES) prog.update(t('Saving “{title}” to your library', { title }));
     await storeBookFile(book.id, file);
     const saved = getBook(book.id);
-    t.done(doneMessage(saved));
+    prog.done(doneMessage(saved), action ? { action: action(saved) } : {});
     return { book: saved };
   } finally {
     doc.destroy();
@@ -142,45 +148,45 @@ async function importOne(file, t, extra = {}) {
 
 /** Attach a PDF to a book whose file isn't on this device. */
 export async function relinkFile(book, file) {
-  if (!(await looksLikePdf(file))) { toast(`“${file.name}” isn’t a PDF.`, { kind: 'error' }); return false; }
-  const t = progressToast(`Checking “${file.name}”`);
+  if (!(await looksLikePdf(file))) { toast(t('“{name}” isn’t a PDF.', { name: file.name }), { kind: 'error' }); return false; }
+  const prog = progressToast(t('Checking “{name}”', { name: file.name }));
   try {
     const { doc } = await openPdf(file, { password: book.password, askPassword: askPasswordFor(file.name) });
     const meta = await readMeta(doc);
     doc.destroy();
     if (book.fingerprint && meta.fingerprint && meta.fingerprint !== book.fingerprint) {
-      t.done();
+      prog.done();
       const ok = await confirmDialog({
-        title: 'This looks like a different PDF',
-        message: `“${file.name}” doesn’t match “${book.title}”. Use it anyway? Your highlights may not line up.`,
-        confirmLabel: 'Use this file',
+        title: t('This looks like a different PDF'),
+        message: t('“{name}” doesn’t match “{title}”. Use it anyway? Your highlights may not line up.', { name: file.name, title: book.title }),
+        confirmLabel: t('Use this file'),
       });
       if (!ok) return false;
       await updateBook(book.id, { fingerprint: meta.fingerprint, pages: meta.pages, size: file.size });
-    } else t.update(`Saving “${book.title}”`);
+    } else prog.update(t('Saving “{title}”', { title: book.title }));
     await storeBookFile(book.id, file);
-    t.done(`“${book.title}” is ready to read`);
+    prog.done(t('“{title}” is ready to read', { title: book.title }));
     return true;
   } catch (e) {
-    if (e?.code === 'cancelled') { t.done(); return false; }
-    t.fail(`Couldn’t use “${file.name}”.`);
+    if (e?.code === 'cancelled') { prog.done(); return false; }
+    prog.fail(t('Couldn’t use “{name}”.', { name: file.name }));
     return false;
   }
 }
 
 export async function importSample(url) {
-  const t = progressToast('Adding the sample guide');
+  const prog = progressToast(t('Adding the sample guide'));
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error('missing');
     const blob = await res.blob();
     const file = new File([blob], 'Reading with Folio.pdf', { type: 'application/pdf' });
-    t.done();
+    prog.done();
     const [book] = await importFiles([file]);
     if (book && !book.sample) await updateBook(book.id, { sample: true });
     return book ? getBook(book.id) : null;
   } catch (e) {
-    t.fail('The sample guide couldn’t be loaded.');
+    prog.fail(t('The sample guide couldn’t be loaded.'));
     return null;
   }
 }

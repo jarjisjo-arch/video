@@ -9,7 +9,9 @@ import { fold, fmtRelative, fmtDuration, plural } from '../util.js';
 import { readingPace } from '../stats.js';
 import { ttsSupported } from '../reader/tts.js';
 import { openBookListening } from './app.js';
-import { StreakPill, TodayCard } from './streak.js';
+import { StreakPill } from './streak.js';
+import { ToReadList } from './toread.js';
+import { t, tc } from '../i18n.js';
 
 const SORTS = [
   { id: 'recent', label: 'Recently read' },
@@ -57,6 +59,7 @@ export function Library() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const searchRef = useRef(null);
+  const chipsRef = useRef(null);
   const dragDepth = useRef(0);
   const { libraryView: view, librarySort: sort } = s.settings;
   let filter = s.settings.libraryFilter;
@@ -76,38 +79,41 @@ export function Library() {
   };
 
   useEffect(() => { if (searchOpen) searchRef.current?.focus(); }, [searchOpen]);
+  // the chosen filter stays in sight, even far along the row
+  useEffect(() => { chipsRef.current?.querySelector('.chip.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [filter]);
 
   const chips = [
-    { id: 'all', label: 'All', n: counts.all },
-    { id: 'reading', label: 'Reading', n: counts.reading },
-    { id: 'new', label: 'Not started', n: counts.new },
-    { id: 'finished', label: 'Finished', n: counts.finished },
-    { id: 'favorites', label: 'Favorites', n: counts.favorites, icon: 'heart' },
+    { id: 'toread', label: t('To read'), n: s.wants.size, icon: 'bookmark', list: true },
+    { id: 'all', label: t('All'), n: counts.all },
+    { id: 'reading', label: tc('filter', 'Reading'), n: counts.reading },
+    { id: 'new', label: t('Not started'), n: counts.new },
+    { id: 'finished', label: tc('filter', 'Finished'), n: counts.finished },
+    { id: 'favorites', label: t('Favorites'), n: counts.favorites, icon: 'heart' },
     ...shelves.map((sh) => ({ id: 'shelf:' + sh.id, label: sh.name, n: all.filter((b) => b.shelves.includes(sh.id)).length, icon: 'shelf', shelf: sh })),
   ];
 
   const sortMenu = (e) => openMenu(e.currentTarget, [
-    { heading: 'Sort by' },
-    ...SORTS.map((o) => ({ label: o.label, checked: sort === o.id, onSelect: () => setSettings({ librarySort: o.id }) })),
+    { heading: t('Sort by') },
+    ...SORTS.map((o) => ({ label: t(o.label), checked: sort === o.id, onSelect: () => setSettings({ librarySort: o.id }) })),
     { divider: true },
-    { heading: 'Show as' },
-    { label: 'Covers', icon: 'grid', checked: view === 'grid', onSelect: () => setSettings({ libraryView: 'grid' }) },
-    { label: 'List', icon: 'rows', checked: view === 'list', onSelect: () => setSettings({ libraryView: 'list' }) },
+    { heading: t('Show as') },
+    { label: t('Covers'), icon: 'grid', checked: view === 'grid', onSelect: () => setSettings({ libraryView: 'grid' }) },
+    { label: t('List'), icon: 'rows', checked: view === 'list', onSelect: () => setSettings({ libraryView: 'list' }) },
   ]);
 
   const newShelf = async () => {
-    const r = await promptDialog({ title: 'New shelf', label: 'Shelf name', placeholder: 'For example: Philosophy', confirmLabel: 'Create' });
+    const r = await promptDialog({ title: t('New shelf'), label: t('Shelf name'), placeholder: t('For example: Philosophy'), confirmLabel: t('Create') });
     if (r?.value?.trim()) setSettings({ libraryFilter: 'shelf:' + createShelf(r.value).id });
   };
 
   const shelfOptions = (e, sh) => openMenu(e.currentTarget, [
-    { label: 'Rename shelf', icon: 'pencil', onSelect: async () => {
-      const r = await promptDialog({ title: 'Rename shelf', label: 'Shelf name', value: sh.name, confirmLabel: 'Rename' });
+    { label: t('Rename shelf'), icon: 'pencil', onSelect: async () => {
+      const r = await promptDialog({ title: t('Rename shelf'), label: t('Shelf name'), value: sh.name, confirmLabel: t('Rename') });
       if (r?.value?.trim()) saveShelf({ ...sh, name: r.value.trim() });
     } },
-    { label: 'Delete shelf', icon: 'trash', danger: true, onSelect: async () => {
-      const ok = await confirmDialog({ title: `Delete the “${sh.name}” shelf?`, message: 'Books on it stay in your library.', confirmLabel: 'Delete shelf', danger: true });
-      if (ok) { deleteShelf(sh.id); toast(`Deleted the “${sh.name}” shelf`); }
+    { label: t('Delete shelf'), icon: 'trash', danger: true, onSelect: async () => {
+      const ok = await confirmDialog({ title: t('Delete the “{name}” shelf?', { name: sh.name }), message: t('Books on it stay in your library.'), confirmLabel: t('Delete shelf'), danger: true });
+      if (ok) { deleteShelf(sh.id); toast(t('Deleted the “{name}” shelf', { name: sh.name })); }
     } },
   ]);
 
@@ -129,8 +135,8 @@ export function Library() {
 
   const activeShelf = filter.startsWith('shelf:') ? s.shelves.get(filter.slice(6)) : null;
   const subtitle = all.length
-    ? `${plural(all.length, 'book')}${counts.reading ? ` · ${counts.reading} in progress` : ''}${counts.finished ? ` · ${counts.finished} finished` : ''}`
-    : 'Your PDFs, ready to read';
+    ? [plural(all.length, 'book'), counts.reading && t('{n} in progress', { n: counts.reading }), counts.finished && t('{n} finished', { n: counts.finished })].filter(Boolean).join(' · ')
+    : t('Your PDFs, ready to read');
 
   return html`
     <div class=${'view library' + (dragging ? ' is-dragging' : '')}
@@ -139,67 +145,66 @@ export function Library() {
       <header class="page-head">
         <div class="page-titles">
           <p class="page-kicker">${greeting()}</p>
-          <h1 class="page-title">Library</h1>
+          <h1 class="page-title">${t('Library')}</h1>
           <p class="page-sub">${subtitle}</p>
         </div>
         <div class="page-actions">
           ${all.length ? html`<${StreakPill} />
-            <button class=${'icon-btn glass search-toggle' + (searchOpen ? ' on' : '')} type="button" aria-label="Search library"
+            <button class=${'icon-btn glass search-toggle' + (searchOpen ? ' on' : '')} type="button" aria-label=${t('Search library')}
               aria-expanded=${String(searchOpen)} onClick=${() => { setSearchOpen(!searchOpen); if (searchOpen) setQuery(''); }}>
               <${Icon} name="search" />
             </button>` : null}
-          <button class="btn btn-primary" type="button" onClick=${addPdfs}><${Icon} name="plus" /><span>Add PDF</span></button>
+          <button class="btn btn-primary" type="button" onClick=${addPdfs}><${Icon} name="plus" /><span>${t('Add PDF')}</span></button>
         </div>
       </header>
 
       ${all.length ? html`
         <div class=${'searchbar' + (searchOpen ? ' open' : '')}>
           <${Icon} name="search" />
-          <input ref=${searchRef} id="library-search" type="search" class="search-input" placeholder="Search titles, authors and tags"
+          <input ref=${searchRef} id="library-search" type="search" class="search-input" placeholder=${t('Search titles, authors and tags')}
             value=${query} onInput=${(e) => setQuery(e.currentTarget.value)}
             onKeyDown=${(e) => { if (e.key === 'Escape') { setQuery(''); setSearchOpen(false); } }} />
-          ${query ? html`<button class="icon-btn xs" type="button" aria-label="Clear search" onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : null}
+          ${query ? html`<button class="icon-btn xs" type="button" aria-label=${t('Clear search')} onClick=${() => setQuery('')}><${Icon} name="x" /></button>` : null}
         </div>` : null}
 
       ${hero ? html`<${ContinueCard} book=${hero} />` : null}
       </div>
 
-      ${all.length ? html`<${TodayCard} goal=${s.settings.goals.dailyMinutes} />` : null}
-
-      ${all.length ? html`
+      ${all.length || s.wants.size || filter === 'toread' ? html`
         <div class="shelf-bar">
-        <div class="chips" role="toolbar" aria-label="Filter books">
+        <div class="chips" role="toolbar" aria-label=${t('Filter books')} ref=${chipsRef}>
           ${chips.map((c) => html`
-            <span key=${c.id} class=${'chip-wrap' + (c.shelf ? ' has-menu' : '')}>
+            <span key=${c.id} class=${'chip-wrap' + (c.shelf ? ' has-menu' : '') + (c.list ? ' chip-sep' : '')}>
               <button type="button" class=${'chip' + (filter === c.id ? ' on' : '')} aria-pressed=${String(filter === c.id)}
                 onClick=${() => setSettings({ libraryFilter: c.id })}>
                 ${c.icon ? html`<${Icon} name=${c.icon} />` : null}<span>${c.label}</span><span class="chip-n">${c.n}</span>
               </button>
-              ${c.shelf && filter === c.id ? html`<button class="icon-btn xs chip-menu" type="button" aria-label=${`Options for ${c.label}`}
+              ${c.shelf && filter === c.id ? html`<button class="icon-btn xs chip-menu" type="button" aria-label=${t('Options for {name}', { name: c.label })}
                   onClick=${(e) => shelfOptions(e, c.shelf)}><${Icon} name="more" /></button>` : null}
             </span>`)}
-          <button type="button" class="chip chip-add" onClick=${newShelf}><${Icon} name="plus" /><span>Shelf</span></button>
+          <button type="button" class="chip chip-add" onClick=${newShelf}><${Icon} name="plus" /><span>${t('Shelf')}</span></button>
         </div>
-        <button class="icon-btn sort-btn" type="button" aria-label="Sort and view" onClick=${sortMenu}><${Icon} name="sort" /></button>
+        ${filter !== 'toread' ? html`<button class="icon-btn sort-btn" type="button" aria-label=${t('Sort and view')} onClick=${sortMenu}><${Icon} name="sort" /></button>` : null}
         </div>` : null}
 
-      ${!all.length ? html`<${EmptyLibrary} />`
+      ${filter === 'toread' ? html`<${ToReadList} query=${query} />`
+        : !all.length ? html`<${EmptyLibrary} />`
         : !list.length ? html`
           <div class="empty-small">
-            <p>${query ? `No books match “${query}”.` : activeShelf ? `Nothing on “${activeShelf.name}” yet. Add books from their ⋯ menu.` : 'No books here yet.'}</p>
-            ${query || filter !== 'all' ? html`<button class="btn" type="button" onClick=${() => { setQuery(''); setSettings({ libraryFilter: 'all' }); }}>Show all books</button>` : null}
+            <p>${query ? t('No books match “{query}”.', { query }) : activeShelf ? t('Nothing on “{name}” yet. Add books from their ⋯ menu.', { name: activeShelf.name }) : t('No books here yet.')}</p>
+            ${query || filter !== 'all' ? html`<button class="btn" type="button" onClick=${() => { setQuery(''); setSettings({ libraryFilter: 'all' }); }}>${t('Show all books')}</button>` : null}
           </div>`
           : view === 'list'
-            ? html`<section class="book-list" aria-label="Books">${list.map((b) => html`<${BookRow} key=${b.id} book=${b} />`)}</section>`
-            : html`<section class="book-grid" aria-label="Books">${list.map((b) => html`<${BookCard} key=${b.id} book=${b} />`)}</section>`}
+            ? html`<section class="book-list" aria-label=${t('Books')}>${list.map((b) => html`<${BookRow} key=${b.id} book=${b} />`)}</section>`
+            : html`<section class="book-grid" aria-label=${t('Books')}>${list.map((b) => html`<${BookCard} key=${b.id} book=${b} />`)}</section>`}
 
-      ${dragging ? html`<div class="drop-zone" aria-hidden="true"><div><${Icon} name="upload" size="40" /><p>Drop PDFs to add them</p></div></div>` : null}
+      ${dragging ? html`<div class="drop-zone" aria-hidden="true"><div><${Icon} name="upload" size="40" /><p>${t('Drop PDFs to add them')}</p></div></div>` : null}
     </div>`;
 }
 
 function greeting(d = new Date()) {
   const h = d.getHours();
-  return h < 5 ? 'Reading late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  return t(h < 5 ? 'Reading late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
 }
 
 function ContinueCard({ book }) {
@@ -213,28 +218,28 @@ function ContinueCard({ book }) {
   const glow = src ? `background-image:url("${String(src).replace(/"/g, '%22')}")` : `background:${cloth.bg}`;
   const flowing = () => { updateBook(book.id, { textMode: true }); openBookAction(book.id); };
   return html`
-    <section class="hero" aria-label="Continue reading" style=${`--glow:${cloth.bg}`}>
+    <section class="hero" aria-label=${t('Continue reading')} style=${`--glow:${cloth.bg}`}>
       <div class="hero-light" aria-hidden="true"><span style=${glow}></span></div>
-      <button class="hero-cover" type="button" onClick=${() => openBookAction(book.id)} aria-label=${`Resume ${book.title}`}>
+      <button class="hero-cover" type="button" onClick=${() => openBookAction(book.id)} aria-label=${t('Resume {title}', { title: book.title })}>
         <span class="book3d"><${Cover} book=${book} size="lg" /></span>
         <span class="ribbon" aria-hidden="true"></span>
       </button>
       <div class="hero-body">
-        <p class="eyebrow">Continue reading</p>
+        <p class="eyebrow">${t('Continue reading')}</p>
         <h2 class="hero-title">${book.title}</h2>
-        <p class="hero-author">${[book.author, plural(book.pages || 0, 'page')].filter(Boolean).join(' · ')}</p>
+        <p class="hero-author">${[book.author && `\u2068${book.author}\u2069`, plural(book.pages || 0, 'page')].filter(Boolean).join(' · ')}</p>
         <div class="hero-progress">
-          <${Stroke} value=${pct} label=${`${pct}% read`} />
+          <${Stroke} value=${pct} label=${t('{pct}% read', { pct })} />
           <p class="hero-meta">
-            <span class="folio-num">p. ${page} <span class="folio-of">of ${book.pages}</span></span>
-            <span>${left ? `About ${fmtDuration(left * pace)} left` : `Last read ${fmtRelative(book.openedAt)}`}</span>
+            <span class="folio-num">${t('p. {page}', { page })} <span class="folio-of">${t('of {pages}', { pages: book.pages })}</span></span>
+            <span>${left ? t('About {time} left', { time: fmtDuration(left * pace) }) : t('Last read {when}', { when: fmtRelative(book.openedAt) })}</span>
           </p>
         </div>
         <div class="hero-actions">
-          <button class="btn btn-primary btn-lg" type="button" onClick=${() => openBookAction(book.id)}><${Icon} name="book-open" /><span>Continue reading</span></button>
-          <button class="icon-btn glass" type="button" aria-label="Read as flowing text" title="Read as flowing text" onClick=${flowing}><${Icon} name="text" /></button>
-          ${ttsSupported() ? html`<button class="icon-btn glass" type="button" aria-label="Listen" title="Listen" onClick=${() => openBookListening(book.id)}><${Icon} name="headphones" /></button>` : null}
-          <button class="icon-btn glass" type="button" aria-label=${`More for ${book.title}`} onClick=${(e) => bookMenu(e.currentTarget, book)}><${Icon} name="more" /></button>
+          <button class="btn btn-primary btn-lg" type="button" onClick=${() => openBookAction(book.id)}><${Icon} name="book-open" /><span>${t('Continue reading')}</span></button>
+          <button class="icon-btn glass" type="button" aria-label=${t('Read as flowing text')} title=${t('Read as flowing text')} onClick=${flowing}><${Icon} name="text" /></button>
+          ${ttsSupported() ? html`<button class="icon-btn glass" type="button" aria-label=${t('Listen')} title=${t('Listen')} onClick=${() => openBookListening(book.id)}><${Icon} name="headphones" /></button>` : null}
+          <button class="icon-btn glass" type="button" aria-label=${t('More for {title}', { title: book.title })} onClick=${(e) => bookMenu(e.currentTarget, book)}><${Icon} name="more" /></button>
         </div>
       </div>
     </section>`;
@@ -281,14 +286,15 @@ function EmptyLibrary() {
     if (book) openBookAction(book.id);
   };
   return html`
-    <section class="empty" aria-label="Get started">
+    <section class="empty" aria-label=${t('Get started')}>
       <div class="empty-art" aria-hidden="true">${SHELF_ART}</div>
-      <h2 class="empty-title">Start your shelf</h2>
-      <p class="empty-text">Add PDFs from your phone or computer. Folio remembers your page in every book, keeps your highlights and notes, and lets you give each book its own cover.</p>
+      <h2 class="empty-title">${t('Start your shelf')}</h2>
+      <p class="empty-text">${t('Add PDFs from your phone or computer. Folio remembers your page in every book, keeps your highlights and notes, and lets you give each book its own cover.')}</p>
       <div class="empty-actions">
-        <button class="btn btn-primary btn-lg" type="button" onClick=${addPdfs}><${Icon} name="plus" /><span>Add your first PDF</span></button>
-        <button class="btn btn-lg" type="button" onClick=${openSample}><${Icon} name="book-open" /><span>Open the sample guide</span></button>
+        <button class="btn btn-primary btn-lg" type="button" onClick=${addPdfs}><${Icon} name="plus" /><span>${t('Add your first PDF')}</span></button>
+        <button class="btn btn-lg" type="button" onClick=${openSample}><${Icon} name="book-open" /><span>${t('Open the sample guide')}</span></button>
       </div>
-      <p class="empty-hint">${s.mode === 'cloud' ? 'Books are saved privately to your account and follow you to your other devices.' : 'Books are saved privately on this device. On a computer you can also drag PDFs onto this page.'}</p>
+      <button class="link-btn empty-toread" type="button" onClick=${() => setSettings({ libraryFilter: 'toread' })}><${Icon} name="bookmark" /><span>${t('Or start a list of books you want to read')}</span></button>
+      <p class="empty-hint">${t(s.mode === 'cloud' ? 'Books are saved privately to your account and follow you to your other devices.' : 'Books are saved privately on this device. On a computer you can also drag PDFs onto this page.')}</p>
     </section>`;
 }

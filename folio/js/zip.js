@@ -1,6 +1,8 @@
 // Minimal ZIP writer (stored, no compression — PDFs are already compressed)
 // and reader (stored or deflated entries).
 
+import { t } from './i18n.js';
+
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -46,7 +48,7 @@ export async function makeZip(entries, onProgress) {
     const blob = e.data instanceof Blob ? e.data : new Blob([e.data]);
     const crc = await crc32Blob(blob);
     const size = blob.size;
-    if (offset + size > 0xfffffff0) throw new Error('This backup would be larger than 4 GB. Export without the PDF files instead.');
+    if (offset + size > 0xfffffff0) throw new Error(t('This backup would be larger than 4 GB. Export without the PDF files instead.'));
     const h = new DataView(new ArrayBuffer(30));
     h.setUint32(0, 0x04034b50, true);
     h.setUint16(4, 20, true);
@@ -108,7 +110,7 @@ export async function readZip(file) {
   for (let i = tail.length - 22; i >= 0; i--) {
     if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 0x05 && tail[i + 3] === 0x06) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('This isn’t a ZIP file.');
+  if (eocd < 0) throw new Error(t('This isn’t a ZIP file.'));
   const ev = new DataView(tail.buffer, eocd, 22);
   const count = ev.getUint16(10, true);
   const cdSize = ev.getUint32(12, true);
@@ -138,7 +140,7 @@ export async function readZip(file) {
         if (method === 8 && typeof DecompressionStream !== 'undefined') {
           return new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
         }
-        throw new Error(`Unsupported compression in ${name}`);
+        throw new Error(t('Unsupported compression in {name}', { name }));
       },
     });
   }

@@ -9,6 +9,7 @@
 // saving files, reading aloud and PDFs opened from other apps (see native.js).
 
 import { isNativeApp, nativeSave } from './native.js';
+import { t } from './i18n.js';
 
 export { isNativeApp };
 
@@ -75,20 +76,20 @@ export async function saveBlob(blob, filename) {
       return await nativeSave(blob, filename);
     } catch (e) {
       console.warn('save failed', e);
-      throw new Error('The file couldn’t be saved.');
+      throw new Error(t('The file couldn’t be saved.'));
     }
   }
   if (platform.isArtifact) {
     const dl = platform.caps.downloads;
-    if (!dl) throw new Error('Saving files isn’t available in this view.');
+    if (!dl) throw new Error(t('Saving files isn’t available in this view.'));
     try {
       await dl.save({ filename, data: blob });
       return true;
     } catch (e) {
       if (e?.code === 'declined') return false;
-      if (e?.code === 'host_unavailable') throw new Error('This app can’t save files here. Open Folio in a browser to save it.');
-      if (e?.code === 'rate_limited') throw new Error('A save is already waiting for your answer.');
-      throw new Error('The file couldn’t be saved.');
+      if (e?.code === 'host_unavailable') throw new Error(t('This app can’t save files here. Open Folio in a browser to save it.'));
+      if (e?.code === 'rate_limited') throw new Error(t('A save is already waiting for your answer.'));
+      throw new Error(t('The file couldn’t be saved.'));
     }
   }
   const url = URL.createObjectURL(blob);

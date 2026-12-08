@@ -25,7 +25,8 @@ import { AiPanel, aiAvailable } from './ai.js';
 import { exportNotes } from '../export.js';
 import { saveBlob, canSaveFiles, platform } from '../platform.js';
 import { isNativeApp, keepAwake, setSystemBarsHidden } from '../native.js';
-import { uid, debounce, clamp, fmtDuration, isTypingTarget, splitSentences, sanitizeFilename } from '../util.js';
+import { uid, debounce, clamp, fmtDuration, isTypingTarget, splitSentences, sanitizeFilename, plural } from '../util.js';
+import { t, isRTL } from '../i18n.js';
 
 const RATES = [0.8, 1, 1.15, 1.3, 1.5, 1.75, 2];
 
@@ -105,8 +106,8 @@ export function Reader({ bookId }) {
       if (n >= total && total > 1 && bookRef.current?.status !== 'finished' && !finishPrompted.current) {
         finishPrompted.current = true;
         const b = bookRef.current;
-        toast(`You reached the last page of “${b.title}”`, {
-          action: { label: 'Mark as finished', onClick: () => { updateBook(b.id, { status: 'finished' }); toast('Marked as finished', { kind: 'ok' }); } },
+        toast(t('You reached the last page of “{title}”', { title: b.title }), {
+          action: { label: t('Mark as finished'), onClick: () => { updateBook(b.id, { status: 'finished' }); toast(t('Marked as finished'), { kind: 'ok' }); } },
           duration: 10000,
         });
       }
@@ -131,7 +132,7 @@ export function Reader({ bookId }) {
       const e = engineRef.current;
       const turnable = rs.tapZones && e && e.layout !== 'scroll';
       if (zone !== 'center' && turnable) {
-        if (zone === 'left') e.prevPage(); else e.nextPage();
+        if ((zone === 'left') !== isRTL()) e.prevPage(); else e.nextPage();
         setChrome(false);
         return;
       }
@@ -249,7 +250,7 @@ export function Reader({ bookId }) {
         if (cancelled) return;
         if (e?.code === 'cancelled') { setPhase('locked'); return; }
         console.error(e);
-        setErr(e?.code === 'invalid' ? 'This file isn’t a readable PDF. It may be damaged.' : (e?.message || 'The book couldn’t be opened.'));
+        setErr(e?.code === 'invalid' ? t('This file isn’t a readable PDF. It may be damaged.') : (e?.message || t('The book couldn’t be opened.')));
         setPhase('error');
       }
     })();
@@ -292,9 +293,9 @@ export function Reader({ bookId }) {
     const onSel = debounce(() => {
       const ds = document.getSelection();
       if (textModeRef.current) {
-        const t = textSelection(textRef.current);
-        setSel(t ? { ...t, textMode: true } : null);
-        if (t) setHlPop(null);
+        const ts = textSelection(textRef.current);
+        setSel(ts ? { ...ts, textMode: true } : null);
+        if (ts) setHlPop(null);
         return;
       }
       const info = engineRef.current?.selection();
@@ -310,15 +311,15 @@ export function Reader({ bookId }) {
   // ---- a one-time tip on phones: flowing text is easier there ---------------------------------------
   useEffect(() => {
     if (phase !== 'ready' || textModeRef.current || state.settings.flowTipShown || innerWidth >= 700) return undefined;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       if (textModeRef.current) return;
       setSettings({ flowTipShown: true });
-      tipToast.current = toast('Text too small? Flowing text lets you scroll and pick your text size.', {
-        action: { label: 'Try it', onClick: () => setTextMode(true) },
+      tipToast.current = toast(t('Text too small? Flowing text lets you scroll and pick your text size.'), {
+        action: { label: t('Try it'), onClick: () => setTextMode(true) },
         duration: 9000,
       });
     }, 2500);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [phase]);
 
   // ---- screen wake lock -------------------------------------------------------------------------
@@ -396,8 +397,8 @@ export function Reader({ bookId }) {
     const def = state.settings.reader.defaultMode === 'text';
     if (offer && v !== def && !offeredDefault.current) {
       offeredDefault.current = true;
-      toast(v ? 'Flowing text is on for this book' : 'Showing the original pages for this book', {
-        action: { label: 'Use for all books', onClick: () => { setSettings({ reader: { defaultMode: v ? 'text' : 'pages' } }); toast(v ? 'Books will open in flowing text' : 'Books will open as original pages', { kind: 'ok' }); } },
+      toast(t(v ? 'Flowing text is on for this book' : 'Showing the original pages for this book'), {
+        action: { label: t('Use for all books'), onClick: () => { setSettings({ reader: { defaultMode: v ? 'text' : 'pages' } }); toast(t(v ? 'Books will open in flowing text' : 'Books will open as original pages'), { kind: 'ok' }); } },
         duration: 7000,
       });
     }
@@ -428,7 +429,7 @@ export function Reader({ bookId }) {
     const root = textRef.current;
     const el = root?.querySelector('.textmode');
     const marks = [...(root?.querySelectorAll('.tm-find') || [])];
-    if (!el || !marks.length) { toast('No matches in the text loaded around you. Use Search to look through the whole book.'); return; }
+    if (!el || !marks.length) { toast(t('No matches in the text loaded around you. Use Search to look through the whole book.')); return; }
     const line = el.getBoundingClientRect().top + el.clientHeight / 2;
     let i;
     if (dir > 0) i = marks.findIndex((m) => m.getBoundingClientRect().top > line + 8);
@@ -457,7 +458,7 @@ export function Reader({ bookId }) {
     if (existing) {
       setNotes((ns) => ns.filter((x) => x.id !== existing.id));
       deleteNote(existing.id);
-      toast(`Removed the bookmark on page ${page}`);
+      toast(t('Removed the bookmark on page {page}', { page }));
       return;
     }
     let label = chapter?.title || '';
@@ -470,7 +471,7 @@ export function Reader({ bookId }) {
     const n = { id: uid(), bookId: book.id, kind: 'bookmark', page, label, text: '', createdAt: Date.now() };
     setNotes((ns) => [...ns, n]);
     saveNote(n);
-    toast(`Bookmarked page ${page}`, { kind: 'ok' });
+    toast(t('Bookmarked page {page}', { page }), { kind: 'ok' });
   }
 
   async function addHighlight(color, withNote = false) {
@@ -478,15 +479,15 @@ export function Reader({ bookId }) {
     if (textModeRef.current) {
       // Selected in flowing text: find the same words on the page, so the
       // highlight also shows in the page view.
-      const t = sel?.textMode ? sel : textSelection(textRef.current);
+      const ts = sel?.textMode ? sel : textSelection(textRef.current);
       const doc = docRef.current;
-      if (!t || !doc) return;
+      if (!ts || !doc) return;
       const rects = [];
-      for (const g of t.segs) {
+      for (const g of ts.segs) {
         const [data, paras] = await Promise.all([getPageText(doc, g.page), pageParagraphs(doc, g.page)]);
         if (paras[g.para]) rects.push(...paragraphRects(data, g.page, paras[g.para], g.start, g.end));
       }
-      info = { text: t.text, page: t.page, rects: mergeLineRects(rects), tref: t.segs.map((g) => [g.page, g.para, g.start, g.end]) };
+      info = { text: ts.text, page: ts.page, rects: mergeLineRects(rects), tref: ts.segs.map((g) => [g.page, g.para, g.start, g.end]) };
     } else {
       info = sel && !sel.textMode ? sel : engineRef.current?.selection();
       if (!info) return;
@@ -511,7 +512,7 @@ export function Reader({ bookId }) {
   function removeNote(n) {
     setNotes((ns) => ns.filter((x) => x.id !== n.id));
     deleteNote(n.id);
-    toast(n.kind === 'bookmark' ? 'Bookmark removed' : 'Highlight deleted');
+    toast(t(n.kind === 'bookmark' ? 'Bookmark removed' : 'Highlight deleted'));
   }
   function editNote(n) {
     openNoteEditor(n, {
@@ -523,8 +524,8 @@ export function Reader({ bookId }) {
   }
 
   async function copyText(text) {
-    try { await navigator.clipboard.writeText(text); toast('Copied'); }
-    catch { toast('Copying isn’t allowed here. Select the text and copy it yourself.'); }
+    try { await navigator.clipboard.writeText(text); toast(t('Copied')); }
+    catch { toast(t('Copying isn’t allowed here. Select the text and copy it yourself.')); }
   }
 
   function openAi(ctx, initial = 'explain') {
@@ -536,7 +537,7 @@ export function Reader({ bookId }) {
     if (!docRef.current) return;
     const paras = await pageParagraphs(docRef.current, page).catch(() => []);
     const text = paras.map((p) => p.text).join('\n\n');
-    if (!text.trim()) { toast('This page has no text Claude can read. It may be a scanned image.'); return; }
+    if (!text.trim()) { toast(t('This page has no text Claude can read. It may be a scanned image.')); return; }
     openAi({ text, page, isPage: true }, 'summarize');
   }
 
@@ -556,7 +557,7 @@ export function Reader({ bookId }) {
 
   // ---- read aloud --------------------------------------------------------------------------
   async function startSpeaking(text = null) {
-    if (!ttsSupported()) { toast('Read aloud isn’t supported in this browser.'); return; }
+    if (!ttsSupported()) { toast(t('Read aloud isn’t supported in this browser.')); return; }
     if (!speakerRef.current) {
       speakerRef.current = new Speaker({
         pages: total,
@@ -565,11 +566,11 @@ export function Reader({ bookId }) {
         onState: (st) => {
           setTts(st.status === 'stopped' ? null : st);
           if (st.status !== 'stopped') return;
-          if (st.reason === 'failed') toast('Read aloud didn’t work. Your device may not have a voice installed for this language.', { kind: 'error', duration: 8000 });
-          else if (st.reason === 'blocked') toast('Your browser blocked read aloud. Tap Read aloud again to start it.', { kind: 'error' });
-          else if (st.reason === 'sleep') toast('Sleep timer: read aloud stopped');
-          else if (st.reason === 'chapter') toast('Read aloud stopped at the end of the chapter');
-          else if (st.reason === 'end') toast('Read aloud reached the end of the book');
+          if (st.reason === 'failed') toast(t('Read aloud didn’t work. Your device may not have a voice installed for this language.'), { kind: 'error', duration: 8000 });
+          else if (st.reason === 'blocked') toast(t('Your browser blocked read aloud. Tap Read aloud again to start it.'), { kind: 'error' });
+          else if (st.reason === 'sleep') toast(t('Sleep timer: read aloud stopped'));
+          else if (st.reason === 'chapter') toast(t('Read aloud stopped at the end of the chapter'));
+          else if (st.reason === 'end') toast(t('Read aloud reached the end of the book'));
         },
         onPage: (p) => {
           if (textModeRef.current) setPage(p);
@@ -592,23 +593,26 @@ export function Reader({ bookId }) {
     const sp = speakerRef.current;
     if (!sp) return;
     if (kind === 'rate') {
-      openMenu(anchor, [{ heading: 'Speed' }, ...RATES.map((r) => ({
+      openMenu(anchor, [{ heading: t('Speed') }, ...RATES.map((r) => ({
         label: `${r}×`, checked: (state.settings.tts.rate || 1) === r,
         onSelect: () => { setSettings({ tts: { rate: r } }); sp.setRate(r); },
       }))], { align: 'start' });
     } else if (kind === 'sleep') {
       const next = outline.find((it) => it.page && it.page > pageRef.current);
       openMenu(anchor, [
-        { heading: 'Stop reading' },
-        { label: 'Off', checked: !tts?.sleepAt && !tts?.stopAtPage, onSelect: () => sp.setSleep(0) },
-        ...[10, 20, 30, 45, 60].map((m) => ({ label: `In ${m} minutes`, onSelect: () => { sp.setSleep(m); toast(`Read aloud will stop in ${m} minutes`); } })),
-        next ? { label: 'At the end of this chapter', checked: !!tts?.stopAtPage, onSelect: () => { sp.setStopAtPage(next.page); toast('Read aloud will stop at the end of this chapter'); } } : null,
+        { heading: t('Stop reading') },
+        { label: t('Off'), checked: !tts?.sleepAt && !tts?.stopAtPage, onSelect: () => sp.setSleep(0) },
+        ...[10, 20, 30, 45, 60].map((m) => {
+          const time = plural(m, 'minute', { object: true });
+          return { label: t('In {m} minutes', { m, time }), onSelect: () => { sp.setSleep(m); toast(t('Read aloud will stop in {m} minutes', { m, time })); } };
+        }),
+        next ? { label: t('At the end of this chapter'), checked: !!tts?.stopAtPage, onSelect: () => { sp.setStopAtPage(next.page); toast(t('Read aloud will stop at the end of this chapter')); } } : null,
       ], { align: 'start' });
     } else if (kind === 'voice') {
       getVoices().then((list) => {
         const voices = sortVoices(list).slice(0, 40);
-        openMenu(anchor, [{ heading: 'Voice' },
-          { label: 'Device default', checked: !state.settings.tts.voice, onSelect: () => { setSettings({ tts: { voice: '' } }); sp.setVoice(null); } },
+        openMenu(anchor, [{ heading: t('Voice') },
+          { label: t('Device default'), checked: !state.settings.tts.voice, onSelect: () => { setSettings({ tts: { voice: '' } }); sp.setVoice(null); } },
           ...voices.map((v) => ({
             label: `${v.name}`, hint: v.lang, checked: state.settings.tts.voice === v.voiceURI,
             onSelect: () => { setSettings({ tts: { voice: v.voiceURI } }); sp.setVoice(v); },
@@ -622,13 +626,13 @@ export function Reader({ bookId }) {
     const speed = auto?.speed || 40;
     if (!textModeRef.current && engineRef.current?.layout !== 'scroll') {
       setReader({ layout: 'scroll' });
-      toast('Switched to scroll layout for auto-scroll');
+      toast(t('Switched to scroll layout for auto-scroll'));
     }
     setTimeout(() => {
       autoRef.current?.stop();
       const el = textModeRef.current ? textRef.current?.querySelector('.textmode') : containerRef.current;
       if (!el) return;
-      autoRef.current = new AutoScroller(el, speed, () => { autoRef.current = null; setAuto(null); toast('Reached the end'); });
+      autoRef.current = new AutoScroller(el, speed, () => { autoRef.current = null; setAuto(null); toast(t('Reached the end')); });
       setAuto({ speed, paused: false });
       setChrome(false);
     }, 80);
@@ -653,7 +657,7 @@ export function Reader({ bookId }) {
 
   // ---- menus ------------------------------------------------------------------------------------
   async function goToPageDialog() {
-    const r = await promptDialog({ title: 'Go to page', label: `Page number (1–${total})`, type: 'number', value: String(page), confirmLabel: 'Go' });
+    const r = await promptDialog({ title: t('Go to page'), label: t('Page number (1–{total})', { total }), type: 'number', value: String(page), confirmLabel: t('Go') });
     const n = parseInt(r?.value, 10);
     if (n) goPage(n);
   }
@@ -661,10 +665,10 @@ export function Reader({ bookId }) {
   async function downloadPdf() {
     try {
       const blob = await loadBookFile(book);
-      if (!blob) { toast('The PDF isn’t on this device.', { kind: 'error' }); return; }
+      if (!blob) { toast(t('The PDF isn’t on this device.'), { kind: 'error' }); return; }
       const name = book.fileName || `${sanitizeFilename(book.title)}.pdf`;
       const ok = await saveBlob(blob, /\.pdf$/i.test(name) ? name : name + '.pdf');
-      if (ok) toast('Saved a copy of the PDF', { kind: 'ok' });
+      if (ok) toast(t('Saved a copy of the PDF'), { kind: 'ok' });
     } catch (e) { toast(e.message, { kind: 'error' }); }
   }
 
@@ -678,22 +682,22 @@ export function Reader({ bookId }) {
       return;
     }
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-    else document.documentElement.requestFullscreen?.().catch(() => toast('Full screen isn’t available here.'));
+    else document.documentElement.requestFullscreen?.().catch(() => toast(t('Full screen isn’t available here.')));
   }
 
   function moreMenu(e) {
     openMenu(e.currentTarget, [
-      ttsSupported() ? { label: tts ? 'Stop reading aloud' : 'Read aloud', icon: 'headphones', onSelect: () => (tts ? speakerRef.current?.stop() : startSpeaking()) } : null,
-      { label: auto ? 'Stop auto-scroll' : 'Auto-scroll', icon: 'auto-scroll', onSelect: () => (auto ? stopAuto() : startAuto()) },
-      { label: 'Search this book', icon: 'search', onSelect: () => openSearch() },
-      { label: 'Go to page…', icon: 'pages', onSelect: goToPageDialog },
-      aiAvailable() ? { label: 'Ask Claude about this page', icon: 'sparkles', onSelect: askAboutPage } : null,
+      ttsSupported() ? { label: t(tts ? 'Stop reading aloud' : 'Read aloud'), icon: 'headphones', onSelect: () => (tts ? speakerRef.current?.stop() : startSpeaking()) } : null,
+      { label: t(auto ? 'Stop auto-scroll' : 'Auto-scroll'), icon: 'auto-scroll', onSelect: () => (auto ? stopAuto() : startAuto()) },
+      { label: t('Search this book'), icon: 'search', onSelect: () => openSearch() },
+      { label: t('Go to page…'), icon: 'pages', onSelect: goToPageDialog },
+      aiAvailable() ? { label: t('Ask Claude about this page'), icon: 'sparkles', onSelect: askAboutPage } : null,
       { divider: true },
-      { label: 'Book details', icon: 'info', onSelect: () => openSheetAction(book.id) },
-      { label: 'Change cover', icon: 'image', onSelect: () => openCoverAction(book.id) },
-      { label: 'Export highlights and notes', icon: 'download', onSelect: () => exportNotes(book, notes), disabled: !canSaveFiles() },
-      { label: 'Save a copy of the PDF', icon: 'download', onSelect: downloadPdf, disabled: !canSaveFiles() },
-      canFullscreen ? { label: fullscreen ? 'Exit full screen' : 'Full screen', icon: fullscreen ? 'minimize' : 'maximize', onSelect: toggleFullscreen } : null,
+      { label: t('Book details'), icon: 'info', onSelect: () => openSheetAction(book.id) },
+      { label: t('Change cover'), icon: 'image', onSelect: () => openCoverAction(book.id) },
+      { label: t('Export highlights and notes'), icon: 'download', onSelect: () => exportNotes(book, notes), disabled: !canSaveFiles() },
+      { label: t('Save a copy of the PDF'), icon: 'download', onSelect: downloadPdf, disabled: !canSaveFiles() },
+      canFullscreen ? { label: t(fullscreen ? 'Exit full screen' : 'Full screen'), icon: fullscreen ? 'minimize' : 'maximize', onSelect: toggleFullscreen } : null,
     ]);
   }
 
@@ -719,8 +723,8 @@ export function Reader({ bookId }) {
       const flow = k.textMode && !textRef.current?.contains(e.target) ? textRef.current?.querySelector('.textmode') : null;
       const flowBy = (dy) => { e.preventDefault(); flow.scrollBy({ top: dy, behavior: 'smooth' }); };
       switch (e.key) {
-        case 'ArrowRight': if (!k.textMode) { e.preventDefault(); eng?.nextPage(); } break;
-        case 'ArrowLeft': if (!k.textMode) { e.preventDefault(); eng?.prevPage(); } break;
+        case 'ArrowRight': if (!k.textMode) { e.preventDefault(); if (isRTL()) eng?.prevPage(); else eng?.nextPage(); } break;
+        case 'ArrowLeft': if (!k.textMode) { e.preventDefault(); if (isRTL()) eng?.nextPage(); else eng?.prevPage(); } break;
         case 'ArrowDown': if (flow) flowBy(64); break;
         case 'ArrowUp': if (flow) flowBy(-64); break;
         case 'PageDown': case ' ':
@@ -756,9 +760,9 @@ export function Reader({ bookId }) {
     return html`
       <div class="reader reader-msg">
         <div class="msg-box">
-          <h1>This book isn’t in your library</h1>
-          <p>It may have been deleted on another device.</p>
-          <button class="btn btn-primary" type="button" onClick=${leaveReader}>Back to library</button>
+          <h1>${t('This book isn’t in your library')}</h1>
+          <p>${t('It may have been deleted on another device.')}</p>
+          <button class="btn btn-primary" type="button" onClick=${leaveReader}>${t('Back to library')}</button>
         </div>
       </div>`;
   }
@@ -801,23 +805,23 @@ export function Reader({ bookId }) {
             if (file && await relinkFile(book, file)) setAttempt((a) => a + 1);
           }} />` : null}
 
-      <header class="r-top" aria-label="Reader controls">
-        <button class="icon-btn" type="button" aria-label="Back to library" onClick=${leaveReader}><${Icon} name="arrow-left" /></button>
+      <header class="r-top" aria-label=${t('Reader controls')}>
+        <button class="icon-btn" type="button" aria-label=${t('Back to library')} onClick=${leaveReader}><${Icon} name="arrow-left" class="icon-dir" /></button>
         <div class="r-title">
-          <span class="r-book">${book.title}</span>
-          <span class="r-chapter">${chapter?.title || book.author || ''}</span>
+          <span class="r-book"><bdi>${book.title}</bdi></span>
+          <span class="r-chapter"><bdi>${chapter?.title || book.author || ''}</bdi></span>
         </div>
-        <button class="icon-btn hide-narrow" type="button" aria-label="Search this book" onClick=${() => openSearch()}><${Icon} name="search" /></button>
+        <button class="icon-btn hide-narrow" type="button" aria-label=${t('Search this book')} onClick=${() => openSearch()}><${Icon} name="search" /></button>
         <button class=${'icon-btn' + (textMode ? ' on' : '')} type="button" aria-pressed=${String(textMode)}
-          aria-label="Flowing text" title=${textMode ? 'Back to the original pages' : 'Flowing text: scroll and choose your text size'}
+          aria-label=${t('Flowing text')} title=${t(textMode ? 'Back to the original pages' : 'Flowing text: scroll and choose your text size')}
           onClick=${() => setTextMode(!textMode)} disabled=${phase !== 'ready'}><${Icon} name="text" /></button>
         <button class=${'icon-btn' + (isBookmarked ? ' marked' : '')} type="button" aria-pressed=${String(isBookmarked)}
-          aria-label=${isBookmarked ? 'Remove bookmark' : 'Bookmark this page'} onClick=${toggleBookmark} disabled=${phase !== 'ready'}>
+          aria-label=${t(isBookmarked ? 'Remove bookmark' : 'Bookmark this page')} onClick=${toggleBookmark} disabled=${phase !== 'ready'}>
           <${Icon} name=${isBookmarked ? 'bookmark-fill' : 'bookmark'} />
         </button>
-        <button class="icon-btn" type="button" aria-label="Contents and notes" onClick=${() => setPanel({ type: 'contents' })} disabled=${phase !== 'ready'}><${Icon} name="toc" /></button>
-        <button class="icon-btn" type="button" aria-label="Display settings" onClick=${() => setPanel({ type: 'display' })}><${Icon} name="type" /></button>
-        <button class="icon-btn" type="button" aria-label="More" onClick=${moreMenu} disabled=${phase !== 'ready'}><${Icon} name="more" /></button>
+        <button class="icon-btn" type="button" aria-label=${t('Contents and notes')} onClick=${() => setPanel({ type: 'contents' })} disabled=${phase !== 'ready'}><${Icon} name="toc" /></button>
+        <button class="icon-btn" type="button" aria-label=${t('Display settings')} onClick=${() => setPanel({ type: 'display' })}><${Icon} name="type" /></button>
+        <button class="icon-btn" type="button" aria-label=${t('More')} onClick=${moreMenu} disabled=${phase !== 'ready'}><${Icon} name="more" /></button>
       </header>
 
       ${findQ && !panel ? html`<${FindBar} query=${findQ} find=${find}
@@ -825,66 +829,66 @@ export function Reader({ bookId }) {
           onNext=${() => (textMode ? textFind(1) : runFind(findQ, { again: true }))}
           onClose=${closeFind} onOpen=${() => openSearch(findQ)} />` : null}
 
-      <footer class="r-bottom" aria-label="Page navigation">
+      <footer class="r-bottom" aria-label=${t('Page navigation')}>
         <div class="r-scrub">
           ${scrub != null ? html`<div class="scrub-bubble" style=${`--at:${total > 1 ? (scrub - 1) / (total - 1) : 0}`}>
-              <strong>Page ${scrub}</strong>${chapterAt(outline, scrub)?.title ? html`<span>${chapterAt(outline, scrub).title}</span>` : null}
+              <strong>${t('Page {page}', { page: scrub })}</strong>${chapterAt(outline, scrub)?.title ? html`<span>${chapterAt(outline, scrub).title}</span>` : null}
             </div>` : null}
-          <input id="page-slider" type="range" min="1" max=${total} value=${scrubPage} aria-label="Page"
+          <input id="page-slider" type="range" min="1" max=${total} value=${scrubPage} aria-label=${t('Page')}
             style=${`--v:${total > 1 ? ((scrubPage - 1) / (total - 1)) * 100 : 0}%`}
-            aria-valuetext=${`Page ${scrubPage} of ${total}`} disabled=${phase !== 'ready'}
+            aria-valuetext=${t('Page {page} of {pages}', { page: scrubPage, pages: total })} disabled=${phase !== 'ready'}
             onInput=${(e) => setScrub(Number(e.currentTarget.value))}
             onChange=${(e) => { const n = Number(e.currentTarget.value); setScrub(null); goPage(n); }} />
         </div>
         ${textMode ? html`
           <div class="r-nav">
-            <button class="r-pagebtn" type="button" onClick=${goToPageDialog}>Page ${page} <span>of ${total}</span></button>
-            <span class="r-left">${pct}%${leftInChapter ? ` · ${fmtDuration(leftInChapter * readingPace(), { short: true })} left in chapter` : pagesLeft ? ` · ${fmtDuration(pagesLeft * readingPace(), { short: true })} left` : ''}</span>
-            <div class="fs-ctrl" role="group" aria-label="Text size">
-              <button class="icon-btn sm" type="button" aria-label="Smaller text" disabled=${rs.reflow.size <= TEXT_MIN} onClick=${() => bumpSize(-1)}><span class="fs-a fs-a-sm" aria-hidden="true">A</span></button>
-              <output class="fs-val" aria-live="polite" aria-label="Text size">${rs.reflow.size}</output>
-              <button class="icon-btn sm" type="button" aria-label="Larger text" disabled=${rs.reflow.size >= TEXT_MAX} onClick=${() => bumpSize(1)}><span class="fs-a fs-a-lg" aria-hidden="true">A</span></button>
+            <button class="r-pagebtn" type="button" onClick=${goToPageDialog}>${t('Page {page}', { page })} <span>${t('of {pages}', { pages: total })}</span></button>
+            <span class="r-left">${pct}%${leftInChapter ? ' · ' + t('{time} left in chapter', { time: fmtDuration(leftInChapter * readingPace(), { short: true }) }) : pagesLeft ? ' · ' + t('{time} left', { time: fmtDuration(pagesLeft * readingPace(), { short: true }) }) : ''}</span>
+            <div class="fs-ctrl" role="group" aria-label=${t('Text size')}>
+              <button class="icon-btn sm" type="button" aria-label=${t('Smaller text')} disabled=${rs.reflow.size <= TEXT_MIN} onClick=${() => bumpSize(-1)}><span class="fs-a fs-a-sm" aria-hidden="true">A</span></button>
+              <output class="fs-val" aria-live="polite" aria-label=${t('Text size')}>${rs.reflow.size}</output>
+              <button class="icon-btn sm" type="button" aria-label=${t('Larger text')} disabled=${rs.reflow.size >= TEXT_MAX} onClick=${() => bumpSize(1)}><span class="fs-a fs-a-lg" aria-hidden="true">A</span></button>
             </div>
           </div>` : html`
           <div class="r-nav">
-            <button class="icon-btn sm" type="button" aria-label="Previous page" onClick=${() => engineRef.current?.prevPage()}><${Icon} name="chevron-left" /></button>
-            <button class="r-pagebtn" type="button" onClick=${goToPageDialog}>Page ${page} <span>of ${total}</span></button>
-            <span class="r-left">${pct}%${leftInChapter ? ` · ${fmtDuration(leftInChapter * readingPace(), { short: true })} left in chapter` : pagesLeft ? ` · ${fmtDuration(pagesLeft * readingPace(), { short: true })} left` : ''}</span>
-            <button class="icon-btn sm" type="button" aria-label="Next page" onClick=${() => engineRef.current?.nextPage()}><${Icon} name="chevron-right" /></button>
+            <button class="icon-btn sm" type="button" aria-label=${t('Previous page')} onClick=${() => engineRef.current?.prevPage()}><${Icon} name="chevron-left" class="icon-dir" /></button>
+            <button class="r-pagebtn" type="button" onClick=${goToPageDialog}>${t('Page {page}', { page })} <span>${t('of {pages}', { pages: total })}</span></button>
+            <span class="r-left">${pct}%${leftInChapter ? ' · ' + t('{time} left in chapter', { time: fmtDuration(leftInChapter * readingPace(), { short: true }) }) : pagesLeft ? ' · ' + t('{time} left', { time: fmtDuration(pagesLeft * readingPace(), { short: true }) }) : ''}</span>
+            <button class="icon-btn sm" type="button" aria-label=${t('Next page')} onClick=${() => engineRef.current?.nextPage()}><${Icon} name="chevron-right" class="icon-dir" /></button>
           </div>`}
       </footer>
 
       <div class="r-mini" aria-hidden="true">${page} / ${total}</div>
 
       ${tts ? html`
-        <div class="ttsbar" role="region" aria-label="Read aloud">
+        <div class="ttsbar" role="region" aria-label=${t('Read aloud')}>
           <div class="tts-row">
-            <button class="icon-btn sm" type="button" aria-label="Previous sentence" onClick=${() => speakerRef.current?.skip(-1)}><${Icon} name="skip-back" /></button>
-            <button class="icon-btn tts-play" type="button" aria-label=${tts.status === 'playing' ? 'Pause' : 'Play'}
+            <button class="icon-btn sm" type="button" aria-label=${t('Previous sentence')} onClick=${() => speakerRef.current?.skip(-1)}><${Icon} name="skip-back" /></button>
+            <button class="icon-btn tts-play" type="button" aria-label=${t(tts.status === 'playing' ? 'Pause' : 'Play')}
               onClick=${() => (tts.status === 'playing' ? speakerRef.current?.pause() : speakerRef.current?.resume())}>
               <${Icon} name=${tts.status === 'playing' ? 'pause' : 'play'} />
             </button>
-            <button class="icon-btn sm" type="button" aria-label="Next sentence" onClick=${() => speakerRef.current?.skip(1)}><${Icon} name="skip-forward" /></button>
-            <p class="tts-now"><span>Page ${tts.page}</span>${tts.sentence}</p>
+            <button class="icon-btn sm" type="button" aria-label=${t('Next sentence')} onClick=${() => speakerRef.current?.skip(1)}><${Icon} name="skip-forward" /></button>
+            <p class="tts-now"><span>${t('Page {page}', { page: tts.page })}</span><bdi>${tts.sentence}</bdi></p>
           </div>
           <div class="tts-row tts-tools">
             <button class="btn btn-sm btn-quiet" type="button" onClick=${(e) => ttsMenu(e.currentTarget, 'rate')}>${state.settings.tts.rate || 1}×</button>
-            <button class="btn btn-sm btn-quiet" type="button" onClick=${(e) => ttsMenu(e.currentTarget, 'voice')}><${Icon} name="speaker" /><span>Voice</span></button>
+            <button class="btn btn-sm btn-quiet" type="button" onClick=${(e) => ttsMenu(e.currentTarget, 'voice')}><${Icon} name="speaker" /><span>${t('Voice')}</span></button>
             <button class=${'btn btn-sm btn-quiet' + (tts.sleepAt || tts.stopAtPage ? ' on' : '')} type="button" onClick=${(e) => ttsMenu(e.currentTarget, 'sleep')}>
-              <${Icon} name="timer" /><span>${tts.sleepAt ? `${Math.max(1, Math.round((tts.sleepAt - Date.now()) / 60000))} min` : tts.stopAtPage ? 'Chapter end' : 'Sleep'}</span>
+              <${Icon} name="timer" /><span>${tts.sleepAt ? t('{n} min', { n: Math.max(1, Math.round((tts.sleepAt - Date.now()) / 60000)) }) : t(tts.stopAtPage ? 'Chapter end' : 'Sleep')}</span>
             </button>
-            <button class="btn btn-sm btn-quiet" type="button" onClick=${() => speakerRef.current?.stop()}><${Icon} name="stop" /><span>Stop</span></button>
+            <button class="btn btn-sm btn-quiet" type="button" onClick=${() => speakerRef.current?.stop()}><${Icon} name="stop" /><span>${t('Stop')}</span></button>
           </div>
         </div>` : null}
 
       ${auto ? html`
-        <div class="autobar" role="region" aria-label="Auto-scroll">
+        <div class="autobar" role="region" aria-label=${t('Auto-scroll')}>
           <${Icon} name="auto-scroll" />
-          <button class="icon-btn sm" type="button" aria-label="Slower" onClick=${() => autoSpeed(-10)}><${Icon} name="minus" /></button>
+          <button class="icon-btn sm" type="button" aria-label=${t('Slower')} onClick=${() => autoSpeed(-10)}><${Icon} name="minus" /></button>
           <output class="auto-speed">${auto.speed}</output>
-          <button class="icon-btn sm" type="button" aria-label="Faster" onClick=${() => autoSpeed(10)}><${Icon} name="plus" /></button>
-          <button class="icon-btn sm" type="button" aria-label=${auto.paused ? 'Resume' : 'Pause'} onClick=${autoPause}><${Icon} name=${auto.paused ? 'play' : 'pause'} /></button>
-          <button class="icon-btn sm" type="button" aria-label="Stop auto-scroll" onClick=${stopAuto}><${Icon} name="x" /></button>
+          <button class="icon-btn sm" type="button" aria-label=${t('Faster')} onClick=${() => autoSpeed(10)}><${Icon} name="plus" /></button>
+          <button class="icon-btn sm" type="button" aria-label=${t(auto.paused ? 'Resume' : 'Pause')} onClick=${autoPause}><${Icon} name=${auto.paused ? 'play' : 'pause'} /></button>
+          <button class="icon-btn sm" type="button" aria-label=${t('Stop auto-scroll')} onClick=${stopAuto}><${Icon} name="x" /></button>
         </div>` : null}
 
       ${sel && !panel ? html`<${SelectionBar} sel=${sel}
@@ -929,30 +933,30 @@ function ReaderState({ phase, book, err, onRetry, onRelink }) {
       <div class="reader-msg" role="status">
         <div class="msg-box">
           <div class="msg-cover"><${Cover} book=${book} size="lg" /></div>
-          <p class="msg-loading"><span class="spinner"></span>Opening “${book.title}”…</p>
+          <p class="msg-loading"><span class="spinner"></span>${t('Opening “{title}”…', { title: book.title })}</p>
         </div>
       </div>`;
   }
   const cloud = state.mode === 'cloud';
   const content = {
     nofile: {
-      title: cloud ? 'This book’s PDF is on another device' : 'The PDF file for this book is missing',
-      text: cloud
+      title: t(cloud ? 'This book’s PDF is on another device' : 'The PDF file for this book is missing'),
+      text: t(cloud
         ? (book.fileNote === 'too-large'
           ? 'It’s larger than 20 MB, so it stays on the device you added it from. Choose the same PDF on this device to read it here.'
           : 'It hasn’t been uploaded to your library yet. Open Folio on the device you added it from, or choose the same PDF here.')
-        : 'Choose the same PDF again to keep reading. Your progress and notes are still here.',
-      action: html`<button class="btn btn-primary" type="button" onClick=${onRelink}><${Icon} name="upload" /><span>Choose the PDF</span></button>`,
+        : 'Choose the same PDF again to keep reading. Your progress and notes are still here.'),
+      action: html`<button class="btn btn-primary" type="button" onClick=${onRelink}><${Icon} name="upload" /><span>${t('Choose the PDF')}</span></button>`,
     },
     locked: {
-      title: `“${book.title}” is locked`,
-      text: 'This PDF needs its password before it can be shown.',
-      action: html`<button class="btn btn-primary" type="button" onClick=${onRetry}><${Icon} name="lock" /><span>Enter password</span></button>`,
+      title: t('“{title}” is locked', { title: book.title }),
+      text: t('This PDF needs its password before it can be shown.'),
+      action: html`<button class="btn btn-primary" type="button" onClick=${onRetry}><${Icon} name="lock" /><span>${t('Enter password')}</span></button>`,
     },
     error: {
-      title: 'This book couldn’t be opened',
+      title: t('This book couldn’t be opened'),
       text: err,
-      action: html`<button class="btn btn-primary" type="button" onClick=${onRetry}><${Icon} name="refresh" /><span>Try again</span></button>`,
+      action: html`<button class="btn btn-primary" type="button" onClick=${onRetry}><${Icon} name="refresh" /><span>${t('Try again')}</span></button>`,
     },
   }[phase] || { title: '', text: '' };
   return html`
@@ -963,7 +967,7 @@ function ReaderState({ phase, book, err, onRetry, onRelink }) {
         <p>${content.text}</p>
         <div class="msg-actions">
           ${content.action}
-          <button class="btn" type="button" onClick=${leaveReader}>Back to library</button>
+          <button class="btn" type="button" onClick=${leaveReader}>${t('Back to library')}</button>
         </div>
       </div>
     </div>`;

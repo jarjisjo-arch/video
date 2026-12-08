@@ -10,6 +10,7 @@ import { state, setSettings, getDays, subscribe } from './store.js';
 import { aggregate } from './stats.js';
 import { dayKey, addDays, parseDay } from './util.js';
 import { isNativeApp, setReminders } from './native.js';
+import { t, plural } from './i18n.js';
 
 export const MILESTONES = [3, 7, 14, 30, 50, 75, 100, 150, 200, 250, 300, 365, 500, 730, 1000];
 export const MAX_FREEZES = 2;
@@ -46,13 +47,16 @@ export function milestoneFor(n) { return MILESTONES.includes(n) ? n : 0; }
 export function nextMilestone(n) { return MILESTONES.find((m) => m > n) || Math.ceil((n + 1) / 100) * 100; }
 
 export function milestoneName(m) {
-  if (m === 7) return 'One week';
-  if (m === 14) return 'Two weeks';
-  if (m === 30) return 'One month';
-  if (m === 365) return 'One year';
-  if (m === 730) return 'Two years';
-  return `${m} days`;
+  if (m === 7) return t('One week');
+  if (m === 14) return t('Two weeks');
+  if (m === 30) return t('One month');
+  if (m === 365) return t('One year');
+  if (m === 730) return t('Two years');
+  return plural(m, 'day');
 }
+
+/** "12-day streak" (in Arabic the number of days takes the noun form it needs). */
+export const daysStreak = (n) => t('{n}-day streak', { n, days: plural(n, 'day', { object: true }) });
 
 /**
  * Everything the screens show about the streak.
@@ -279,20 +283,23 @@ export function reminderPlan(info, st = state.settings, now = new Date()) {
   const add = (id, when, title, body) => { if (when > now.getTime() + 30_000) items.push({ id, at: when, title, body }); };
   const today = parseDay(info.today);
   const tomorrow = addDays(today, 1);
-  const days = (k) => `${k}-day streak`;
   const late = time < '21:00'; // a last call in the evening, unless the reminder is already late
+  const keep = (k) => t('Keep your {streak} going', { streak: daysStreak(k) });
+  const grows = (k) => t('Read for {minutes} today and it grows to {next}.', { minutes: plural(mins, 'minute', { object: true }), next: k + 1 });
+  const ends = (k) => t('Your {streak} ends at midnight', { streak: daysStreak(k) });
+  const still = t('There’s still time: {minutes} of reading keeps it alive.', { minutes: plural(mins, 'minute') });
   if (!info.todayDone) {
-    add(1, at(today, time), n ? `Keep your ${days(n)} going` : 'A few pages today?', n ? `Read for ${mins} minutes today and it grows to ${n + 1}.` : `Read for ${mins} minutes to start a new streak.`);
-    if (n >= 1 && late) add(2, at(today, '21:30'), `Your ${days(n)} ends at midnight`, `There’s still time: ${mins} minutes of reading keeps it alive.`);
+    add(1, at(today, time), n ? keep(n) : t('A few pages today?'), n ? grows(n) : t('Read for {minutes} to start a new streak.', { minutes: plural(mins, 'minute', { object: true }) }));
+    if (n >= 1 && late) add(2, at(today, '21:30'), ends(n), still);
   }
   if (info.todayDone) {
-    add(3, at(tomorrow, time), `Keep your ${days(n)} going`, `Read for ${mins} minutes today and it grows to ${n + 1}.`);
-    if (n >= 3 && late) add(4, at(tomorrow, '21:30'), `Your ${days(n)} ends at midnight`, `There’s still time: ${mins} minutes of reading keeps it alive.`);
+    add(3, at(tomorrow, time), keep(n), grows(n));
+    if (n >= 3 && late) add(4, at(tomorrow, '21:30'), ends(n), still);
   } else {
-    add(3, at(tomorrow, time), 'Your books miss you', `A few minutes of reading today keeps your streak going.`);
+    add(3, at(tomorrow, time), t('Your books miss you'), t('A few minutes of reading today keeps your streak going.'));
   }
-  add(5, at(addDays(today, 2), time), 'Time for a chapter?', 'Pick up where you left off. Your page is saved.');
-  add(6, at(addDays(today, 4), time), 'Your library is waiting', 'Start a new reading streak with a few pages today.');
+  add(5, at(addDays(today, 2), time), t('Time for a chapter?'), t('Pick up where you left off. Your page is saved.'));
+  add(6, at(addDays(today, 4), time), t('Your library is waiting'), t('Start a new reading streak with a few pages today.'));
   return items;
 }
 

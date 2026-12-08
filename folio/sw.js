@@ -3,7 +3,7 @@
 //
 // When you change any app file, bump VERSION so installed copies update.
 
-const VERSION = 'folio-1.5.0';
+const VERSION = 'folio-1.7.0';
 const SHELL = [
   './',
   './index.html',
@@ -15,6 +15,8 @@ const SHELL = [
   './js/main.js',
   './js/lib.js',
   './js/util.js',
+  './js/i18n.js',
+  './js/i18n-ar.js',
   './js/icons.js',
   './js/platform.js',
   './js/native.js',
@@ -26,6 +28,7 @@ const SHELL = [
   './js/covers.js',
   './js/importer.js',
   './js/stats.js',
+  './js/streak.js',
   './js/export.js',
   './js/zip.js',
   './js/backup.js',
@@ -41,10 +44,12 @@ const SHELL = [
   './js/ui/reader.js',
   './js/ui/reader-panels.js',
   './js/ui/textmode.js',
+  './js/ui/toread.js',
   './js/ui/ai.js',
   './js/ui/notebook.js',
   './js/ui/stats.js',
   './js/ui/settings.js',
+  './js/ui/streak.js',
   './vendor/preact-htm.mjs',
   './vendor/pdfjs/pdf.min.js',
   './vendor/pdfjs/pdf.worker.min.js',

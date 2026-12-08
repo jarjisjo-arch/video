@@ -8,6 +8,13 @@ import {
 } from '../pdf.js';
 import { OCR_LANGUAGES } from '../ocr.js';
 import { clamp, fold } from '../util.js';
+import { t } from '../i18n.js';
+
+// A recognition language by name: the interface's name for it, then its own if that differs.
+function langLabel(name, own) {
+  const local = t(name);
+  return own && own !== local ? `${local} · ${own}` : local;
+}
 
 export const TEXT_MIN = 12;
 export const TEXT_MAX = 40;
@@ -154,8 +161,8 @@ export function textSelection(root) {
 // What went wrong, in words for the reader.
 function ocrError(e) {
   const m = String(e?.message || e || '');
-  if (/load|fetch|network|import/i.test(m)) return 'Text recognition couldn’t be loaded. Check your internet connection and try again.';
-  return 'Something went wrong while reading it.';
+  if (/load|fetch|network|import/i.test(m)) return t('Text recognition couldn’t be loaded. Check your internet connection and try again.');
+  return t('Something went wrong while reading it.');
 }
 
 // A page being read from its picture: progress, then its text takes the card's place.
@@ -176,23 +183,23 @@ function OcrCard({ doc, page, onDone, onShowOriginal }) {
     return () => { live = false; stop(); dropOcrPage(doc, page); };
   }, [doc, page, attempt]);
   const pct = Math.round(clamp(st.progress, 0, 1) * 100);
-  const msg = st.error ? `Couldn’t read page ${page}.`
-    : st.stage === 'waiting' ? `Page ${page} is waiting to be read…`
+  const msg = t(st.error ? 'Couldn’t read page {page}.'
+    : st.stage === 'waiting' ? 'Page {page} is waiting to be read…'
       : st.stage === 'preparing' ? 'Getting text recognition ready…'
-        : st.stage === 'checking' ? `Taking a closer look at page ${page}…`
-          : `Reading page ${page} from its picture…`;
+        : st.stage === 'checking' ? 'Taking a closer look at page {page}…'
+          : 'Reading page {page} from its picture…', { page });
   return html`
     <div class="tm-empty tm-ocr" data-page=${page} aria-live="polite">
       <span class="tm-pg" data-pg=${page}></span>
       <span class="tm-ocr-msg">${msg}</span>
       ${st.error
         ? html`<span>${st.error}</span>`
-        : html`<span class="tm-ocr-bar" role="progressbar" aria-label=${`Reading page ${page}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${pct}>
+        : html`<span class="tm-ocr-bar" role="progressbar" aria-label=${t('Reading page {page}', { page })} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${pct}>
             <span style=${`width:${Math.max(3, pct)}%`}></span>
           </span>`}
       <span class="tm-ocr-acts">
-        ${st.error ? html`<button type="button" class="link-btn" onClick=${() => setAttempt((a) => a + 1)}>Try again</button>` : null}
-        <button type="button" class="link-btn" onClick=${() => onShowOriginal?.(page)}>View the original page</button>
+        ${st.error ? html`<button type="button" class="link-btn" onClick=${() => setAttempt((a) => a + 1)}>${t('Try again')}</button>` : null}
+        <button type="button" class="link-btn" onClick=${() => onShowOriginal?.(page)}>${t('View the original page')}</button>
       </span>
     </div>`;
 }
@@ -419,7 +426,7 @@ export function TextMode({
       const size = clamp(Math.round(s), TEXT_MIN, TEXT_MAX);
       if (size !== typoRef.current.size) cb.current.onSize?.(size);
     };
-    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+    const dist = (tp) => Math.hypot(tp[0].clientX - tp[1].clientX, tp[0].clientY - tp[1].clientY) || 1;
     const start = (e) => {
       if (e.touches.length !== 2) return;
       captureAnchor();
@@ -444,7 +451,7 @@ export function TextMode({
     };
     const gesture = (e) => e.preventDefault();
     const mark = () => { lastInput.current = Date.now(); };
-    for (const t of ['touchstart', 'pointerdown', 'wheel', 'keydown']) el.addEventListener(t, mark, { passive: true });
+    for (const ev of ['touchstart', 'pointerdown', 'wheel', 'keydown']) el.addEventListener(ev, mark, { passive: true });
     el.addEventListener('touchstart', start, { passive: false });
     el.addEventListener('touchmove', move, { passive: false });
     el.addEventListener('touchend', end);
@@ -458,7 +465,7 @@ export function TextMode({
       el.removeEventListener('touchcancel', end);
       el.removeEventListener('wheel', wheel);
       el.removeEventListener('gesturestart', gesture);
-      for (const t of ['touchstart', 'pointerdown', 'wheel', 'keydown']) el.removeEventListener(t, mark);
+      for (const ev of ['touchstart', 'pointerdown', 'wheel', 'keydown']) el.removeEventListener(ev, mark);
     };
   }, []);
 
@@ -526,16 +533,16 @@ export function TextMode({
 
   return html`
     <div class=${`textmode tm-font-${typo.font} tm-w-${typo.width} tm-align-${typo.align}${typo.pageNumbers === false ? ' tm-no-pg' : ''}`}
-      ref=${ref} style=${style} onScroll=${onScroll} onClick=${onClick} tabindex="0" aria-label="Book text">
+      ref=${ref} style=${style} onScroll=${onScroll} onClick=${onClick} tabindex="0" aria-label=${t('Book text')}>
       <div class="tm-col">
         ${ocrUsed ? html`
           <div class="tm-ocr-note">
-            <span>Some pages are read from their pictures on this device, so a few words may be wrong.</span>
+            <span>${t('Some pages are read from their pictures on this device, so a few words may be wrong.')}</span>
             <label>
-              <span>Language</span>
+              <span>${t('Language')}</span>
               <select value=${ocrLang} onChange=${(e) => changeOcrLang(e.currentTarget.value)}>
                 ${!ocrLang ? html`<option value="">…</option>` : null}
-                ${OCR_LANGUAGES.map(([code, name, own]) => html`<option key=${code} value=${code}>${own ? `${name} · ${own}` : name}</option>`)}
+                ${OCR_LANGUAGES.map(([code, name, own]) => html`<option key=${code} value=${code}>${langLabel(name, own)}</option>`)}
               </select>
             </label>
           </div>` : null}
@@ -548,10 +555,10 @@ export function TextMode({
             return html`
               <p key=${node.key} class="tm-empty" data-page=${node.page}>
                 <span class="tm-pg" data-pg=${node.page}></span>
-                <span>Page ${node.page} has no text to show here. It may be a picture or a scanned page.</span>
+                <span>${t('Page {page} has no text to show here. It may be a picture or a scanned page.', { page: node.page })}</span>
                 <span class="tm-ocr-acts">
-                  ${node.canRead ? html`<button type="button" class="link-btn" onClick=${() => readPage(node.page)}>Read the text in its picture</button>` : null}
-                  <button type="button" class="link-btn" onClick=${() => onShowOriginal?.(node.page)}>View the original page</button>
+                  ${node.canRead ? html`<button type="button" class="link-btn" onClick=${() => readPage(node.page)}>${t('Read the text in its picture')}</button>` : null}
+                  <button type="button" class="link-btn" onClick=${() => onShowOriginal?.(node.page)}>${t('View the original page')}</button>
                 </span>
               </p>`;
           }
@@ -560,12 +567,12 @@ export function TextMode({
             <${Tag} key=${node.key} class=${node.type === 'h' ? 'tm-h' : node.verse ? 'tm-p tm-verse' : 'tm-p'} dir=${node.dir || 'auto'}>
               ${node.segs.map((s, j) => [
                 j > 0 && !s.tight ? ' ' : null,
-                s.marker ? html`<span class=${'tm-pg' + (j > 0 && s.tight ? ' tm-pg-tight' : '')} data-pg=${s.page} aria-label=${`Page ${s.page}`}></span>` : null,
+                s.marker ? html`<span class=${'tm-pg' + (j > 0 && s.tight ? ' tm-pg-tight' : '')} data-pg=${s.page} aria-label=${t('Page {page}', { page: s.page })}></span>` : null,
                 html`<span class="tm-seg" data-page=${s.page} data-para=${s.para}>${decorate(segText(s), segRanges(s))}</span>`,
               ])}
             </${Tag}>`;
         })}
-        ${range.current.last >= pages && blocks.length ? html`<p class="tm-end">End of book</p>` : null}
+        ${range.current.last >= pages && blocks.length ? html`<p class="tm-end">${t('End of book')}</p>` : null}
       </div>
     </div>`;
 }

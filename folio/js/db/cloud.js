@@ -4,6 +4,7 @@
 
 import { TABLE_KEYS } from './local.js';
 import { sleep, withTimeout } from '../util.js';
+import { t } from '../i18n.js';
 
 const clean = (o) => JSON.parse(JSON.stringify(o));
 const clone = (o) => (o ? JSON.parse(JSON.stringify(o)) : o);
@@ -30,7 +31,7 @@ export class CloudBackend {
     for (let i = 0; i < 100; i++) {
       let q = this.col(table).orderBy('updatedAt', 'asc');
       if (last !== null) q = q.where('updatedAt', '>=', last);
-      const snap = await withTimeout(q.limit(PAGE).get(), 20000, 'Your library took too long to answer.');
+      const snap = await withTimeout(q.limit(PAGE).get(), 20000, t('Your library took too long to answer.'));
       for (const d of snap.docs) out.set(d.id, clone(d.data()));
       if (snap.size < PAGE) break;
       const tail = snap.docs[snap.docs.length - 1].data().updatedAt;
@@ -41,7 +42,7 @@ export class CloudBackend {
   }
 
   async get(table, key) {
-    const snap = await withTimeout(this.col(table).doc(key).get(), 15000, 'Your library took too long to answer.');
+    const snap = await withTimeout(this.col(table).doc(key).get(), 15000, t('Your library took too long to answer.'));
     return snap.exists ? clone(snap.data()) : null;
   }
 
@@ -54,7 +55,7 @@ export class CloudBackend {
 
   async where(table, field, value) {
     const snap = await withTimeout(this.col(table).where(field, '==', value).limit(PAGE).get(), 20000,
-      'Your library took too long to answer.');
+      t('Your library took too long to answer.'));
     return snap.docs.map((d) => clone(d.data()));
   }
 

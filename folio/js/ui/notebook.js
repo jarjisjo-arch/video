@@ -10,6 +10,9 @@ import { toast, confirmDialog, openMenu } from './overlay.js';
 import { notesMarkdown } from '../export.js';
 import { saveBlob, canSaveFiles } from '../platform.js';
 import { fold, fmtShortDate, plural } from '../util.js';
+import { t } from '../i18n.js';
+
+const ONLY = { yellow: 'Only yellow highlights', green: 'Only green highlights', blue: 'Only blue highlights', pink: 'Only pink highlights', purple: 'Only purple highlights' };
 
 let presetBook = null;
 
@@ -76,7 +79,7 @@ export function Notebook() {
   useEffect(() => {
     let alive = true;
     getAllNotes().then((n) => { if (alive) { setNotes(n); setError(''); } })
-      .catch(() => { if (alive) setError('Your notes couldn’t be loaded. Check your connection and try again.'); });
+      .catch(() => { if (alive) setError(t('Your notes couldn’t be loaded. Check your connection and try again.')); });
     return () => { alive = false; };
   }, [s.notesRev]);
 
@@ -113,33 +116,34 @@ export function Notebook() {
   const refresh = () => getAllNotes().then(setNotes).catch(() => {});
   const edit = (n) => openNoteEditor(n, {
     onSave: async (x) => { await saveNote(x); refresh(); },
-    onDelete: async (x) => { await deleteNote(x.id); refresh(); toast('Highlight deleted'); },
+    onDelete: async (x) => { await deleteNote(x.id); refresh(); toast(t('Highlight deleted')); },
   });
   const remove = async (n) => {
-    const ok = await confirmDialog({ title: n.kind === 'bookmark' ? 'Remove this bookmark?' : 'Delete this highlight?', message: n.note ? 'Its note will be deleted too.' : '', confirmLabel: n.kind === 'bookmark' ? 'Remove' : 'Delete', danger: true });
+    const ok = await confirmDialog({ title: t(n.kind === 'bookmark' ? 'Remove this bookmark?' : 'Delete this highlight?'), message: n.note ? t('Its note will be deleted too.') : '', confirmLabel: t(n.kind === 'bookmark' ? 'Remove' : 'Delete'), danger: true });
     if (!ok) return;
     await deleteNote(n.id);
     refresh();
   };
   const copy = async (n) => {
     const b = s.books.get(n.bookId);
-    const text = `“${n.text}”\n— ${b?.title || ''}${b?.author ? `, ${b.author}` : ''}, page ${n.page}${n.note ? `\n\nNote: ${n.note}` : ''}`;
-    try { await navigator.clipboard.writeText(text); toast('Copied with its source'); } catch { toast('Copying isn’t allowed here.'); }
+    const source = [b?.title, b?.author].filter(Boolean).join(t(', '));
+    const text = `${t('“{text}”', { text: n.text })}\n— ${source}${t(', page {page}', { page: n.page })}${n.note ? `\n\n${t('Note: {note}', { note: n.note })}` : ''}`;
+    try { await navigator.clipboard.writeText(text); toast(t('Copied with its source')); } catch { toast(t('Copying isn’t allowed here.')); }
   };
   const exportAll = async () => {
     const ids = bookId === 'all' ? orderedBooks : [bookId];
-    if (!ids.length) { toast('Nothing to export yet.'); return; }
+    if (!ids.length) { toast(t('Nothing to export yet.')); return; }
     const parts = ids.map((id) => notesMarkdown(s.books.get(id), all.filter((n) => n.bookId === id)));
-    const name = ids.length === 1 ? `${s.books.get(ids[0]).title} – notes.md` : 'Folio notebook.md';
+    const name = ids.length === 1 ? t('{title} – notes.md', { title: s.books.get(ids[0]).title }) : t('Folio notebook.md');
     try {
       const ok = await saveBlob(new Blob([parts.join('\n---\n\n')], { type: 'text/markdown' }), name.replace(/[\\/:*?"<>|]/g, ' '));
-      if (ok) toast('Notebook exported', { kind: 'ok' });
+      if (ok) toast(t('Notebook exported'), { kind: 'ok' });
     } catch (e) { toast(e.message, { kind: 'error' }); }
   };
 
   const toggleColor = (c) => setColors((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
   const bookMenu = (e) => openMenu(e.currentTarget, [
-    { label: 'All books', checked: bookId === 'all', onSelect: () => setBookId('all') },
+    { label: t('All books'), checked: bookId === 'all', onSelect: () => setBookId('all') },
     ...booksWithNotes.map((b) => ({ label: b.title, checked: bookId === b.id, onSelect: () => setBookId(b.id) })),
   ], { align: 'start' });
   const currentBook = bookId !== 'all' ? s.books.get(bookId) : null;
@@ -149,11 +153,11 @@ export function Notebook() {
       <div class="band">
       <header class="page-head">
         <div class="page-titles">
-          <h1 class="page-title">Notebook</h1>
-          <p class="page-sub">${notes ? `${plural(counts.highlights, 'highlight')} · ${plural(counts.notes, 'note')} · ${plural(counts.bookmarks, 'bookmark')}` : 'Loading…'}</p>
+          <h1 class="page-title">${t('Notebook')}</h1>
+          <p class="page-sub">${notes ? `${plural(counts.highlights, 'highlight')} · ${plural(counts.notes, 'note')} · ${plural(counts.bookmarks, 'bookmark')}` : t('Loading…')}</p>
         </div>
         <div class="page-actions">
-          ${canSaveFiles() && all.length ? html`<button class="btn" type="button" onClick=${exportAll}><${Icon} name="download" /><span>Export</span></button>` : null}
+          ${canSaveFiles() && all.length ? html`<button class="btn" type="button" onClick=${exportAll}><${Icon} name="download" /><span>${t('Export')}</span></button>` : null}
         </div>
       </header>
       </div>
@@ -164,20 +168,20 @@ export function Notebook() {
         <div class="nb-tools">
           <div class="searchbar open">
             <${Icon} name="search" />
-            <input id="notebook-search" class="search-input" type="search" placeholder="Search your highlights and notes" value=${query}
+            <input id="notebook-search" class="search-input" type="search" placeholder=${t('Search your highlights and notes')} value=${query}
               onInput=${(e) => setQuery(e.currentTarget.value)} />
           </div>
           <div class="nb-filters">
-            <div class="chips nb-chips" role="toolbar" aria-label="Show">
+            <div class="chips nb-chips" role="toolbar" aria-label=${t('Show')}>
               ${[['all', 'Everything'], ['highlights', 'Highlights'], ['notes', 'With notes'], ['bookmarks', 'Bookmarks']].map(([id, label]) => html`
-                <button key=${id} type="button" class=${'chip' + (kind === id ? ' on' : '')} aria-pressed=${String(kind === id)} onClick=${() => setKind(id)}>${label}</button>`)}
+                <button key=${id} type="button" class=${'chip' + (kind === id ? ' on' : '')} aria-pressed=${String(kind === id)} onClick=${() => setKind(id)}>${t(label)}</button>`)}
               <button type="button" class=${'chip' + (bookId !== 'all' ? ' on' : '')} onClick=${bookMenu}>
-                <${Icon} name="book" /><span class="chip-book">${currentBook ? currentBook.title : 'All books'}</span><${Icon} name="chevron-down" />
+                <${Icon} name="book" /><span class="chip-book" dir="auto">${currentBook ? currentBook.title : t('All books')}</span><${Icon} name="chevron-down" />
               </button>
             </div>
-            <div class="nb-colors" role="group" aria-label="Filter by color">
+            <div class="nb-colors" role="group" aria-label=${t('Filter by color')}>
               ${HL_COLORS.map((c) => html`<button key=${c.id} type="button" class=${'dot dot-' + c.id + (colors.includes(c.id) ? ' on' : '')}
-                aria-pressed=${String(colors.includes(c.id))} aria-label=${`Only ${c.label.toLowerCase()} highlights`} onClick=${() => toggleColor(c.id)}></button>`)}
+                aria-pressed=${String(colors.includes(c.id))} aria-label=${t(ONLY[c.id] || ONLY.yellow)} onClick=${() => toggleColor(c.id)}></button>`)}
             </div>
           </div>
         </div>` : null}
@@ -185,12 +189,12 @@ export function Notebook() {
       ${notes && !all.length ? html`
         <section class="empty nb-empty">
           <div class="empty-art" aria-hidden="true">${NOTEBOOK_ART}</div>
-          <h2 class="empty-title">Your notebook is empty</h2>
-          <p class="empty-text">While reading, select some text and pick a color to highlight it, or add a note. Tap the ribbon to bookmark a page. Everything you mark shows up here, ready to search and export.</p>
+          <h2 class="empty-title">${t('Your notebook is empty')}</h2>
+          <p class="empty-text">${t('While reading, select some text and pick a color to highlight it, or add a note. Tap the ribbon to bookmark a page. Everything you mark shows up here, ready to search and export.')}</p>
         </section>` : null}
 
-      ${all.length && !list.length ? html`<div class="empty-small"><p>Nothing matches these filters.</p>
-        <button class="btn" type="button" onClick=${() => { setKind('all'); setColors([]); setBookId('all'); setQuery(''); }}>Clear filters</button></div>` : null}
+      ${all.length && !list.length ? html`<div class="empty-small"><p>${t('Nothing matches these filters.')}</p>
+        <button class="btn" type="button" onClick=${() => { setKind('all'); setColors([]); setBookId('all'); setQuery(''); }}>${t('Clear filters')}</button></div>` : null}
 
       ${orderedBooks.map((id) => {
         const b = s.books.get(id);
@@ -198,9 +202,9 @@ export function Notebook() {
         return html`
           <section key=${id} class="nb-book" aria-label=${b.title}>
             <header class="nb-book-head">
-              <button class="nb-book-cover" type="button" onClick=${() => openBook(id)} aria-label=${`Open ${b.title}`}><${Cover} book=${b} size="sm" /></button>
+              <button class="nb-book-cover" type="button" onClick=${() => openBook(id)} aria-label=${t('Open {title}', { title: b.title })}><${Cover} book=${b} size="sm" /></button>
               <div class="nb-book-text">
-                <h2>${b.title}</h2>
+                <h2 dir="auto">${b.title}</h2>
                 <p>${b.author ? `${b.author} · ` : ''}${plural(items.length, 'item')}</p>
               </div>
             </header>
@@ -209,15 +213,15 @@ export function Notebook() {
                 <li key=${n.id} class=${'nb-item ' + (n.kind === 'bookmark' ? 'nb-mark' : 'hlc-' + (n.color || 'yellow'))}>
                   <button class="nb-main" type="button" onClick=${() => openBookAt(id, n.page)}>
                     ${n.kind === 'bookmark'
-                      ? html`<span class="nb-bm"><${Icon} name="bookmark-fill" /><span>Bookmark</span>${n.label ? html`<span class="nb-bm-label">${n.label}</span>` : null}</span>`
-                      : html`<span class="nb-quote">${n.text}</span>`}
-                    ${n.note ? html`<span class="nb-note"><${Icon} name="note" />${n.note}</span>` : null}
-                    <span class="nb-meta">Page ${n.page}${n.chapter ? ` · ${n.chapter}` : ''} · ${fmtShortDate(n.createdAt)}</span>
+                      ? html`<span class="nb-bm"><${Icon} name="bookmark-fill" /><span>${t('Bookmark')}</span>${n.label ? html`<span class="nb-bm-label" dir="auto">${n.label}</span>` : null}</span>`
+                      : html`<span class="nb-quote" dir="auto">${n.text}</span>`}
+                    ${n.note ? html`<span class="nb-note"><${Icon} name="note" /><span dir="auto">${n.note}</span></span>` : null}
+                    <span class="nb-meta">${t('Page {page}', { page: n.page })}${n.chapter ? html` · <bdi>${n.chapter}</bdi>` : ''} · ${fmtShortDate(n.createdAt)}</span>
                   </button>
                   <div class="nb-actions">
-                    ${n.kind === 'highlight' ? html`<button class="icon-btn sm" type="button" aria-label=${n.note ? 'Edit note' : 'Add a note'} onClick=${() => edit(n)}><${Icon} name="pencil" /></button>
-                      <button class="icon-btn sm" type="button" aria-label="Copy with source" onClick=${() => copy(n)}><${Icon} name="copy" /></button>` : null}
-                    <button class="icon-btn sm" type="button" aria-label="Delete" onClick=${() => remove(n)}><${Icon} name="trash" /></button>
+                    ${n.kind === 'highlight' ? html`<button class="icon-btn sm" type="button" aria-label=${t(n.note ? 'Edit note' : 'Add a note')} onClick=${() => edit(n)}><${Icon} name="pencil" /></button>
+                      <button class="icon-btn sm" type="button" aria-label=${t('Copy with source')} onClick=${() => copy(n)}><${Icon} name="copy" /></button>` : null}
+                    <button class="icon-btn sm" type="button" aria-label=${t('Delete')} onClick=${() => remove(n)}><${Icon} name="trash" /></button>
                   </div>
                 </li>`)}
             </ul>

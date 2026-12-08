@@ -4,6 +4,8 @@
 // passes on PDFs that other apps open with Folio, and reports the back button.
 // In a browser none of this runs.
 
+import { t, getLang } from './i18n.js';
+
 const cap = globalThis.Capacitor;
 export const isNativeApp = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
 
@@ -45,18 +47,20 @@ export async function nativeSave(blob, filename) {
 
 // ---- read aloud -----------------------------------------------------------------------
 
-let languageNames = null;
+// Voice languages are named in Folio's own language.
+const languageNames = new Map();
 function languageName(tag) {
   try {
-    languageNames ||= new Intl.DisplayNames([navigator.language || 'en'], { type: 'language' });
-    return languageNames.of(tag) || tag;
+    const ui = getLang();
+    if (!languageNames.has(ui)) languageNames.set(ui, new Intl.DisplayNames([ui], { type: 'language' }));
+    return languageNames.get(ui).of(tag) || tag;
   } catch { return tag; }
 }
 
 // Android voice ids look like "en-us-x-iob-local" or "en-US-language".
 function voiceLabel(v) {
   const code = /-x-([a-z0-9]+)-/i.exec(v.id)?.[1] || (/-language$/i.test(v.id) ? '' : v.id);
-  return [languageName(v.lang), code && code.toUpperCase(), v.network && 'online'].filter(Boolean).join(' · ');
+  return [languageName(v.lang), code && code.toUpperCase(), v.network && t('online')].filter(Boolean).join(' · ');
 }
 
 export const nativeTts = {

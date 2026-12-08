@@ -8,15 +8,20 @@ import { aggregate } from '../stats.js';
 import { Cover } from './books.js';
 import { openBook } from './app.js';
 import { Segmented, Sheet, pushOverlay } from './overlay.js';
-import { StreakPill, Flame, Ring, WeekRow, openStreak, useStreak } from './streak.js';
-import { milestoneName } from '../streak.js';
+import { StreakPill, Star, Ring, WeekRow, openStreak, useStreak } from './streak.js';
+import { milestoneName, daysStreak } from '../streak.js';
 import { dayKey, addDays, parseDay, fmtDuration, plural, clamp } from '../util.js';
+import { t, tn, tc, getLang, dateFmt, numFmt } from '../i18n.js';
 
-const nf = new Intl.NumberFormat();
-const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
-const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-const monthFmt = new Intl.DateTimeFormat(undefined, { month: 'short' });
-const monthYearFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+// Dates and numbers in the interface language. Arabic has no short weekday or month names,
+// so its charts use the one-letter weekdays (as Arabic calendars do) and whole month names.
+const nf = () => numFmt();
+const isAr = () => getLang() === 'ar';
+const weekdayTick = (d) => (isAr() ? dateFmt({ weekday: 'narrow' }).format(d) : dateFmt({ weekday: 'short' }).format(d).slice(0, 3));
+const monthTick = (d) => (isAr() ? dateFmt({ month: 'long' }).format(d) : dateFmt({ month: 'short' }).format(d).slice(0, 3));
+const dayTitle = (d) => dateFmt({ weekday: 'short', month: 'short', day: 'numeric' }).format(d);
+const monthYear = (d) => dateFmt({ month: 'long', year: 'numeric' }).format(d);
+const minLabel = (n) => t('{n} min', { n });
 
 const mins = (ms) => Math.round((ms || 0) / 60000);
 
@@ -42,7 +47,7 @@ function niceMax(v) {
 
 // ---- charts -------------------------------------------------------------------------------
 
-function BarChart({ data, goal, label, unit = 'min', height = 190 }) {
+function BarChart({ data, goal, label, colLabel, height = 190 }) {
   const ref = useRef(null);
   const width = useWidth(ref);
   const [tip, setTip] = useState(null);
@@ -61,6 +66,16 @@ function BarChart({ data, goal, label, unit = 'min', height = 190 }) {
     const top = m.t + ph - h;
     return `M${x},${m.t + ph}V${top + r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top + r}V${m.t + ph}Z`;
   };
+  // x labels that would run into the one before are left out (long month names, narrow phones)
+  let lastEnd = -Infinity;
+  const shown = data.map((d, i) => {
+    if (!d.tick) return false;
+    const cx = m.l + band * i + band / 2;
+    const half = (String(d.tick).length * 6.4 + 6) / 2;
+    if (cx - half < lastEnd) return false;
+    lastEnd = cx + half;
+    return true;
+  });
   const show = (d, i, el) => {
     const x = m.l + band * i + band / 2;
     setTip({ x, y: y(d.value), d });
@@ -70,10 +85,10 @@ function BarChart({ data, goal, label, unit = 'min', height = 190 }) {
     <div class="chart" ref=${ref}>
       ${width ? html`
         <svg class="chart-svg" width=${width} height=${height} role="img" aria-label=${label}>
-          ${ticks.map((t) => html`
-            <g key=${t}>
-              <line class="grid" x1=${m.l} x2=${width - m.r} y1=${y(t)} y2=${y(t)} />
-              <text class="tick" x=${m.l - 6} y=${y(t) + 4} text-anchor="end">${nf.format(t)}</text>
+          ${ticks.map((tv) => html`
+            <g key=${tv}>
+              <line class="grid" x1=${m.l} x2=${width - m.r} y1=${y(tv)} y2=${y(tv)} />
+              <text class="tick" x=${m.l - 6} y=${y(tv) + 4} text-anchor="end">${nf().format(tv)}</text>
             </g>`)}
           ${data.map((d, i) => {
             const x = m.l + band * i + (band - bw) / 2;
@@ -81,28 +96,28 @@ function BarChart({ data, goal, label, unit = 'min', height = 190 }) {
               <g key=${d.key} class=${'bar-g' + (tip?.d.key === d.key ? ' on' : '') + (d.today ? ' today' : '')}>
                 <path class="bar" d=${bar(x, d.value)} />
                 <rect class="hit" x=${m.l + band * i} y=${m.t} width=${band} height=${ph} tabindex="0"
-                  aria-label=${`${d.title}: ${d.value} ${unit}`}
+                  aria-label=${`${d.title}: ${d.display ?? minLabel(d.value)}`}
                   onPointerEnter=${() => show(d, i)} onFocus=${() => show(d, i)}
                   onPointerLeave=${() => setTip(null)} onBlur=${() => setTip(null)} />
-                ${d.tick ? html`<text class="tick tick-x" x=${m.l + band * i + band / 2} y=${height - 8} text-anchor="middle">${d.tick}</text>` : null}
+                ${shown[i] ? html`<text class="tick tick-x" x=${m.l + band * i + band / 2} y=${height - 8} text-anchor="middle">${d.tick}</text>` : null}
               </g>`;
           })}
           ${goal ? html`
             <g class="goal">
               <line x1=${m.l} x2=${width - m.r} y1=${y(goal)} y2=${y(goal)} />
-              <text x=${width - m.r} y=${y(goal) - 5} text-anchor="end">Goal ${goal} ${unit}</text>
+              <text x=${width - m.r} y=${y(goal) - 5} text-anchor="end">${t('Goal {value}', { value: minLabel(goal) })}</text>
             </g>` : null}
         </svg>` : null}
       ${tip ? html`
         <div class="chart-tip" style=${`left:${clamp(tip.x, 60, width - 60)}px;top:${Math.max(0, tip.y - 8)}px`}>
-          <strong>${tip.d.display ?? `${tip.d.value} ${unit}`}</strong><span>${tip.d.title}</span>
+          <strong>${tip.d.display ?? minLabel(tip.d.value)}</strong><span>${tip.d.title}</span>
         </div>` : null}
     </div>
     <details class="chart-table">
-      <summary>Show as a table</summary>
+      <summary>${t('Show as a table')}</summary>
       <table>
-        <thead><tr><th scope="col">Day</th><th scope="col">Reading</th></tr></thead>
-        <tbody>${data.map((d) => html`<tr key=${d.key}><td>${d.title}</td><td>${d.display ?? `${d.value} ${unit}`}</td></tr>`)}</tbody>
+        <thead><tr><th scope="col">${colLabel || t('Day')}</th><th scope="col">${t('Reading')}</th></tr></thead>
+        <tbody>${data.map((d) => html`<tr key=${d.key}><td>${d.title}</td><td>${d.display ?? minLabel(d.value)}</td></tr>`)}</tbody>
       </table>
     </details>`;
 }
@@ -138,7 +153,7 @@ function Heatmap({ byDay, goal, frozen = new Set() }) {
       const ms = byDay.get(key)?.ms || 0;
       if (ms >= 60000) readDays++;
       cells.push({ c, r, key, d, ms, lv: level(ms) });
-      if (d.getDate() === 1) months.push({ c, label: monthFmt.format(d) });
+      if (d.getDate() === 1) months.push({ c, label: monthTick(d) });
     }
   }
   const step = size + gap;
@@ -147,9 +162,9 @@ function Heatmap({ byDay, goal, frozen = new Set() }) {
     <div class="heat" ref=${ref}>
       ${width ? html`
         <svg width=${labelW + cols * step} height=${h} role="img"
-          aria-label=${`Reading calendar for the last ${cols} weeks: you read on ${readDays} days.`}>
+          aria-label=${t('Reading calendar for the last {weeks}: you read on {days}.', { weeks: plural(cols, 'week', { object: true }), days: plural(readDays, 'day', { object: true }) })}>
           ${months.map((mo) => html`<text key=${mo.c} class="tick" x=${labelW + mo.c * step} y="11">${mo.label}</text>`)}
-          ${[0, 2, 4].map((r) => html`<text key=${r} class="tick" x="0" y=${18 + r * step + size - 2}>${weekdayFmt.format(addDays(start, r)).slice(0, 3)}</text>`)}
+          ${[0, 2, 4].map((r) => html`<text key=${r} class="tick" x="0" y=${18 + r * step + size - 2}>${weekdayTick(addDays(start, r))}</text>`)}
           ${cells.map((cl) => html`
             <rect key=${cl.key} class=${'cell lv' + cl.lv + (cl.key === dayKey(today) ? ' is-today' : '') + (!cl.lv && frozen.has(cl.key) ? ' is-frozen' : '')}
               x=${labelW + cl.c * step} y=${18 + cl.r * step} width=${size} height=${size} rx="3"
@@ -157,10 +172,10 @@ function Heatmap({ byDay, goal, frozen = new Set() }) {
               onPointerLeave=${() => setTip(null)} />`)}
         </svg>` : null}
       ${tip ? html`<div class="chart-tip" style=${`left:${clamp(tip.x, 70, width - 70)}px;top:${tip.y - 6}px`}>
-          <strong>${tip.cl.ms ? fmtDuration(tip.cl.ms) : frozen.has(tip.cl.key) ? 'Streak freeze' : 'No reading'}</strong><span>${dayFmt.format(tip.cl.d)}</span></div>` : null}
+          <strong>${tip.cl.ms ? fmtDuration(tip.cl.ms) : t(frozen.has(tip.cl.key) ? 'Streak freeze' : 'No reading')}</strong><span>${dayTitle(tip.cl.d)}</span></div>` : null}
       <div class="heat-legend" aria-hidden="true">
-        <span>Less</span>${[0, 1, 2, 3, 4].map((l) => html`<i key=${l} class=${'cell-key lv' + l}></i>`)}<span>More</span>
-        <span class="heat-note">Darkest means at least twice your daily goal</span>
+        <span>${tc('legend', 'Less')}</span>${[0, 1, 2, 3, 4].map((l) => html`<i key=${l} class=${'cell-key lv' + l}></i>`)}<span>${tc('legend', 'More')}</span>
+        <span class="heat-note">${t('Darkest means at least twice your daily goal')}</span>
       </div>
     </div>`;
 }
@@ -191,26 +206,26 @@ function GoalsSheet({ close }) {
   const [yearly, setYearly] = useState(g.yearlyBooks);
   const save = () => { setSettings({ goals: { dailyMinutes: daily, yearlyBooks: yearly } }); close(); };
   return html`
-    <${Sheet} title="Reading goals" size="sm" onClose=${close}
-      footer=${html`<button class="btn" type="button" onClick=${close}>Cancel</button><button class="btn btn-primary" type="button" onClick=${save}>Save goals</button>`}>
+    <${Sheet} title=${t('Reading goals')} size="sm" onClose=${close}
+      footer=${html`<button class="btn" type="button" onClick=${close}>${t('Cancel')}</button><button class="btn btn-primary" type="button" onClick=${save}>${t('Save goals')}</button>`}>
       <div class="goal-edit">
         <div class="stepper-row">
-          <span>Minutes a day</span>
+          <span>${t('Minutes a day')}</span>
           <div class="stepper">
-            <button class="icon-btn sm" type="button" aria-label="Fewer minutes" onClick=${() => setDaily(clamp(daily - 5, 5, 300))}><${Icon} name="minus" /></button>
+            <button class="icon-btn sm" type="button" aria-label=${t('Fewer minutes')} onClick=${() => setDaily(clamp(daily - 5, 5, 300))}><${Icon} name="minus" /></button>
             <output>${daily}</output>
-            <button class="icon-btn sm" type="button" aria-label="More minutes" onClick=${() => setDaily(clamp(daily + 5, 5, 300))}><${Icon} name="plus" /></button>
+            <button class="icon-btn sm" type="button" aria-label=${t('More minutes')} onClick=${() => setDaily(clamp(daily + 5, 5, 300))}><${Icon} name="plus" /></button>
           </div>
         </div>
         <div class="stepper-row">
-          <span>Books this year</span>
+          <span>${t('Books this year')}</span>
           <div class="stepper">
-            <button class="icon-btn sm" type="button" aria-label="Fewer books" onClick=${() => setYearly(clamp(yearly - 1, 1, 365))}><${Icon} name="minus" /></button>
+            <button class="icon-btn sm" type="button" aria-label=${t('Fewer books')} onClick=${() => setYearly(clamp(yearly - 1, 1, 365))}><${Icon} name="minus" /></button>
             <output>${yearly}</output>
-            <button class="icon-btn sm" type="button" aria-label="More books" onClick=${() => setYearly(clamp(yearly + 1, 1, 365))}><${Icon} name="plus" /></button>
+            <button class="icon-btn sm" type="button" aria-label=${t('More books')} onClick=${() => setYearly(clamp(yearly + 1, 1, 365))}><${Icon} name="plus" /></button>
           </div>
         </div>
-        <p class="disp-hint">Your streak counts a day once you read for ${state.settings.goals.streakMinutes || 5} minutes. Change it from the streak flame.</p>
+        <p class="disp-hint">${t('Your streak counts a day once you read for {time}. Change it from the streak star.', { time: plural(state.settings.goals.streakMinutes || 5, 'minute', { object: true }) })}</p>
       </div>
     </${Sheet}>`;
 }
@@ -259,7 +274,9 @@ export function Stats() {
   const prev = sumRange(prevFrom, addDays(from, -1));
   const finishedInRange = books.filter((b) => b.status === 'finished' && b.finishedAt >= from.getTime()).length;
   const delta = prev.ms > 0 ? Math.round(((cur.ms - prev.ms) / prev.ms) * 100) : null;
-  const rangeName = range === 'week' ? 'the 7 days before' : range === 'month' ? 'the 30 days before' : 'the year before';
+  const vsText = range === 'week' ? '{change} vs the 7 days before' : range === 'month' ? '{change} vs the 30 days before' : '{change} vs the year before';
+  // the change stays left to right ("+12%") inside Arabic text
+  const change = delta === null ? '' : `\u2066${delta >= 0 ? '+' : '−'}${Math.abs(delta)}%\u2069`;
 
   let chart;
   if (range === 'year') {
@@ -271,7 +288,7 @@ export function Stats() {
         const dd = parseDay(k);
         if (dd.getFullYear() === d.getFullYear() && dd.getMonth() === d.getMonth()) ms += rec.ms;
       }
-      chart.push({ key: `${d.getFullYear()}-${d.getMonth()}`, value: mins(ms), display: fmtDuration(ms), title: monthYearFmt.format(d), tick: monthFmt.format(d).slice(0, 3) });
+      chart.push({ key: `${d.getFullYear()}-${d.getMonth()}`, value: mins(ms), display: fmtDuration(ms), title: monthYear(d), tick: monthTick(d) });
     }
   } else {
     chart = [];
@@ -279,102 +296,107 @@ export function Stats() {
       const d = addDays(today, -i);
       const k = dayKey(d);
       const ms = byDay.get(k)?.ms || 0;
-      const tick = range === 'week' ? weekdayFmt.format(d) : (d.getDate() === 1 || i % 5 === 0 ? String(d.getDate()) : '');
-      chart.push({ key: k, value: mins(ms), display: fmtDuration(ms), title: dayFmt.format(d), tick, today: i === 0 });
+      const tick = range === 'week' ? weekdayTick(d) : (d.getDate() === 1 || i % 5 === 0 ? String(d.getDate()) : '');
+      chart.push({ key: k, value: mins(ms), display: fmtDuration(ms), title: dayTitle(d), tick, today: i === 0 });
     }
   }
   const top = Object.entries(cur.perBook).map(([id, ms]) => ({ book: s.books.get(id), ms })).filter((x) => x.book && x.ms >= 60000)
     .sort((a, b) => b.ms - a.ms).slice(0, 5);
   const topMax = top[0]?.ms || 1;
   const anyReading = days && [...byDay.values()].some((d) => d.ms > 0);
+  const todayMin = mins(todayMs);
+  const goalMinutes = plural(goal, 'minute', { object: true });
+  const chartTitle = t(range === 'year' ? 'Time read per month' : 'Minutes read per day');
 
   return html`
     <div class="view stats">
       <div class="band">
       <header class="page-head">
         <div class="page-titles">
-          <h1 class="page-title">Stats</h1>
-          <p class="page-sub">${anyReading ? 'Time is counted while a book is open and you’re reading.' : 'Your reading time, streaks and goals.'}</p>
+          <h1 class="page-title">${t('Stats')}</h1>
+          <p class="page-sub">${t(anyReading ? 'Time is counted while a book is open and you’re reading.' : 'Your reading time, streaks and goals.')}</p>
         </div>
-        <div class="page-actions"><${StreakPill} /><button class="btn" type="button" onClick=${openGoals}><${Icon} name="target" /><span>Goals</span></button></div>
+        <div class="page-actions"><${StreakPill} /><button class="btn" type="button" onClick=${openGoals}><${Icon} name="target" /><span>${t('Goals')}</span></button></div>
       </header>
       </div>
 
       <div class="stats-top">
-        <section class="card-panel ring-card" aria-label="Today">
-          <${Ring} value=${mins(todayMs)} max=${goal} size=${200} stroke=${15} cls="ring-xl"
-            label=${`Today: ${mins(todayMs)} of ${goal} minutes`}>
-            <span class="eyebrow">Today</span>
-            <strong class="ring-num">${mins(todayMs)}</strong>
-            <span class="ring-of">of ${goal} minutes</span>
+        <section class="card-panel ring-card" aria-label=${t('Today')}>
+          <${Ring} value=${todayMin} max=${goal} size=${200} stroke=${15} cls="ring-xl"
+            label=${t('Today: {done} of {goal}', { done: todayMin, goal: goalMinutes })}>
+            <span class="eyebrow">${t('Today')}</span>
+            <strong class="ring-num">${todayMin}</strong>
+            <span class="ring-of">${t('of {goal}', { goal: goalMinutes })}</span>
           </${Ring}>
-          <p class="card-note ring-note">${mins(todayMs) >= goal ? html`<strong>Daily goal reached.</strong> ${fmtDuration(todayMs)} today.` : `${goal - mins(todayMs)} min to your ${goal}-minute goal.`}</p>
+          <p class="card-note ring-note">${todayMin >= goal
+            ? html`<strong>${t('Daily goal reached.')}</strong> ${t('{time} today.', { time: fmtDuration(todayMs, { object: true }) })}`
+            : t('{left} min to your {goal}-minute goal.', { left: goal - todayMin, goal, leftT: plural(goal - todayMin, 'minute'), goalT: plural(goal, 'minute') })}</p>
         </section>
 
-        <section class="card-panel streak-panel" aria-label="Reading streak">
+        <section class="card-panel streak-panel" aria-label=${t('Reading streak')}>
           ${streak ? html`
-            <button class="sp-main" type="button" onClick=${openStreak} aria-label=${`${plural(streak.current, 'day')} reading streak. Open streak details.`}>
-              <${Flame} state=${streak.todayDone ? 'lit' : 'off'} size=${58} />
-              <span class="sp-count"><strong>${streak.current}</strong><span>day streak</span></span>
-              <${Icon} name="chevron-right" />
+            <button class="sp-main" type="button" onClick=${openStreak} aria-label=${t('{streak}. Open streak details.', { streak: daysStreak(streak.current) })}>
+              <${Star} state=${streak.current ? 'lit' : 'off'} size=${58} cls=${streak.todayDone ? 'shine' : ''} />
+              <span class="sp-count"><strong>${streak.current}</strong><span>${t('day streak')}</span></span>
+              <${Icon} name="chevron-right" class="icon-dir" />
             </button>
             <${WeekRow} week=${streak.week} />
             <dl class="sp-facts">
-              <div><dt>Longest</dt><dd>${plural(streak.longest, 'day')}</dd></div>
-              <div><dt>Freezes</dt><dd><${Icon} name="snowflake" />${streak.freezes}</dd></div>
-              <div><dt>Next</dt><dd>${milestoneName(streak.next)}</dd></div>
-            </dl>` : html`<p class="card-note">Loading…</p>`}
+              <div><dt>${t('Longest')}</dt><dd>${plural(streak.longest, 'day')}</dd></div>
+              <div><dt>${t('Freezes')}</dt><dd><${Icon} name="snowflake" />${streak.freezes}</dd></div>
+              <div><dt>${tc('milestone', 'Next')}</dt><dd>${milestoneName(streak.next)}</dd></div>
+            </dl>` : html`<p class="card-note">${t('Loading…')}</p>`}
         </section>
 
-        <section class="card-panel year-card" aria-label=${`${year} reading goal`}>
-          <p class="eyebrow">${year} goal</p>
-          <p class="year-fig"><strong>${finishedThisYear.length}</strong> of ${plural(yearlyGoal, 'book')} finished</p>
-          <${Meter} value=${finishedThisYear.length} max=${yearlyGoal} label="Books finished against your yearly goal" />
+        <section class="card-panel year-card" aria-label=${t('{year} reading goal', { year })}>
+          <p class="eyebrow">${t('{year} goal', { year })}</p>
+          <p class="year-fig">${tn('{done} of {goal} finished', { done: html`<strong>${finishedThisYear.length}</strong>`, goal: plural(yearlyGoal, 'book', { object: true }) })}</p>
+          <${Meter} value=${finishedThisYear.length} max=${yearlyGoal} label=${t('Books finished against your yearly goal')} />
           ${finishedThisYear.length ? html`
             <div class="finished-row">
               ${finishedThisYear.slice(0, 8).map((b) => html`<button key=${b.id} type="button" class="finished-cover" title=${b.title} onClick=${() => openBook(b.id)}><${Cover} book=${b} size="sm" /></button>`)}
               ${finishedThisYear.length > 8 ? html`<span class="more-n">+${finishedThisYear.length - 8}</span>` : null}
-            </div>` : html`<p class="card-note">Books you mark as finished this year show up here.</p>`}
+            </div>` : html`<p class="card-note">${t('Books you mark as finished this year show up here.')}</p>`}
         </section>
       </div>
 
-      <section class="card-panel" aria-label="Reading calendar">
-        <h2 class="panel-title">Reading calendar</h2>
-        ${days ? html`<${Heatmap} byDay=${byDay} goal=${goal} frozen=${streak?.frozen} />` : html`<p class="card-note">Loading…</p>`}
+      <section class="card-panel" aria-label=${t('Reading calendar')}>
+        <h2 class="panel-title">${t('Reading calendar')}</h2>
+        ${days ? html`<${Heatmap} byDay=${byDay} goal=${goal} frozen=${streak?.frozen} />` : html`<p class="card-note">${t('Loading…')}</p>`}
       </section>
 
       <div class="range-row">
-        <${Segmented} label="Time range" value=${range} onChange=${setRange}
-          options=${[{ value: 'week', label: '7 days' }, { value: 'month', label: '30 days' }, { value: 'year', label: '12 months' }]} />
+        <${Segmented} label=${t('Time range')} value=${range} onChange=${setRange}
+          options=${[{ value: 'week', label: t('7 days') }, { value: 'month', label: t('30 days') }, { value: 'year', label: t('12 months') }]} />
       </div>
 
       <div class="tiles">
-        <${Tile} label="Time read" value=${fmtDuration(cur.ms, { short: true })}
-          delta=${delta !== null ? { dir: delta >= 0 ? 'up' : 'down', text: `${delta >= 0 ? '+' : '−'}${Math.abs(delta)}% vs ${rangeName}` } : null} />
-        <${Tile} label="Pages read" value=${nf.format(cur.pages)} />
-        <${Tile} label="Days with reading" value=${`${cur.active} of ${spanDays}`} />
-        <${Tile} label="Books finished" value=${nf.format(finishedInRange)} />
+        <${Tile} label=${t('Time read')} value=${fmtDuration(cur.ms, { short: true })}
+          delta=${delta !== null ? { dir: delta >= 0 ? 'up' : 'down', text: t(vsText, { change }) } : null} />
+        <${Tile} label=${t('Pages read')} value=${nf().format(cur.pages)} />
+        <${Tile} label=${t('Days with reading')} value=${t('{n} of {total}', { n: cur.active, total: spanDays })} />
+        <${Tile} label=${t('Books finished')} value=${nf().format(finishedInRange)} />
       </div>
 
-      <section class="card-panel" aria-label=${range === 'year' ? 'Time read per month' : 'Minutes read per day'}>
-        <h2 class="panel-title">${range === 'year' ? 'Time read per month' : 'Minutes read per day'}</h2>
+      <section class="card-panel" aria-label=${chartTitle}>
+        <h2 class="panel-title">${chartTitle}</h2>
         ${days ? html`<${BarChart} key=${range} data=${chart} goal=${range === 'year' ? 0 : goal}
-            label=${range === 'year' ? 'Time read per month' : 'Minutes read per day'} unit="min" />` : null}
+            label=${chartTitle} colLabel=${t(range === 'year' ? 'Month' : 'Day')} />` : null}
       </section>
 
-      <section class="card-panel" aria-label="Most read">
-        <h2 class="panel-title">Most read</h2>
+      <section class="card-panel" aria-label=${t('Most read')}>
+        <h2 class="panel-title">${t('Most read')}</h2>
         ${top.length ? html`
           <ul class="toplist">
             ${top.map(({ book, ms }) => html`
               <li key=${book.id}>
                 <button class="top-row" type="button" onClick=${() => openBook(book.id)}>
-                  <span class="top-name">${book.title}</span>
+                  <span class="top-name"><bdi>${book.title}</bdi></span>
                   <span class="top-bar"><i style=${`width:${Math.max(2, (ms / topMax) * 100)}%`}></i></span>
                   <span class="top-fig">${fmtDuration(ms, { short: true })}</span>
                 </button>
               </li>`)}
-          </ul>` : html`<p class="card-note">Books you spend time with in this period will be ranked here.</p>`}
+          </ul>` : html`<p class="card-note">${t('Books you spend time with in this period will be ranked here.')}</p>`}
       </section>
     </div>`;
 }

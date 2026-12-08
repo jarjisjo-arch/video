@@ -10,6 +10,12 @@ import { refreshPace } from './stats.js';
 import { startStreaks } from './streak.js';
 import { platform } from './platform.js';
 import { isNativeApp, takeIncomingFiles, onIncomingFiles, onBackButton, exitApp, watchSystemBars } from './native.js';
+import { t, applyLang } from './i18n.js';
+
+// The language Folio spoke last time, until the saved settings are read (App then applies them).
+let lastLang = '';
+try { lastLang = localStorage.getItem('folio-lang') || ''; } catch { /* storage blocked */ }
+applyLang(lastLang || 'auto');
 
 wireBookActions({ openBook, openSheet: openBookSheet, openCover: openCoverEditor });
 onStoreError((msg) => toast(msg, { kind: 'error', duration: 8000 }));
@@ -21,14 +27,14 @@ function showFatal(e) {
   const box = document.createElement('div');
   box.className = 'fatal';
   const h = document.createElement('h1');
-  h.textContent = 'Folio couldn’t start';
+  h.textContent = t('Folio couldn’t start');
   const p = document.createElement('p');
-  p.textContent = 'Something stopped your library from opening. Reload the page to try again.';
+  p.textContent = t('Something stopped your library from opening. Reload the page to try again.');
   const pre = document.createElement('pre');
   pre.textContent = String(e?.message || e);
   const b = document.createElement('button');
   b.className = 'btn btn-primary';
-  b.textContent = 'Reload';
+  b.textContent = t('Reload');
   b.onclick = () => location.reload();
   box.append(h, p, pre, b);
   root.append(box);
@@ -42,7 +48,7 @@ async function registerServiceWorker() {
     await navigator.serviceWorker.register(new URL('sw.js', document.baseURI), { scope: new URL('./', document.baseURI).pathname });
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) return;
-      toast('Folio was updated.', { action: { label: 'Reload', onClick: () => location.reload() }, duration: 0 });
+      toast(t('Folio was updated.'), { action: { label: t('Reload'), onClick: () => location.reload() }, duration: 0 });
     });
   } catch (e) {
     console.warn('Service worker not registered', e);

@@ -8,6 +8,7 @@ import { CLOTHS, TEMPLATES, drawCover, composeAutoCover, cropToCover, clothFor, 
 import { openPdf, renderPageCanvas } from '../pdf.js';
 import { askPasswordFor, pickFiles } from '../importer.js';
 import { canvasToBlob, clamp, loadImage } from '../util.js';
+import { t } from '../i18n.js';
 
 export function openCoverEditor(id) {
   pushOverlay((close) => html`<${CoverEditor} id=${id} close=${close} />`);
@@ -28,27 +29,27 @@ function CoverEditor({ id, close }) {
       const r = await make.current();
       if (!r) {
         setBusy(false);
-        toast(tab === 'photo' ? 'Choose a picture first.' : 'The page is still loading.');
+        toast(t(tab === 'photo' ? 'Choose a picture first.' : 'The page is still loading.'));
         return;
       }
       await setCover(id, r.blob, r.cover);
-      toast('Cover updated', { kind: 'ok' });
+      toast(t('Cover updated'), { kind: 'ok' });
       close();
     } catch (e) {
       console.error(e);
-      toast('The cover couldn’t be saved.', { kind: 'error' });
+      toast(t('The cover couldn’t be saved.'), { kind: 'error' });
       setBusy(false);
     }
   };
 
   return html`
-    <${Sheet} title=${`Cover for “${book.title}”`} size="lg" onClose=${close} cls="cover-sheet"
+    <${Sheet} title=${t('Cover for “{title}”', { title: book.title })} size="lg" onClose=${close} cls="cover-sheet"
       footer=${html`
-        <button class="btn" type="button" onClick=${close}>Cancel</button>
-        <button class="btn btn-primary" type="button" disabled=${busy} onClick=${save}>${busy ? html`<span class="spinner"></span>` : null}<span>Use this cover</span></button>`}>
+        <button class="btn" type="button" onClick=${close}>${t('Cancel')}</button>
+        <button class="btn btn-primary" type="button" disabled=${busy} onClick=${save}>${busy ? html`<span class="spinner"></span>` : null}<span>${t('Use this cover')}</span></button>`}>
       <div class="ce-tabs">
-        <${Segmented} label="Cover source" size="full" value=${tab} onChange=${setTab}
-          options=${[{ value: 'design', label: 'Design', icon: 'palette' }, { value: 'photo', label: 'Photo', icon: 'image' }, { value: 'page', label: 'A page', icon: 'single-page' }]} />
+        <${Segmented} label=${t('Cover source')} size="full" value=${tab} onChange=${setTab}
+          options=${[{ value: 'design', label: t('Design'), icon: 'palette' }, { value: 'photo', label: t('Photo'), icon: 'image' }, { value: 'page', label: t('A page'), icon: 'single-page' }]} />
       </div>
       ${tab === 'design' ? html`<${DesignTab} book=${book} prev=${prev} setMake=${(f) => { make.current = f; }} />` : null}
       ${tab === 'photo' ? html`<${PhotoTab} book=${book} setMake=${(f) => { make.current = f; }} />` : null}
@@ -81,29 +82,29 @@ function DesignTab({ book, prev, setMake }) {
 
   return html`
     <div class="ce-body">
-      <div class="ce-preview"><canvas ref=${ref} width=${COVER_W} height=${COVER_H} aria-label="Cover preview"></canvas></div>
+      <div class="ce-preview"><canvas ref=${ref} width=${COVER_W} height=${COVER_H} aria-label=${t('Cover preview')}></canvas></div>
       <div class="ce-controls">
         <div class="field">
-          <span class="field-label">Style</span>
+          <span class="field-label">${t('Style')}</span>
           <div class="chip-set">
-            ${TEMPLATES.map((t) => html`<button key=${t.id} type="button" class=${'chip' + (template === t.id ? ' on' : '')} aria-pressed=${String(template === t.id)} onClick=${() => setTemplate(t.id)}>${t.label}</button>`)}
+            ${TEMPLATES.map((tp) => html`<button key=${tp.id} type="button" class=${'chip' + (template === tp.id ? ' on' : '')} aria-pressed=${String(template === tp.id)} onClick=${() => setTemplate(tp.id)}>${t(tp.label)}</button>`)}
           </div>
         </div>
         <div class="field">
-          <span class="field-label">Cloth</span>
-          <div class="cloths" role="radiogroup" aria-label="Cloth color">
-            ${CLOTHS.map((c) => html`<button key=${c.id} type="button" role="radio" aria-checked=${String(clothId === c.id)} aria-label=${c.name} title=${c.name}
+          <span class="field-label">${t('Cloth')}</span>
+          <div class="cloths" role="radiogroup" aria-label=${t('Cloth color')}>
+            ${CLOTHS.map((c) => html`<button key=${c.id} type="button" role="radio" aria-checked=${String(clothId === c.id)} aria-label=${t(c.name)} title=${t(c.name)}
               class=${'cloth' + (clothId === c.id ? ' on' : '')} style=${`--c:${c.bg};--a:${c.accent}`} onClick=${() => setCloth(c.id)}></button>`)}
           </div>
         </div>
         <div class="field">
-          <span class="field-label">Lettering</span>
-          <${Segmented} label="Lettering" value=${font} onChange=${setFont} options=${[{ value: 'serif', label: 'Serif' }, { value: 'sans', label: 'Sans' }]} />
+          <span class="field-label">${t('Lettering')}</span>
+          <${Segmented} label=${t('Lettering')} value=${font} onChange=${setFont} options=${[{ value: 'serif', label: t('Serif') }, { value: 'sans', label: t('Sans') }]} />
         </div>
-        <label class="field" for="ce-title"><span class="field-label">Title on the cover</span>
-          <input id="ce-title" class="input" value=${title} onInput=${(e) => setTitle(e.currentTarget.value)} /></label>
-        <label class="field" for="ce-author"><span class="field-label">Author on the cover</span>
-          <input id="ce-author" class="input" value=${author} placeholder="Optional" onInput=${(e) => setAuthor(e.currentTarget.value)} /></label>
+        <label class="field" for="ce-title"><span class="field-label">${t('Title on the cover')}</span>
+          <input id="ce-title" class="input" dir="auto" value=${title} onInput=${(e) => setTitle(e.currentTarget.value)} /></label>
+        <label class="field" for="ce-author"><span class="field-label">${t('Author on the cover')}</span>
+          <input id="ce-author" class="input" dir="auto" value=${author} placeholder=${t('Optional')} onInput=${(e) => setAuthor(e.currentTarget.value)} /></label>
       </div>
     </div>`;
 }
@@ -135,7 +136,7 @@ function PhotoTab({ setMake }) {
       const h = im.naturalHeight * base;
       setView({ x: (FW - w) / 2, y: (FH - h) / 2, w, h, base });
     } catch {
-      toast('That image couldn’t be opened. Try a JPEG or PNG.', { kind: 'error' });
+      toast(t('That image couldn’t be opened. Try a JPEG or PNG.'), { kind: 'error' });
     }
   };
 
@@ -180,8 +181,8 @@ function PhotoTab({ setMake }) {
     return html`
       <div class="ce-empty">
         <div class="ce-frame ce-frame-empty"><${Icon} name="image" size="36" /></div>
-        <p>Use a photo of the printed book, artwork you like, or any picture. You can move and zoom it to fit.</p>
-        <button class="btn btn-primary" type="button" onClick=${choose}><${Icon} name="upload" /><span>Choose a picture</span></button>
+        <p>${t('Use a photo of the printed book, artwork you like, or any picture. You can move and zoom it to fit.')}</p>
+        <button class="btn btn-primary" type="button" onClick=${choose}><${Icon} name="upload" /><span>${t('Choose a picture')}</span></button>
       </div>`;
   }
   return html`
@@ -191,12 +192,12 @@ function PhotoTab({ setMake }) {
           onWheel=${(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); applyZoom(zoom * Math.exp(-e.deltaY / 400), e.clientX - r.left, e.clientY - r.top); }}>
           <img src=${img.src} alt="" draggable="false" style=${`left:${view.x}px;top:${view.y}px;width:${view.w}px;height:${view.h}px`} />
         </div>
-        <p class="ce-hint">Drag to move. Pinch, scroll or use the slider to zoom.</p>
+        <p class="ce-hint">${t('Drag to move. Pinch, scroll or use the slider to zoom.')}</p>
       </div>
       <div class="ce-controls">
-        <label class="slider-row" for="ce-zoom"><${Icon} name="zoom-in" /><span class="slider-label">Zoom</span>
+        <label class="slider-row" for="ce-zoom"><${Icon} name="zoom-in" /><span class="slider-label">${t('Zoom')}</span>
           <input id="ce-zoom" type="range" min="1" max="5" step="0.01" value=${zoom} onInput=${(e) => applyZoom(Number(e.currentTarget.value))} /></label>
-        <button class="btn" type="button" onClick=${choose}><${Icon} name="image" /><span>Choose a different picture</span></button>
+        <button class="btn" type="button" onClick=${choose}><${Icon} name="image" /><span>${t('Choose a different picture')}</span></button>
       </div>
     </div>`;
 }
@@ -217,7 +218,7 @@ function PageTab({ book, prev, setMake }) {
     (async () => {
       try {
         const blob = await loadBookFile(book);
-        if (!blob) { setErr('The PDF isn’t on this device, so its pages can’t be shown here.'); return; }
+        if (!blob) { setErr(t('The PDF isn’t on this device, so its pages can’t be shown here.')); return; }
         const r = await openPdf(blob, { password: book.password, askPassword: askPasswordFor(book.title) });
         if (!alive) { r.doc.destroy(); return; }
         d = r.doc;
@@ -226,10 +227,10 @@ function PageTab({ book, prev, setMake }) {
           const c = await renderPageCanvas(r.doc, n, { width: 150 });
           const url = URL.createObjectURL(await canvasToBlob(c, 'image/jpeg', 0.8));
           if (!alive) return;
-          setThumbs((t) => ({ ...t, [n]: url }));
+          setThumbs((prev) => ({ ...prev, [n]: url }));
         }
       } catch (e) {
-        if (alive) setErr(e?.code === 'cancelled' ? 'This PDF is locked.' : 'The pages couldn’t be loaded.');
+        if (alive) setErr(t(e?.code === 'cancelled' ? 'This PDF is locked.' : 'The pages couldn’t be loaded.'));
       }
     })();
     return () => { alive = false; d?.destroy(); };
@@ -254,17 +255,17 @@ function PageTab({ book, prev, setMake }) {
   }, [doc, page]);
 
   if (err) return html`<p class="panel-empty">${err}</p>`;
-  if (!doc) return html`<p class="ce-loading"><span class="spinner"></span>Loading pages…</p>`;
+  if (!doc) return html`<p class="ce-loading"><span class="spinner"></span>${t('Loading pages…')}</p>`;
   return html`
     <div class="ce-body">
-      <div class="ce-preview"><canvas class="ce-page" ref=${ref} aria-label=${`Page ${page}`}></canvas></div>
+      <div class="ce-preview"><canvas class="ce-page" ref=${ref} aria-label=${t('Page {page}', { page })}></canvas></div>
       <div class="ce-controls">
-        <label class="field" for="ce-page"><span class="field-label">Page number (1–${doc.numPages})</span>
+        <label class="field" for="ce-page"><span class="field-label">${t('Page number (1–{total})', { total: doc.numPages })}</span>
           <input id="ce-page" class="input" type="number" min="1" max=${doc.numPages} value=${page}
             onChange=${(e) => setPage(clamp(parseInt(e.currentTarget.value, 10) || 1, 1, doc.numPages))} /></label>
         <div class="ce-thumbs">
           ${Object.entries(thumbs).map(([n, url]) => html`
-            <button key=${n} type="button" class=${'ce-thumb' + (Number(n) === page ? ' on' : '')} onClick=${() => setPage(Number(n))} aria-label=${`Page ${n}`}>
+            <button key=${n} type="button" class=${'ce-thumb' + (Number(n) === page ? ' on' : '')} onClick=${() => setPage(Number(n))} aria-label=${t('Page {page}', { page: n })}>
               <img src=${url} alt="" /><span>${n}</span>
             </button>`)}
         </div>

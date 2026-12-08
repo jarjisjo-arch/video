@@ -4,6 +4,7 @@
 import { html, useState, useEffect, useRef, useLayoutEffect } from '../lib.js';
 import { Icon } from '../icons.js';
 import { clamp } from '../util.js';
+import { t, isRTL, plural } from '../i18n.js';
 
 // ---- overlay stack ---------------------------------------------------------
 
@@ -83,7 +84,7 @@ export function Sheet({ title, onClose, children, footer, size = 'md', variant =
         <header class=${'sheet-head' + (hideTitle ? ' sheet-head-bare' : '')}>
           <h2 class="sheet-title">${title}</h2>
           ${headerExtra}
-          <button class="icon-btn" type="button" aria-label="Close" onClick=${onClose}><${Icon} name="x" /></button>
+          <button class="icon-btn" type="button" aria-label=${t('Close')} onClick=${onClose}><${Icon} name="x" /></button>
         </header>
         <div class="sheet-body">${children}</div>
         ${footer ? html`<footer class="sheet-foot">${footer}</footer>` : null}
@@ -95,7 +96,7 @@ export function openSheet(render) {
   return pushOverlay(render);
 }
 
-export function confirmDialog({ title, message, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
+export function confirmDialog({ title, message, confirmLabel = t('OK'), cancelLabel = t('Cancel'), danger = false }) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (v, close) => { if (!settled) { settled = true; resolve(v); } close(); };
@@ -110,7 +111,7 @@ export function confirmDialog({ title, message, confirmLabel = 'OK', cancelLabel
   });
 }
 
-export function alertDialog({ title, message, okLabel = 'OK' }) {
+export function alertDialog({ title, message, okLabel = t('OK') }) {
   return new Promise((resolve) => {
     pushOverlay((close) => html`
       <${Sheet} title=${title} variant="center" size="sm" onClose=${close}
@@ -121,7 +122,7 @@ export function alertDialog({ title, message, okLabel = 'OK' }) {
 }
 
 /** Resolves { value, checked } or null when cancelled. */
-export function promptDialog({ title, message, label, value = '', type = 'text', placeholder = '', confirmLabel = 'Save', checkbox = null, multiline = false }) {
+export function promptDialog({ title, message, label, value = '', type = 'text', placeholder = '', confirmLabel = t('Save'), checkbox = null, multiline = false }) {
   return new Promise((resolve) => {
     let settled = false;
     const done = (v) => { if (!settled) { settled = true; resolve(v); } };
@@ -147,7 +148,7 @@ function PromptBody({ title, message, label, value, type, placeholder, confirmLa
         <label class="field"><span class="field-label">${label}</span>${field}</label>
         ${checkbox ? html`<label class="check"><input type="checkbox" checked=${checked} onChange=${(e) => setChecked(e.currentTarget.checked)} /><span>${checkbox}</span></label>` : null}
         <div class="row-end">
-          <button class="btn" type="button" onClick=${onCancel}>Cancel</button>
+          <button class="btn" type="button" onClick=${onCancel}>${t('Cancel')}</button>
           <button class="btn btn-primary" type="submit">${confirmLabel}</button>
         </div>
       </form>
@@ -168,7 +169,8 @@ function Menu({ rect, items, close, align }) {
     const el = ref.current;
     const mw = el.offsetWidth;
     const mh = el.offsetHeight;
-    let left = align === 'end' ? rect.right - mw : rect.left;
+    // "end" is the anchor's right edge, or its left edge right to left
+    let left = (align === 'end') !== isRTL() ? rect.right - mw : rect.left;
     left = clamp(left, 8, innerWidth - mw - 8);
     let top = rect.bottom + 6;
     if (top + mh > innerHeight - 8) top = Math.max(8, rect.top - mh - 6);
@@ -241,6 +243,7 @@ export function ToastHost() {
     toastSubs.add(f);
     return () => toastSubs.delete(f);
   }, []);
+  const dismissLabel = t('Dismiss');
   return html`
     <div class="toasts" role="status" aria-live="polite">
       ${toasts.map((t) => html`
@@ -251,7 +254,7 @@ export function ToastHost() {
           <span class="toast-text">${t.text}</span>
           ${t.action ? html`<button class="toast-action" type="button"
               onClick=${() => { dismissToast(t.id); t.action.onClick(); }}>${t.action.label}</button>` : null}
-          ${t.kind !== 'progress' ? html`<button class="toast-close" type="button" aria-label="Dismiss"
+          ${t.kind !== 'progress' ? html`<button class="toast-close" type="button" aria-label=${dismissLabel}
               onClick=${() => dismissToast(t.id)}><${Icon} name="x" /></button>` : null}
         </div>`)}
     </div>`;
@@ -281,9 +284,9 @@ export function Switch({ checked, onChange, label, id, hint }) {
 
 export function Stars({ value, onChange, size = 22 }) {
   return html`
-    <div class="stars" role="radiogroup" aria-label="Rating">
+    <div class="stars" role="radiogroup" aria-label=${t('Rating')}>
       ${[1, 2, 3, 4, 5].map((n) => html`
-        <button key=${n} type="button" role="radio" aria-checked=${String(n === value)} aria-label=${`${n} star${n > 1 ? 's' : ''}`}
+        <button key=${n} type="button" role="radio" aria-checked=${String(n === value)} aria-label=${plural(n, 'star')}
           class=${n <= value ? 'on' : ''} onClick=${() => onChange(n === value ? 0 : n)}>
           <${Icon} name=${n <= value ? 'star-fill' : 'star'} size=${size} />
         </button>`)}

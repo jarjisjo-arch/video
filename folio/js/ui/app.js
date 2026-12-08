@@ -8,6 +8,8 @@ import { Notebook } from './notebook.js';
 import { Stats } from './stats.js';
 import { Settings } from './settings.js';
 import { StreakHost } from './streak.js';
+import { refreshReminders } from '../streak.js';
+import { t, applyLang, getLang } from '../i18n.js';
 
 // ---- routing (plain #names so links survive every host) -------------------
 
@@ -112,11 +114,21 @@ let lastShellView = current.name === 'read' ? 'library' : current.name;
 export function App() {
   const s = useStore();
   const route = useRoute();
+  // The interface language: set before anything below renders, and a change rebuilds every view in it.
+  applyLang(s.settings.language);
+  const lang = getLang();
   useAppTheme(s.settings.theme);
+  // Reminders already scheduled are worded in the old language: write them again.
+  const shownLang = useRef(lang);
+  useEffect(() => {
+    if (shownLang.current === lang) return;
+    shownLang.current = lang;
+    refreshReminders().catch(() => {});
+  }, [lang]);
   if (route.name !== 'read') lastShellView = route.name;
   const reading = route.name === 'read';
   return html`
-    <div class="app" data-route=${route.name}>
+    <div class="app" key=${lang} data-route=${route.name}>
       <${Shell} view=${lastShellView} hidden=${reading} />
       ${reading ? html`<${Reader} key=${route.id} bookId=${route.id} />` : null}
       <${StreakHost} reading=${reading} />
@@ -156,8 +168,8 @@ function Notice() {
   return html`
     <div class=${'notice notice-' + n.kind} role="status">
       <${Icon} name=${n.kind === 'warn' ? 'alert' : 'info'} />
-      <p>${n.text}</p>
-      <button class="icon-btn sm" type="button" aria-label="Dismiss" onClick=${dismissNotice}>
+      <p>${t(n.text)}</p>
+      <button class="icon-btn sm" type="button" aria-label=${t('Dismiss')} onClick=${dismissNotice}>
         <${Icon} name="x" />
       </button>
     </div>`;
@@ -176,7 +188,7 @@ function Rail({ view }) {
   const shelves = [...s.shelves.values()].sort((a, b) => a.name.localeCompare(b.name));
   const filter = s.settings.libraryFilter;
   const newShelf = async () => {
-    const r = await promptDialog({ title: 'New shelf', label: 'Shelf name', placeholder: 'For example: Philosophy', confirmLabel: 'Create' });
+    const r = await promptDialog({ title: t('New shelf'), label: t('Shelf name'), placeholder: t('For example: Philosophy'), confirmLabel: t('Create') });
     if (r?.value?.trim()) {
       const sh = createShelf(r.value);
       setSettings({ libraryFilter: 'shelf:' + sh.id });
@@ -184,20 +196,25 @@ function Rail({ view }) {
     }
   };
   return html`
-    <nav class="rail" aria-label="Main">
+    <nav class="rail" aria-label=${t('Main')}>
       <${Brand} />
       <div class="rail-nav">
         ${NAV.map((n) => html`
           <a key=${n.id} class=${'rail-link' + (view === n.id ? ' on' : '')} href=${'#' + n.id}
             aria-current=${view === n.id ? 'page' : undefined}>
-            <${Icon} name=${n.icon} /><span>${n.label}</span>
+            <${Icon} name=${n.icon} /><span>${t(n.label)}</span>
             ${n.id === 'library' ? html`<span class="rail-count">${s.books.size}</span>` : null}
-          </a>`)}
+          </a>
+          ${n.id === 'library' ? html`
+            <a class=${'rail-link sub rail-toread' + (view === 'library' && filter === 'toread' ? ' on' : '')} href="#library"
+              onClick=${() => setSettings({ libraryFilter: 'toread' })}>
+              <${Icon} name="bookmark" /><span>${t('To read')}</span><span class="rail-count">${s.wants.size}</span>
+            </a>` : null}`)}
       </div>
       <div class="rail-section">
         <div class="rail-heading">
-          <span>Shelves</span>
-          <button class="icon-btn xs" type="button" aria-label="New shelf" onClick=${newShelf}><${Icon} name="plus" /></button>
+          <span>${t('Shelves')}</span>
+          <button class="icon-btn xs" type="button" aria-label=${t('New shelf')} onClick=${newShelf}><${Icon} name="plus" /></button>
         </div>
         ${shelves.length ? shelves.map((sh) => {
           const count = [...s.books.values()].filter((b) => b.shelves.includes(sh.id)).length;
@@ -207,7 +224,7 @@ function Rail({ view }) {
               onClick=${() => setSettings({ libraryFilter: 'shelf:' + sh.id })}>
               <span class="shelf-dot" aria-hidden="true"></span><span>${sh.name}</span><span class="rail-count">${count}</span>
             </a>`;
-        }) : html`<p class="rail-empty">Group books into shelves, like “Philosophy” or “To read next”.</p>`}
+        }) : html`<p class="rail-empty">${t('Group books into shelves, like “Philosophy” or “To read next”.')}</p>`}
       </div>
       <div class="rail-foot"><${SyncBadge} /></div>
     </nav>`;
@@ -220,17 +237,17 @@ export function SyncBadge() {
     local: { icon: 'device', text: 'Saved on this device' },
     memory: { icon: 'alert', text: 'Not being saved' },
   }[s.mode] || { icon: 'device', text: 'Saved on this device' };
-  return html`<p class=${'sync-badge sync-' + s.mode}><${Icon} name=${m.icon} /><span>${m.text}</span></p>`;
+  return html`<p class=${'sync-badge sync-' + s.mode}><${Icon} name=${m.icon} /><span>${t(m.text)}</span></p>`;
 }
 
 // Phones: a floating glass capsule; the open section is a pill with its name, the others just icons.
 function TabBar({ view }) {
   return html`
-    <nav class="tabbar" aria-label="Main">
+    <nav class="tabbar" aria-label=${t('Main')}>
       ${NAV.map((n) => html`
         <a key=${n.id} class=${'tab' + (view === n.id ? ' on' : '')} href=${'#' + n.id}
-          aria-current=${view === n.id ? 'page' : undefined} aria-label=${n.label}>
-          <${Icon} name=${n.icon} /><span class="tab-label">${n.label}</span>
+          aria-current=${view === n.id ? 'page' : undefined} aria-label=${t(n.label)}>
+          <${Icon} name=${n.icon} /><span class="tab-label">${t(n.label)}</span>
         </a>`)}
     </nav>`;
 }

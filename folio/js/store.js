@@ -6,8 +6,10 @@ import { LocalBackend, MemoryBackend } from './db/local.js';
 import { CloudBackend } from './db/cloud.js';
 import { platform, initPlatform, assetURL, MAX_ASSET_BYTES } from './platform.js';
 import { uid, debounce, dayKey, clamp, sleep } from './util.js';
+import { t } from './i18n.js';
 
 export const DEFAULT_SETTINGS = {
+  language: 'auto', // interface language: auto (the device's) | en | ar (see i18n.js)
   theme: 'system', // app chrome: system | light | dark
   libraryView: 'grid',
   librarySort: 'recent',
@@ -44,6 +46,7 @@ export const state = {
   notice: null,
   books: new Map(),
   shelves: new Map(),
+  wants: new Map(), // the To read list: books you want to read one day
   settings: structuredClone(DEFAULT_SETTINGS),
   deviceId: '',
   canUploadFiles: false,
@@ -80,15 +83,15 @@ export function onStoreError(fn) { errorReporter = fn; }
 
 function reportSaveError(e) {
   console.warn('save failed', e);
-  if (e?.code === 'quota_exceeded') errorReporter('Your cloud library is full. Delete a few books or notes to make room.');
-  else if (e?.name === 'QuotaExceededError') errorReporter('This device is out of storage space for Folio.');
-  else if (e?.code === 'revoked') errorReporter('Folio lost access to your library. Reload the page to reconnect.');
-  else errorReporter('Couldn’t save a change. It will be retried on your next edit.');
+  if (e?.code === 'quota_exceeded') errorReporter(t('Your cloud library is full. Delete a few books or notes to make room.'));
+  else if (e?.name === 'QuotaExceededError') errorReporter(t('This device is out of storage space for Folio.'));
+  else if (e?.code === 'revoked') errorReporter(t('Folio lost access to your library. Reload the page to reconnect.'));
+  else errorReporter(t('Couldn’t save a change. It will be retried on your next edit.'));
 }
 
 // ---- backends -------------------------------------------------------------
 
-let meta = null; // books, notes, shelves, days, kv
+let meta = null; // books, notes, shelves, wants, days, kv
 let blobs = null; // PDF files and covers kept on this device
 let assets = null; // claude.ai file storage, when available
 export const backends = () => ({ meta, blobs, assets });
@@ -126,6 +129,7 @@ export async function initStore() {
   await Promise.all([
     watchTable('books', (rows) => mergeRows(state.books, rows, normalizeBook)),
     watchTable('shelves', (rows) => mergeRows(state.shelves, rows)),
+    watchTable('wants', (rows) => mergeRows(state.wants, rows)),
   ]);
   state.phase = 'ready';
   emit();
@@ -471,7 +475,7 @@ export function saveShelf(shelf) {
   return s;
 }
 export function createShelf(name) {
-  return saveShelf({ id: uid(), name: name.trim() || 'New shelf' });
+  return saveShelf({ id: uid(), name: name.trim() || t('New shelf') });
 }
 export async function deleteShelf(id) {
   state.shelves.delete(id);
@@ -482,6 +486,41 @@ export async function deleteShelf(id) {
   emit();
   await meta.delete('shelves', id).catch(reportSaveError);
 }
+
+// ---- the To read list -------------------------------------------------------------
+// Books you want to read but don't have yet: a title, maybe an author and a note.
+// Newest first; "move to the top" gives one the highest order.
+
+export function saveWant(want) {
+  const w = { createdAt: Date.now(), order: Date.now(), author: '', note: '', ...want, updatedAt: Date.now() };
+  state.wants.set(w.id, w);
+  recentLocal.set(w.id, Date.now());
+  emit();
+  meta.put('wants', w).catch(reportSaveError);
+  return w;
+}
+const topOrder = () => Math.max(Date.now(), ...[...state.wants.values()].map((w) => (w.order || 0) + 1));
+/** Adds books to the list; several at once keep their order, the first at the top. */
+export function addWants(items) {
+  const out = [];
+  const base = topOrder();
+  items.forEach((it, i) => {
+    const title = String(it.title || '').trim();
+    if (!title) return;
+    out.push(saveWant({ id: uid(), title, author: String(it.author || '').trim(), note: String(it.note || '').trim(), order: base + items.length - i }));
+  });
+  return out;
+}
+export function wantToTop(id) {
+  const w = state.wants.get(id);
+  if (w) saveWant({ ...w, order: topOrder() });
+}
+export async function deleteWant(id) {
+  state.wants.delete(id);
+  emit();
+  await meta.delete('wants', id).catch(reportSaveError);
+}
+export const wantsInOrder = () => [...state.wants.values()].sort((a, b) => (b.order || 0) - (a.order || 0));
 
 // ---- settings -----------------------------------------------------------------
 
@@ -534,7 +573,12 @@ export async function getDays() {
 
 // ---- backup restore helpers ---------------------------------------------------------
 
-export async function restoreRecords({ notes = [], shelves = [], days = [] }) {
+export async function restoreRecords({ notes = [], shelves = [], wants = [], days = [] }) {
+  for (const w of wants) {
+    if (!w?.id || !w.title) continue;
+    const cur = state.wants.get(w.id);
+    if (!cur || (w.updatedAt || 0) > (cur.updatedAt || 0)) saveWant(w);
+  }
   for (const sh of shelves) {
     if (!sh?.id || !sh.name) continue;
     const cur = state.shelves.get(sh.id);
@@ -584,6 +628,7 @@ export async function deleteEverything() {
   const books = [...state.books.values()];
   for (const b of books) await deleteBook(b.id);
   for (const s of [...state.shelves.keys()]) await deleteShelf(s);
+  for (const w of [...state.wants.keys()]) await deleteWant(w);
   const notes = await meta.getAll('notes').catch(() => []);
   for (const n of notes) await meta.delete('notes', n.id).catch(() => {});
   const days = await meta.getAll('days').catch(() => []);

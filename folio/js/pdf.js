@@ -2,6 +2,7 @@
 // opened, so the library itself starts fast.
 
 import { canvasToBlob } from './util.js';
+import { t } from './i18n.js';
 import { recognizeImage, enqueueOcr, dropOcr, guessLanguage } from './ocr.js';
 
 // Where PDF.js comes from. The self-hosted app ships its own copy (works
@@ -25,7 +26,7 @@ function loadScript(src) {
     s.async = false;
     s.crossOrigin = 'anonymous';
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Could not load the PDF engine. Check your connection and try again.'));
+    s.onerror = () => reject(new Error(t('Could not load the PDF engine. Check your connection and try again.')));
     document.head.append(s);
   });
 }
@@ -640,8 +641,8 @@ export async function openPdf(blob, { password = null, askPassword = null, range
     return { doc, password: used };
   } catch (e) {
     if (cancelled) throw Object.assign(new Error('Cancelled'), { code: 'cancelled' });
-    if (e?.name === 'PasswordException') throw Object.assign(new Error('This PDF needs a password.'), { code: 'password' });
-    if (e?.name === 'InvalidPDFException') throw Object.assign(new Error('This file isn’t a readable PDF.'), { code: 'invalid' });
+    if (e?.name === 'PasswordException') throw Object.assign(new Error(t('This PDF needs a password.')), { code: 'password' });
+    if (e?.name === 'InvalidPDFException') throw Object.assign(new Error(t('This file isn’t a readable PDF.')), { code: 'invalid' });
     throw e;
   }
 }
@@ -709,7 +710,7 @@ export async function getOutline(doc) {
   const walk = async (items, level) => {
     for (const it of items) {
       if (flat.length > 3000) return;
-      flat.push({ title: (it.title || '').trim() || 'Untitled section', dest: it.dest, url: it.url || null, level, page: await resolve(it.dest) });
+      flat.push({ title: (it.title || '').trim() || t('Untitled section'), dest: it.dest, url: it.url || null, level, page: await resolve(it.dest) });
       if (it.items?.length) await walk(it.items, level + 1);
     }
   };

@@ -419,7 +419,8 @@ export class ReaderEngine {
       if ((dx < 0 && !atRight) || (dx > 0 && !atLeft)) return;
     }
     this._suppressClickUntil = Date.now() + 400;
-    if (dx < 0) this.nextPage(); else this.prevPage();
+    // right to left (Arabic), the next page is the one to the left, as in an Arabic book
+    if ((dx < 0) !== (document.documentElement.dir === 'rtl')) this.nextPage(); else this.prevPage();
   }
 
   _endPinch(apply) {

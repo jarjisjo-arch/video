@@ -51,11 +51,11 @@ public class ReminderReceiver extends BroadcastReceiver {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
-            if (nm.getNotificationChannel(CHANNEL) == null) {
-                NotificationChannel ch = new NotificationChannel(CHANNEL, "Reading streak", NotificationManager.IMPORTANCE_DEFAULT);
-                ch.setDescription("A reminder to read before your streak ends");
-                nm.createNotificationChannel(ch);
-            }
+            // named in the phone's language; creating it again only renames it
+            boolean ar = "ar".equals(java.util.Locale.getDefault().getLanguage());
+            NotificationChannel ch = new NotificationChannel(CHANNEL, ar ? "\u0633\u0644\u0633\u0644\u0629 \u0627\u0644\u0642\u0631\u0627\u0621\u0629" : "Reading streak", NotificationManager.IMPORTANCE_DEFAULT);
+            ch.setDescription(ar ? "\u062a\u0630\u0643\u064a\u0631 \u0628\u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0646\u062a\u0647\u064a \u0633\u0644\u0633\u0644\u062a\u0643" : "A reminder to read before your streak ends");
+            nm.createNotificationChannel(ch);
             b = new Notification.Builder(ctx, CHANNEL);
         } else {
             b = new Notification.Builder(ctx);

@@ -1,5 +1,7 @@
 // Small helpers shared across the app.
 
+import { t, getLang, dateFmt, plural, byteUnits } from './i18n.js';
+
 export const uid = () =>
   (globalThis.crypto?.randomUUID ? crypto.randomUUID()
     : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
@@ -62,46 +64,47 @@ export function startOfDay(ts) {
   return d.getTime();
 }
 
-const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-const shortDateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-export const fmtDate = (ts) => (ts ? dateFmt.format(new Date(ts)) : '');
-export const fmtShortDate = (ts) => (ts ? shortDateFmt.format(new Date(ts)) : '');
+// Dates, times and counts follow the interface language (see i18n.js).
+export const fmtDate = (ts) => (ts ? dateFmt({ month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ts)) : '');
+export const fmtShortDate = (ts) => (ts ? dateFmt({ month: 'short', day: 'numeric' }).format(new Date(ts)) : '');
 
 export function fmtRelative(ts) {
-  if (!ts) return 'never';
+  if (!ts) return t('never');
   const days = Math.round((startOfDay(Date.now()) - startOfDay(ts)) / 86400000);
-  if (days <= 0) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 7) return `${days} days ago`;
+  if (days <= 0) return t('today');
+  if (days === 1) return t('yesterday');
+  if (days < 7) return t('{n} ago', { n: plural(days, 'day', { object: true }) });
   if (days < 30) {
     const w = Math.round(days / 7);
-    return w === 1 ? 'last week' : `${w} weeks ago`;
+    return w === 1 ? t('last week') : t('{n} ago', { n: plural(w, 'week', { object: true }) });
   }
   return fmtDate(ts);
 }
 
-export function fmtDuration(ms, { short = false } = {}) {
+// object: the time is the object of a verb or follows a preposition (only Arabic's dual changes)
+export function fmtDuration(ms, { short = false, object = false } = {}) {
   const min = Math.round((ms || 0) / 60000);
   if (min < 1) {
-    if (short) return ms > 0 ? '<1m' : '0m';
-    return ms > 0 ? 'under a minute' : '0 min';
+    if (short) return ms > 0 ? t('<1m') : t('0m');
+    return ms > 0 ? t('under a minute') : t('0 min');
   }
   const h = Math.floor(min / 60);
   const m = min % 60;
-  if (short) return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+  if (short) return h ? (m ? t('{h}h {m}m', { h, m }) : t('{h}h', { h })) : t('{m}m', { m });
+  if (getLang() === 'ar') return [h && plural(h, 'hour', { object }), m && plural(m, 'minute', { object })].filter(Boolean).join(' و');
   if (!h) return `${m} min`;
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
 export function fmtBytes(n) {
-  if (!n) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const units = byteUnits();
+  if (!n) return `0 ${units[0]}`;
   const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
   const v = n / 1024 ** i;
   return `${v.toFixed(i >= 2 && v < 100 ? 1 : 0)} ${units[i]}`;
 }
 
-export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+export { plural };
 
 // ---- strings -----------------------------------------------------------
 
@@ -120,8 +123,8 @@ export const fold = (s) =>
 export const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function titleFromFilename(name) {
-  const base = (name || 'Untitled').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return base ? base[0].toUpperCase() + base.slice(1) : 'Untitled';
+  const base = (name || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return base ? base[0].toUpperCase() + base.slice(1) : t('Untitled');
 }
 
 export function cleanTitle(t) {

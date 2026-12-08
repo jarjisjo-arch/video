@@ -1,9 +1,11 @@
 // IndexedDB storage: the whole library on this device.
 // Tables hold plain records; `files` and `covers` hold Blobs.
 
+import { t } from '../i18n.js';
+
 const DB_NAME = 'folio';
-const DB_VERSION = 1;
-export const TABLE_KEYS = { books: 'id', notes: 'id', shelves: 'id', days: 'id', kv: 'key' };
+const DB_VERSION = 2; // 2: the To read list (wants)
+export const TABLE_KEYS = { books: 'id', notes: 'id', shelves: 'id', wants: 'id', days: 'id', kv: 'key' };
 const BLOB_STORES = ['files', 'covers'];
 
 const req = (r) => new Promise((resolve, reject) => {
@@ -34,7 +36,7 @@ function openDB() {
       resolve(db);
     };
     r.onerror = () => reject(r.error);
-    r.onblocked = () => reject(new Error('Folio is open in another tab that is blocking an upgrade.'));
+    r.onblocked = () => reject(new Error(t('Folio is open in another tab that is blocking an upgrade.')));
   });
 }
 
