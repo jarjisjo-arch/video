@@ -846,4 +846,16 @@ export const AR = {
   'Book to read': 'كتاب للقراءة',
   'Done': 'تم',
   'Why you want to read it, or who recommended it': 'لماذا تريد قراءته، أو من رشّحه لك',
+
+  // ---- the Did not finish shelf
+  'Did not finish': 'لم أكمله',
+  'Move to Did not finish': 'لن أكمله',
+  'Give it another try': 'امنحه فرصة أخرى',
+  'Moved “{title}” to Did not finish': 'نُقل «{title}» إلى «لم أكمله»',
+  '“{title}” is on your Did not finish shelf': '«{title}» على رف «لم أكمله»',
+  'Stopped at page {page} of {pages}': 'توقفت عند الصفحة {page} من {pages}',
+  'date:Stopped': 'تاريخ التوقف',
+  'Books you stopped reading': 'كتب توقفت عن قراءتها',
+  'Not every book is for you. Choose “Move to Did not finish” in a book’s ⋯ menu and it waits here, at the page where you stopped, out of your way.': 'ليس كل كتاب يناسبك. اختر «لن أكمله» من قائمة ⋯ الخاصة بالكتاب، فينتظرك هنا عند الصفحة التي توقفت عندها، بعيدًا عن طريقك.',
+  'Did not finish this year: {books}': 'لم أكملها هذا العام: {books}',
 };

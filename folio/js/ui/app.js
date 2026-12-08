@@ -187,6 +187,8 @@ function Rail({ view }) {
   const s = useStore();
   const shelves = [...s.shelves.values()].sort((a, b) => a.name.localeCompare(b.name));
   const filter = s.settings.libraryFilter;
+  let dnfCount = 0;
+  for (const b of s.books.values()) if (b.status === 'dnf') dnfCount++;
   const newShelf = async () => {
     const r = await promptDialog({ title: t('New shelf'), label: t('Shelf name'), placeholder: t('For example: Philosophy'), confirmLabel: t('Create') });
     if (r?.value?.trim()) {
@@ -209,7 +211,12 @@ function Rail({ view }) {
             <a class=${'rail-link sub rail-toread' + (view === 'library' && filter === 'toread' ? ' on' : '')} href="#library"
               onClick=${() => setSettings({ libraryFilter: 'toread' })}>
               <${Icon} name="bookmark" /><span>${t('To read')}</span><span class="rail-count">${s.wants.size}</span>
-            </a>` : null}`)}
+            </a>
+            ${dnfCount || filter === 'dnf' ? html`
+              <a class=${'rail-link sub rail-dnf' + (view === 'library' && filter === 'dnf' ? ' on' : '')} href="#library"
+                onClick=${() => setSettings({ libraryFilter: 'dnf' })}>
+                <${Icon} name="book-x" /><span>${t('Did not finish')}</span><span class="rail-count">${dnfCount}</span>
+              </a>` : null}` : null}`)}
       </div>
       <div class="rail-section">
         <div class="rail-heading">

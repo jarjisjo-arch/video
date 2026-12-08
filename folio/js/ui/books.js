@@ -95,12 +95,13 @@ export function BookCard({ book }) {
           ${book.favorite ? html`<span class="badge badge-fav" title=${t('Favorite')}><${Icon} name="heart-fill" /></span>` : null}
           ${fileBadge(book)}
         </span>
-        ${book.status === 'finished' ? html`<span class="ribbon-done"><${Icon} name="check" /> ${t('Finished')}</span>` : null}
+        ${book.status === 'finished' ? html`<span class="ribbon-done"><${Icon} name="check" /> ${t('Finished')}</span>`
+          : book.status === 'dnf' ? html`<span class="ribbon-done ribbon-dnf"><${Icon} name="book-x" /> ${t('Did not finish')}</span>` : null}
       </button>
       <div class="card-meta">
         <div class="card-text">
-          <h3 class="card-title" title=${book.title}>${book.title}</h3>
-          <p class="card-author">${book.author || t('Unknown author')}</p>
+          <h3 class="card-title" dir="auto" title=${book.title}>${book.title}</h3>
+          <p class="card-author" dir="auto">${book.author || t('Unknown author')}</p>
         </div>
         <button class="icon-btn sm card-more" type="button" aria-label=${t('More for {title}', { title: book.title })}
           onClick=${(e) => bookMenu(e.currentTarget, book)}><${Icon} name="more" /></button>
@@ -120,11 +121,13 @@ export function BookRow({ book }) {
       <button class="row-main" type="button" onClick=${() => openBookAction(book.id)} ...${lp}>
         <${Cover} book=${book} size="sm" />
         <span class="row-text">
-          <span class="row-title">${book.title}</span>
-          <span class="row-author">${book.author || t('Unknown author')}</span>
+          <span class="row-title" dir="auto">${book.title}</span>
+          <span class="row-author" dir="auto">${book.author || t('Unknown author')}</span>
           <span class="row-meta">
-            ${book.status === 'finished' ? t('Finished') : book.status === 'new' ? t('Not started') : t('Page {page} of {pages}', { page: book.progress?.page || 1, pages: book.pages })}
-            ${book.openedAt ? ` · ${fmtRelative(book.openedAt)}` : ''}
+            ${book.status === 'finished' ? t('Finished') : book.status === 'new' ? t('Not started')
+              : book.status === 'dnf' ? t('Stopped at page {page} of {pages}', { page: book.progress?.page || 1, pages: book.pages })
+              : t('Page {page} of {pages}', { page: book.progress?.page || 1, pages: book.pages })}
+            ${book.status === 'dnf' && book.dnfAt ? ` · ${fmtRelative(book.dnfAt)}` : book.openedAt ? ` · ${fmtRelative(book.openedAt)}` : ''}
           </span>
         </span>
       </button>
@@ -160,6 +163,32 @@ export function toggleFinished(book) {
     updateBook(book.id, { status: 'finished' });
     toast(t('Marked “{title}” as finished', { title: book.title }), { kind: 'ok' });
   }
+}
+
+/** Put a book down for good: it leaves Reading for the Did not finish shelf, keeping the page you stopped on. */
+export function markDnf(book) {
+  const prev = book.status;
+  updateBook(book.id, { status: 'dnf' });
+  toast(t('Moved “{title}” to Did not finish', { title: book.title }), {
+    action: { label: t('Undo'), onClick: () => updateBook(book.id, { status: prev }) },
+  });
+}
+
+/** Off the Did not finish shelf and back to Reading, at the page where you stopped. */
+export function giveAnotherTry(book) {
+  const { dnfAt } = book;
+  updateBook(book.id, { status: 'reading' });
+  toast(t('Moved “{title}” back to Reading', { title: book.title }), {
+    kind: 'ok',
+    action: { label: t('Undo'), onClick: () => updateBook(book.id, { status: 'dnf', dnfAt }) },
+  });
+}
+
+/** The menu item that moves a book onto the Did not finish shelf, or off it. A finished book has none. */
+export function dnfMenuItem(book) {
+  if (book.status === 'dnf') return { label: t('Give it another try'), icon: 'book-open', onSelect: () => giveAnotherTry(book) };
+  if (book.status === 'finished') return null;
+  return { label: t('Move to Did not finish'), icon: 'book-x', onSelect: () => markDnf(book) };
 }
 
 export function shelfMenu(anchor, book) {
@@ -202,6 +231,7 @@ export function bookMenu(anchor, book) {
     { label: t(book.favorite ? 'Remove from favorites' : 'Add to favorites'), icon: book.favorite ? 'heart-fill' : 'heart',
       onSelect: () => updateBook(book.id, { favorite: !book.favorite }) },
     { label: t(book.status === 'finished' ? 'Mark as not finished' : 'Mark as finished'), icon: 'check', onSelect: () => toggleFinished(book) },
+    dnfMenuItem(book),
     { divider: true },
     { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => confirmDeleteBook(book) },
   ]);

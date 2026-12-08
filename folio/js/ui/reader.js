@@ -15,7 +15,7 @@ import { ReadingTracker, readingPace } from '../stats.js';
 import { askPasswordFor, relinkFile, pickFiles } from '../importer.js';
 import { leaveReader, takeJump, takeListen } from './app.js';
 import { toast, dismissToast, openMenu, promptDialog } from './overlay.js';
-import { Cover, openSheetAction, openCoverAction } from './books.js';
+import { Cover, openSheetAction, openCoverAction, dnfMenuItem, giveAnotherTry } from './books.js';
 import {
   ContentsPanel, DisplayPanel, SearchPanel, FindBar, SelectionBar, HighlightPopover,
   openNoteEditor, openLookup, chapterAt,
@@ -237,6 +237,13 @@ export function Reader({ bookId }) {
         if (book.status === 'new') patch.status = 'reading';
         if (doc.numPages !== book.pages) patch.pages = doc.numPages;
         updateBook(book.id, patch);
+        // a book you put down stays put down until you say otherwise
+        if (book.status === 'dnf') {
+          toast(t('“{title}” is on your Did not finish shelf', { title: book.title }), {
+            action: { label: t('Give it another try'), onClick: () => { const b = state.books.get(book.id); if (b?.status === 'dnf') giveAnotherTry(b); } },
+            duration: 8000,
+          });
+        }
         trackerRef.current = new ReadingTracker(book.id, {
           isBusy: () => speakerRef.current?.status === 'playing' || !!autoRef.current,
         });
@@ -694,6 +701,7 @@ export function Reader({ bookId }) {
       aiAvailable() ? { label: t('Ask Claude about this page'), icon: 'sparkles', onSelect: askAboutPage } : null,
       { divider: true },
       { label: t('Book details'), icon: 'info', onSelect: () => openSheetAction(book.id) },
+      dnfMenuItem(book),
       { label: t('Change cover'), icon: 'image', onSelect: () => openCoverAction(book.id) },
       { label: t('Export highlights and notes'), icon: 'download', onSelect: () => exportNotes(book, notes), disabled: !canSaveFiles() },
       { label: t('Save a copy of the PDF'), icon: 'download', onSelect: downloadPdf, disabled: !canSaveFiles() },

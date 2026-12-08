@@ -5,7 +5,7 @@ import { html, useState, useEffect } from '../lib.js';
 import { Icon } from '../icons.js';
 import { useStore, updateBook, createShelf, getNotes, getDays, bookPercent, loadBookFile } from '../store.js';
 import { Sheet, Segmented, Stars, pushOverlay, toast, promptDialog } from './overlay.js';
-import { Cover, Stroke, confirmDeleteBook, openBookAction, openCoverAction } from './books.js';
+import { Cover, Stroke, confirmDeleteBook, openBookAction, openCoverAction, giveAnotherTry } from './books.js';
 import { aggregate, bookTime, readingPace } from '../stats.js';
 import { exportNotes } from '../export.js';
 import { showNotebookFor } from './notebook.js';
@@ -88,8 +88,8 @@ function BookSheet({ id, close }) {
         <button class="btn btn-danger-quiet" type="button" onClick=${del}><${Icon} name="trash" /><span>${t('Delete')}</span></button>
         <span class="spacer"></span>
         ${canSaveFiles() ? html`<button class="btn btn-quiet hide-narrow" type="button" onClick=${download}><${Icon} name="download" /><span>${t('Save PDF')}</span></button>` : null}
-        <button class="btn btn-primary" type="button" onClick=${() => { close(); openBookAction(id); }}>
-          <${Icon} name="book-open" /><span>${t(book.status === 'new' ? 'Start reading' : book.status === 'finished' ? 'Read again' : 'Continue')}</span>
+        <button class="btn btn-primary" type="button" onClick=${() => { if (book.status === 'dnf') giveAnotherTry(book); close(); openBookAction(id); }}>
+          <${Icon} name="book-open" /><span>${t(book.status === 'new' ? 'Start reading' : book.status === 'finished' ? 'Read again' : book.status === 'dnf' ? 'Give it another try' : 'Continue')}</span>
         </button>`}>
       <div class="bd">
         <div class="bd-side">
@@ -99,7 +99,9 @@ function BookSheet({ id, close }) {
           </button>
           <div class="bd-progress">
             <${Stroke} value=${pct} label=${t('{pct}% read', { pct })} />
-            <span>${book.status === 'finished' ? t('Finished') : book.status === 'new' ? t('Not started') : t('{pct}% · page {page} of {pages}', { pct, page, pages: book.pages })}</span>
+            <span>${book.status === 'finished' ? t('Finished') : book.status === 'new' ? t('Not started')
+              : book.status === 'dnf' ? t('Stopped at page {page} of {pages}', { page, pages: book.pages })
+              : t('{pct}% · page {page} of {pages}', { pct, page, pages: book.pages })}</span>
           </div>
         </div>
         <div class="bd-main">
@@ -120,13 +122,13 @@ function BookSheet({ id, close }) {
               <${Icon} name=${book.favorite ? 'heart-fill' : 'heart'} /><span>${t(book.favorite ? 'Favorite' : 'Add to favorites')}</span>
             </button>
           </div>
-          <div class="field">
+          <div class="field status-field">
             <span class="field-label">${t('Status')}</span>
-            <${Segmented} label=${t('Status')} size="full" value=${book.status} onChange=${(v) => {
+            <${Segmented} label=${t('Status')} size="full status-seg" value=${book.status} onChange=${(v) => {
               const patch = { status: v };
               if (v === 'new') patch.progress = { page: 1, percent: 0 };
               updateBook(id, patch);
-            }} options=${[{ value: 'new', label: t('Not started') }, { value: 'reading', label: tc('filter', 'Reading') }, { value: 'finished', label: t('Finished') }]} />
+            }} options=${[{ value: 'new', label: t('Not started') }, { value: 'reading', label: tc('filter', 'Reading') }, { value: 'finished', label: t('Finished') }, { value: 'dnf', label: t('Did not finish') }]} />
           </div>
 
           <dl class="bd-facts">
@@ -134,6 +136,7 @@ function BookSheet({ id, close }) {
             <div><dt>${t('Last read')}</dt><dd>${book.openedAt ? fmtRelative(book.openedAt) : t('Not yet')}</dd></div>
             ${book.status === 'reading' && left ? html`<div><dt>${t('Time left')}</dt><dd>${t('About {time}', { time: fmtDuration(left * readingPace()) })}</dd></div>` : null}
             ${book.finishedAt ? html`<div><dt>${tc('date', 'Finished')}</dt><dd>${fmtDate(book.finishedAt)}</dd></div>` : null}
+            ${book.status === 'dnf' && book.dnfAt ? html`<div><dt>${tc('date', 'Stopped')}</dt><dd>${fmtDate(book.dnfAt)}</dd></div>` : null}
             <div><dt>${t('Added')}</dt><dd>${fmtDate(book.addedAt)}</dd></div>
             <div><dt>${t('Length')}</dt><dd>${plural(book.pages, 'page')}${book.size ? ` · ${fmtBytes(book.size)}` : ''}</dd></div>
             <div><dt>${t('Your marks')}</dt><dd>${notes ? html`<button class="link-btn" type="button" onClick=${showNotes} disabled=${!highlights && !bookmarks}>${plural(highlights, 'highlight')}${t(', ')}${plural(bookmarks, 'bookmark')}</button>` : '…'}</dd></div>

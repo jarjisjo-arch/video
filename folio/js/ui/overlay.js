@@ -175,8 +175,10 @@ function Menu({ rect, items, close, align }) {
     let top = rect.bottom + 6;
     if (top + mh > innerHeight - 8) top = Math.max(8, rect.top - mh - 6);
     setPos({ left, top });
-    el.querySelector('.menu-item:not([disabled])')?.focus({ preventScroll: true });
   }, []);
+  // the first item takes the focus once the menu is placed and visible (a hidden one can't), so the
+  // arrow keys, Escape and Tab work straight away
+  useLayoutEffect(() => { if (pos) ref.current?.querySelector('.menu-item:not([disabled])')?.focus({ preventScroll: true }); }, [!!pos]);
   const onKey = (e) => {
     const btns = [...ref.current.querySelectorAll('.menu-item:not([disabled])')];
     const i = btns.indexOf(document.activeElement);

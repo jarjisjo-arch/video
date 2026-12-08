@@ -592,6 +592,9 @@ img { max-width: 100%; }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
 }
 .card-author { margin: 3px 0 0; color: var(--fg-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A title in the other script (an English book in Arabic) keeps its own direction, so it is cut at its own
+   end with "…"; its box hugs it on the interface's side. */
+.card-title, .card-author, .row-title, .row-author { width: fit-content; max-width: 100%; }
 .card-more { margin: -6px -10px 0 0; color: var(--fg-3); }
 .card-progress { display: flex; align-items: center; gap: 8px; }
 .card-progress .stroke, .row-progress .stroke { flex: 1; height: 3px; min-width: 0; }
@@ -618,6 +621,11 @@ img { max-width: 100%; }
 }
 .ribbon-done .icon { width: 13px; height: 13px; stroke-width: 2.4; }
 @media (max-width: 560px) { .ribbon-done { font-size: 0; gap: 0; padding: 4px 6px; } .ribbon-done .icon { width: 12px; height: 12px; } }
+/* Did not finish: a slate ribbon, and the cover faded a little, like a book set aside */
+.ribbon-dnf { background: #4E5370; }
+.card[data-status="dnf"] .cover, .row-book[data-status="dnf"] .cover { filter: saturate(0.4) brightness(0.97); transition: filter 0.3s var(--ease); }
+.card[data-status="dnf"] .card-progress .stroke > i, .row-book[data-status="dnf"] .row-progress .stroke > i { background: var(--fg-3); }
+@media (hover: hover) { .card[data-status="dnf"] .card-cover:hover .cover { filter: none; } }
 
 .book-list { display: flex; flex-direction: column; border-radius: 24px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--card-shadow); padding: 4px 16px; }
 .row-book {
@@ -776,6 +784,9 @@ select.input { appearance: auto; }
 .segmented button.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgb(18 20 48 / 0.10), 0 4px 10px -4px rgb(18 20 48 / 0.22); }
 .segmented .icon { width: 18px; height: 18px; }
 .segmented.full { display: flex; width: 100%; }
+/* a book's four statuses: two by two where the row is too narrow for all of them */
+.status-field { container-type: inline-size; }
+@container (max-width: 440px) { .segmented.status-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; cursor: pointer; }
 .switch-text { display: grid; gap: 2px; }
 .switch-text small { color: var(--fg-3); font-size: 12.5px; line-height: 1.4; }
@@ -1911,6 +1922,11 @@ kbd { display: inline-block; min-width: 1.8em; padding: 2px 7px; border-radius: 
 .tr-empty p { margin: 0; max-width: 46ch; line-height: 1.5; }
 .tr-empty-title { font-family: var(--font-display); font-variation-settings: var(--soft); font-weight: 600; font-size: 21px; color: var(--fg); }
 /* three books you don't have yet: outlines waiting on the shelf */
+.dnf-mark { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 4px; border-radius: 18px; background: var(--surface-2); color: var(--fg-3); }
+.dnf-mark .icon { width: 28px; height: 28px; }
+.year-dnf { display: inline-flex; align-items: center; gap: 7px; margin-top: 14px; color: var(--fg-2); font-size: 13.5px; }
+.year-dnf .icon { width: 16px; height: 16px; flex: none; }
+.year-dnf:hover { color: var(--accent); }
 .tr-ghosts { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 6px; }
 .tr-ghosts i { width: 30px; height: 46px; border-radius: 2px 5px 5px 2px; border: 1.5px dashed var(--line-strong); }
 .tr-ghosts i:nth-child(2) { height: 56px; border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); }

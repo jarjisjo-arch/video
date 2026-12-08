@@ -28,6 +28,7 @@ export function filterBooks(books, { query, filter, sort }) {
   if (filter === 'reading') list = list.filter((b) => b.status === 'reading');
   else if (filter === 'new') list = list.filter((b) => b.status === 'new');
   else if (filter === 'finished') list = list.filter((b) => b.status === 'finished');
+  else if (filter === 'dnf') list = list.filter((b) => b.status === 'dnf');
   else if (filter === 'favorites') list = list.filter((b) => b.favorite);
   else if (filter?.startsWith('shelf:')) { const id = filter.slice(6); list = list.filter((b) => b.shelves.includes(id)); }
   const q = fold(query).trim();
@@ -75,6 +76,7 @@ export function Library() {
     reading: reading.length,
     new: all.filter((b) => b.status === 'new').length,
     finished: all.filter((b) => b.status === 'finished').length,
+    dnf: all.filter((b) => b.status === 'dnf').length,
     favorites: all.filter((b) => b.favorite).length,
   };
 
@@ -88,6 +90,7 @@ export function Library() {
     { id: 'reading', label: tc('filter', 'Reading'), n: counts.reading },
     { id: 'new', label: t('Not started'), n: counts.new },
     { id: 'finished', label: tc('filter', 'Finished'), n: counts.finished },
+    { id: 'dnf', label: t('Did not finish'), n: counts.dnf },
     { id: 'favorites', label: t('Favorites'), n: counts.favorites, icon: 'heart' },
     ...shelves.map((sh) => ({ id: 'shelf:' + sh.id, label: sh.name, n: all.filter((b) => b.shelves.includes(sh.id)).length, icon: 'shelf', shelf: sh })),
   ];
@@ -189,11 +192,11 @@ export function Library() {
 
       ${filter === 'toread' ? html`<${ToReadList} query=${query} />`
         : !all.length ? html`<${EmptyLibrary} />`
-        : !list.length ? html`
+        : !list.length ? (filter === 'dnf' && !query ? html`<${EmptyDnf} />` : html`
           <div class="empty-small">
             <p>${query ? t('No books match “{query}”.', { query }) : activeShelf ? t('Nothing on “{name}” yet. Add books from their ⋯ menu.', { name: activeShelf.name }) : t('No books here yet.')}</p>
             ${query || filter !== 'all' ? html`<button class="btn" type="button" onClick=${() => { setQuery(''); setSettings({ libraryFilter: 'all' }); }}>${t('Show all books')}</button>` : null}
-          </div>`
+          </div>`)
           : view === 'list'
             ? html`<section class="book-list" aria-label=${t('Books')}>${list.map((b) => html`<${BookRow} key=${b.id} book=${b} />`)}</section>`
             : html`<section class="book-grid" aria-label=${t('Books')}>${list.map((b) => html`<${BookCard} key=${b.id} book=${b} />`)}</section>`}
@@ -278,6 +281,15 @@ const SHELF_ART = html`
     <path d="M256 170c10-14 24-18 34-16-10 8-20 13-34 16z" fill="#2F7F62" />
     <rect x="22" y="170" width="286" height="7" rx="3.5" style="fill:var(--line-strong)" />
   </svg>`;
+
+function EmptyDnf() {
+  return html`
+    <div class="tr-empty dnf-empty">
+      <span class="dnf-mark" aria-hidden="true"><${Icon} name="book-x" /></span>
+      <p class="tr-empty-title">${t('Books you stopped reading')}</p>
+      <p>${t('Not every book is for you. Choose “Move to Did not finish” in a book’s ⋯ menu and it waits here, at the page where you stopped, out of your way.')}</p>
+    </div>`;
+}
 
 function EmptyLibrary() {
   const s = useStore();

@@ -6,7 +6,7 @@ import { Icon } from '../icons.js';
 import { useStore, getDays, setSettings, state } from '../store.js';
 import { aggregate } from '../stats.js';
 import { Cover } from './books.js';
-import { openBook } from './app.js';
+import { openBook, go } from './app.js';
 import { Segmented, Sheet, pushOverlay } from './overlay.js';
 import { StreakPill, Star, Ring, WeekRow, openStreak, useStreak } from './streak.js';
 import { milestoneName, daysStreak } from '../streak.js';
@@ -252,6 +252,7 @@ export function Stats() {
   const books = [...s.books.values()];
   const finishedThisYear = books.filter((b) => b.status === 'finished' && b.finishedAt && new Date(b.finishedAt).getFullYear() === year)
     .sort((a, b) => b.finishedAt - a.finishedAt);
+  const dnfThisYear = books.filter((b) => b.status === 'dnf' && b.dnfAt && new Date(b.dnfAt).getFullYear() === year).length;
 
   // range section
   const today = parseDay(todayKey);
@@ -357,6 +358,10 @@ export function Stats() {
               ${finishedThisYear.slice(0, 8).map((b) => html`<button key=${b.id} type="button" class="finished-cover" title=${b.title} onClick=${() => openBook(b.id)}><${Cover} book=${b} size="sm" /></button>`)}
               ${finishedThisYear.length > 8 ? html`<span class="more-n">+${finishedThisYear.length - 8}</span>` : null}
             </div>` : html`<p class="card-note">${t('Books you mark as finished this year show up here.')}</p>`}
+          ${dnfThisYear ? html`
+            <button class="link-btn year-dnf" type="button" onClick=${() => { setSettings({ libraryFilter: 'dnf' }); go('library'); }}>
+              <${Icon} name="book-x" /><span>${t('Did not finish this year: {books}', { books: plural(dnfThisYear, 'book') })}</span>
+            </button>` : null}
         </section>
       </div>
 

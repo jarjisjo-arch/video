@@ -216,7 +216,7 @@ export function normalizeBook(b) {
     shelves: Array.isArray(b.shelves) ? b.shelves : [],
     rating: b.rating || 0,
     favorite: !!b.favorite,
-    status: b.status || 'new', // new | reading | finished
+    status: b.status || 'new', // new | reading | finished | dnf (did not finish: put down for good)
     pages: b.pages || 0,
     size: b.size || 0,
     fileName: b.fileName || '',
@@ -225,6 +225,7 @@ export function normalizeBook(b) {
     updatedAt: b.updatedAt || 0,
     openedAt: b.openedAt || 0,
     finishedAt: b.finishedAt || 0,
+    dnfAt: b.dnfAt || 0, // when it went on the Did not finish shelf; its progress is where you stopped
     progress: b.progress || { page: 1, percent: 0 },
     zoom: b.zoom ?? null,
     rotation: b.rotation || 0,
@@ -273,6 +274,9 @@ export function updateBook(id, patch) {
   const next = { ...b, ...patch, updatedAt: Date.now() };
   if (patch.status === 'finished' && b.status !== 'finished') next.finishedAt = Date.now();
   if (patch.status && patch.status !== 'finished') next.finishedAt = 0;
+  // an undo can bring back the day a book was put down
+  if (patch.status === 'dnf' && b.status !== 'dnf') next.dnfAt = patch.dnfAt || Date.now();
+  if (patch.status && patch.status !== 'dnf') next.dnfAt = 0;
   state.books.set(id, next);
   emit();
   return persistBook(next).then(() => next);
