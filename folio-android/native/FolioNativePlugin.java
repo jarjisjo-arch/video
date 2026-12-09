@@ -27,6 +27,16 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.mlkit.common.model.DownloadConditions;
+import com.google.mlkit.common.model.RemoteModelManager;
+import com.google.mlkit.nl.languageid.IdentifiedLanguage;
+import com.google.mlkit.nl.languageid.LanguageIdentification;
+import com.google.mlkit.nl.languageid.LanguageIdentifier;
+import com.google.mlkit.nl.translate.TranslateLanguage;
+import com.google.mlkit.nl.translate.TranslateRemoteModel;
+import com.google.mlkit.nl.translate.Translation;
+import com.google.mlkit.nl.translate.Translator;
+import com.google.mlkit.nl.translate.TranslatorOptions;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -44,8 +54,8 @@ import java.util.UUID;
 /**
  * What Folio needs from Android that a web page can't do inside an app: read aloud with the
  * phone's voices, save files where the reader chooses, keep the screen on, receive PDFs that
- * other apps open with Folio or share to it, handle the back button, and remind the reader
- * before their reading streak ends.
+ * other apps open with Folio or share to it, handle the back button, remind the reader
+ * before their reading streak ends, and translate passages on the phone.
  * Called from folio/js/native.js.
  */
 @CapacitorPlugin(
@@ -259,6 +269,11 @@ public class FolioNativePlugin extends Plugin {
             tts.shutdown();
             tts = null;
             ttsState = 0;
+        }
+        closeTranslators(null);
+        if (languageId != null) {
+            languageId.close();
+            languageId = null;
         }
         super.handleOnDestroy();
     }
@@ -516,5 +531,158 @@ public class FolioNativePlugin extends Plugin {
     @PermissionCallback
     private void notificationsAnswered(PluginCall call) {
         notificationsState(call);
+    }
+
+    // ---- translation on the phone (Google ML Kit) ------------------------------------------------
+    // Each language is a model of about 30 MB that is downloaded once, when the reader agrees to it;
+    // after that, passages are translated offline and never leave the phone.
+
+    private final Map<String, Translator> translators = new HashMap<>();
+    private LanguageIdentifier languageId;
+
+    /** The ML Kit code for a language tag ("ar", "en-US", "iw"), or null if it can't be translated. */
+    private static String translatable(String tag) {
+        if (tag == null || tag.isEmpty() || tag.equals("und")) return null;
+        String t = tag.toLowerCase(Locale.ROOT);
+        if (t.startsWith("iw")) t = "he";
+        if (t.startsWith("in")) t = "id";
+        String code = TranslateLanguage.fromLanguageTag(t);
+        if (code == null && t.contains("-")) code = TranslateLanguage.fromLanguageTag(t.substring(0, t.indexOf('-')));
+        return code;
+    }
+
+    private static DownloadConditions anyNetwork() {
+        return new DownloadConditions.Builder().build();
+    }
+
+    private Translator translatorFor(String from, String to) {
+        String key = from + ">" + to;
+        synchronized (translators) {
+            Translator tr = translators.get(key);
+            if (tr == null) {
+                tr = Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build());
+                translators.put(key, tr);
+            }
+            return tr;
+        }
+    }
+
+    private void closeTranslators(String lang) {
+        synchronized (translators) {
+            List<String> gone = new ArrayList<>();
+            for (Map.Entry<String, Translator> e : translators.entrySet()) {
+                if (lang == null || e.getKey().startsWith(lang + ">") || e.getKey().endsWith(">" + lang)) {
+                    e.getValue().close();
+                    gone.add(e.getKey());
+                }
+            }
+            for (String k : gone) translators.remove(k);
+        }
+    }
+
+    /** { languages: every code ML Kit translates, downloaded: the ones on this phone }. */
+    @PluginMethod
+    public void translateInfo(PluginCall call) {
+        final JSArray all = new JSArray();
+        for (String l : TranslateLanguage.getAllLanguages()) all.put(l);
+        RemoteModelManager.getInstance()
+            .getDownloadedModels(TranslateRemoteModel.class)
+            .addOnSuccessListener((models) -> {
+                JSArray have = new JSArray();
+                for (TranslateRemoteModel m : models) have.put(m.getLanguage());
+                JSObject r = new JSObject();
+                r.put("languages", all);
+                r.put("downloaded", have);
+                call.resolve(r);
+            })
+            .addOnFailureListener((e) -> call.reject("Couldn't list the translation languages: " + e.getMessage()));
+    }
+
+    /** { lang: the passage's language as an ML Kit code, or "" when unsure, confidence }. */
+    @PluginMethod
+    public void detectLanguage(PluginCall call) {
+        String text = call.getString("text", "");
+        if (text.length() > 2000) text = text.substring(0, 2000);
+        if (languageId == null) languageId = LanguageIdentification.getClient();
+        languageId
+            .identifyPossibleLanguages(text)
+            .addOnSuccessListener((found) -> {
+                String best = "";
+                float conf = 0f;
+                for (IdentifiedLanguage l : found) {
+                    String code = translatable(l.getLanguageTag());
+                    if (code != null && l.getConfidence() > conf) {
+                        best = code;
+                        conf = l.getConfidence();
+                    }
+                }
+                JSObject r = new JSObject();
+                r.put("lang", best);
+                r.put("confidence", conf);
+                call.resolve(r);
+            })
+            .addOnFailureListener((e) -> {
+                JSObject r = new JSObject();
+                r.put("lang", "");
+                r.put("confidence", 0);
+                call.resolve(r);
+            });
+    }
+
+    /** { text } — the passage in the other language. Folio downloads the languages first. */
+    @PluginMethod
+    public void translate(PluginCall call) {
+        final String text = call.getString("text", "");
+        final String from = translatable(call.getString("from"));
+        final String to = translatable(call.getString("to"));
+        if (from == null || to == null) {
+            call.reject("This language can't be translated on the phone");
+            return;
+        }
+        if (from.equals(to) || text.trim().isEmpty()) {
+            JSObject r = new JSObject();
+            r.put("text", text);
+            call.resolve(r);
+            return;
+        }
+        final Translator tr = translatorFor(from, to);
+        tr
+            .downloadModelIfNeeded(anyNetwork())
+            .onSuccessTask((ignored) -> tr.translate(text))
+            .addOnSuccessListener((out) -> {
+                JSObject r = new JSObject();
+                r.put("text", out);
+                call.resolve(r);
+            })
+            .addOnFailureListener((e) -> call.reject("Couldn't translate: " + e.getMessage()));
+    }
+
+    /** Downloads a language (about 30 MB) so passages can be translated to and from it offline. */
+    @PluginMethod
+    public void downloadLanguage(PluginCall call) {
+        final String lang = translatable(call.getString("lang"));
+        if (lang == null) {
+            call.reject("This language can't be translated on the phone");
+            return;
+        }
+        RemoteModelManager.getInstance()
+            .download(new TranslateRemoteModel.Builder(lang).build(), anyNetwork())
+            .addOnSuccessListener((v) -> call.resolve())
+            .addOnFailureListener((e) -> call.reject("Couldn't download the language: " + e.getMessage()));
+    }
+
+    /** Removes a downloaded language from the phone to free its space. */
+    @PluginMethod
+    public void deleteLanguage(PluginCall call) {
+        final String lang = translatable(call.getString("lang"));
+        if (lang == null) {
+            call.resolve();
+            return;
+        }
+        closeTranslators(lang);
+        RemoteModelManager.getInstance()
+            .deleteDownloadedModel(new TranslateRemoteModel.Builder(lang).build())
+            .addOnSuccessListener((v) -> call.resolve())
+            .addOnFailureListener((e) -> call.reject("Couldn't remove the language: " + e.getMessage()));
     }
 }

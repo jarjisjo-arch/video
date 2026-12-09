@@ -3,7 +3,7 @@
 //
 // When you change any app file, bump VERSION so installed copies update.
 
-const VERSION = 'folio-1.8.0';
+const VERSION = 'folio-1.9.0';
 const SHELL = [
   './',
   './index.html',
@@ -46,6 +46,7 @@ const SHELL = [
   './js/ui/textmode.js',
   './js/ui/toread.js',
   './js/ui/ai.js',
+  './js/ui/translate.js',
   './js/ui/notebook.js',
   './js/ui/stats.js',
   './js/ui/settings.js',

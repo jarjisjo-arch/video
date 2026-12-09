@@ -1,7 +1,8 @@
 // Folio packaged as an Android app (Capacitor, see folio-android/). The app's
 // native helper (folio-android/native/FolioNativePlugin.java) reads aloud with
 // the phone's voices, saves files where the reader chooses, keeps the screen on,
-// passes on PDFs that other apps open with Folio, and reports the back button.
+// passes on PDFs that other apps open with Folio, reports the back button, and
+// translates passages on the phone.
 // In a browser none of this runs.
 
 import { t, getLang } from './i18n.js';
@@ -153,3 +154,16 @@ export const setReminders = (items) => (isNativeApp ? call('setReminders', { ite
 export const notificationsState = () => (isNativeApp ? call('notificationsState').catch(() => ({ granted: false })) : Promise.resolve({ granted: false }));
 /** Asks Android for permission to show notifications (Android 13 and later ask the reader). */
 export const requestNotifications = () => (isNativeApp ? call('requestNotifications').catch(() => ({ granted: false })) : Promise.resolve({ granted: false }));
+
+// ---- translation on the phone (Google ML Kit) --------------------------------------------------
+
+export const nativeTranslate = isNativeApp ? {
+  /** { languages: [codes], downloaded: [codes] } */
+  info: () => call('translateInfo'),
+  /** { lang: a code, or '' when unsure, confidence } */
+  detect: (text) => call('detectLanguage', { text }),
+  /** { text } */
+  translate: (text, from, to) => call('translate', { text, from, to }),
+  download: (lang) => call('downloadLanguage', { lang }),
+  remove: (lang) => call('deleteLanguage', { lang }),
+} : null;

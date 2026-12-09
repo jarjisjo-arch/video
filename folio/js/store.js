@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS = {
   },
   tts: { voice: '', rate: 1 },
   ai: { enabled: true },
+  translate: { to: '' }, // '' = automatic (see ui/translate.js)
   sampleOffered: false,
   flowTipShown: false,
 };

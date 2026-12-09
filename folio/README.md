@@ -32,7 +32,8 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 - Password-protected PDFs (the password can be remembered).
 
 **Highlights and notes**
-- Select text to highlight in five colors, add notes, copy, look up a word, find it in the book, or have it read aloud.
+- Select text to highlight in five colors, add notes, copy, translate, look up a word, find it in the book, or have it read aloud.
+- **Translate**: select a passage (or tap a highlight) and choose **Translate**. In the Android app the phone translates it offline, so the text never leaves the phone: the passage's language is detected, English goes into Arabic and Arabic into English by default, and about 60 other languages can be picked. Each language is downloaded once (about 30 MB), after asking. The translation can be copied, read aloud, or saved as a note on the passage. **Settings → Translation** sets the language to translate into and lists the downloaded languages, to remove them or add more. Elsewhere Translate asks Claude (on claude.ai) or opens Google Translate.
 - Bookmarks with chapter labels.
 - **Notebook** of every highlight, note and bookmark across all books: search, filter by kind, book or color, copy with the source, and export as Markdown.
 - Full-text search inside a book with snippets and match navigation.
@@ -70,6 +71,7 @@ The app is the same Folio with a few things only an app can do:
 - **Read aloud** uses the phone's own voices (Settings → Text-to-speech on the phone adds more).
 - Backups, exported notes and PDF copies go through Android's **Save** screen, so you choose the folder.
 - The screen stays on while reading (if you keep that setting on), full screen hides the phone's bars, and the back button closes panels before leaving a book.
+- **Translate on the phone** with Google's ML Kit: passages are translated offline, and only the language packs (about 30 MB each, when you agree) are downloaded.
 - **Streak reminders**: tap the star, then turn on **Daily reminder**. Android 13 and newer ask whether Folio may show notifications. Reminders are set with Android's alarms and come back after the phone restarts, so they work even when Folio is closed.
 
 Books are stored in the app on that phone, not in the claude.ai library. **Settings → Back up everything** and **Restore a backup** move a library between the two.
@@ -80,6 +82,7 @@ How it's built: `folio-android/` wraps this folder with [Capacitor](https://capa
 
 - Self-hosted and the Android app: nothing is uploaded. PDFs, covers and notes live in IndexedDB storage on your device.
 - On claude.ai: data is stored under your own private area of the artifact's database (`data/users/<you>/…`), which other people who open the artifact can't read. PDFs and covers are stored as the artifact's files.
+- Translating in the Android app happens on the phone; the only thing fetched is a language pack from Google, the first time a language is used and only after you agree.
 - "Look up" on a self-hosted copy asks the free dictionaryapi.dev service for single words. Web search, Wikipedia and translation open in a new tab only when you tap them.
 
 ## How it's built
@@ -101,7 +104,7 @@ folio/
   js/i18n.js, js/i18n-ar.js   the interface language: t('English text') and its Arabic
   js/pdf.js, js/importer.js   PDF loading, metadata, covers
   js/reader/                  viewer engine, search, read aloud
-  js/ui/                      screens: library, To read list, reader, notebook, stats, settings…
+  js/ui/                      screens: library, To read list, reader, translate, notebook, stats, settings…
   js/native.js                the Android app's bridge to its native helper
   vendor/                     PDF.js, Preact + htm (with licenses)
   samples/                    the sample guide

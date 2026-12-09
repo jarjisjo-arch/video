@@ -22,6 +22,7 @@ import {
 } from './reader-panels.js';
 import { TextMode, textSelection, TEXT_MIN, TEXT_MAX } from './textmode.js';
 import { AiPanel, aiAvailable } from './ai.js';
+import { openTranslate } from './translate.js';
 import { exportNotes } from '../export.js';
 import { saveBlob, canSaveFiles, platform } from '../platform.js';
 import { isNativeApp, keepAwake, setSystemBarsHidden } from '../native.js';
@@ -481,7 +482,7 @@ export function Reader({ bookId }) {
     toast(t('Bookmarked page {page}', { page }), { kind: 'ok' });
   }
 
-  async function addHighlight(color, withNote = false) {
+  async function addHighlight(color, withNote = false, noteText = '') {
     let info;
     if (textModeRef.current) {
       // Selected in flowing text: find the same words on the page, so the
@@ -502,7 +503,7 @@ export function Reader({ bookId }) {
     const n = {
       id: uid(), bookId: book.id, kind: 'highlight', page: info.page, rects: info.rects,
       ...(info.tref ? { tref: info.tref } : {}),
-      text: info.text.slice(0, 6000), color, note: '', chapter: chapterAt(outline, info.page)?.title || '',
+      text: info.text.slice(0, 6000), color, note: noteText, chapter: chapterAt(outline, info.page)?.title || '',
       createdAt: Date.now(),
     };
     setNotes((ns) => [...ns, n]);
@@ -533,6 +534,23 @@ export function Reader({ bookId }) {
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); toast(t('Copied')); }
     catch { toast(t('Copying isn’t allowed here. Select the text and copy it yourself.')); }
+  }
+
+  // Translate a passage; "Save as a note" keeps the translation with it.
+  function translatePassage(text, page, onSaveNote) {
+    openTranslate(text, { onSaveNote, askClaude: aiAvailable() ? () => openAi({ text, page }, 'translate') : null });
+  }
+  function translateSelection(s) {
+    translatePassage(s.text, s.page, async (tr) => {
+      await addHighlight('yellow', false, tr);
+      toast(t('Saved the translation as a note'), { kind: 'ok' });
+    });
+  }
+  function translateHighlight(n) {
+    translatePassage(n.text, n.page, (tr) => {
+      updateNote({ ...n, note: n.note ? `${n.note}\n\n${tr}` : tr });
+      toast(t('Saved the translation as a note'), { kind: 'ok' });
+    });
   }
 
   function openAi(ctx, initial = 'explain') {
@@ -903,7 +921,9 @@ export function Reader({ bookId }) {
           onColor=${(c) => addHighlight(c)}
           onNote=${() => addHighlight('yellow', true)}
           onCopy=${() => { copyText(sel.text); }}
-          onLookup=${() => openLookup(sel.text, { canAsk: aiAvailable(), onAsk: () => openAi({ text: sel.text, page: sel.page }, 'define') })}
+          onTranslate=${() => translateSelection(sel)}
+          onLookup=${() => openLookup(sel.text, { canAsk: aiAvailable(), onAsk: () => openAi({ text: sel.text, page: sel.page }, 'define'),
+            onTranslate: isNativeApp ? () => translateSelection(sel) : null })}
           onSearch=${() => { const q = sel.text.slice(0, 80); document.getSelection()?.removeAllRanges(); setSel(null); openSearch(q); }}
           onSpeak=${ttsSupported() ? () => startSpeaking(sel.text) : null}
           onAsk=${aiAvailable() ? () => openAi({ text: sel.text, page: sel.page }) : null} />` : null}
@@ -912,6 +932,7 @@ export function Reader({ bookId }) {
           onColor=${(c) => updateNote({ ...hlNote, color: c })}
           onNote=${() => { setHlPop(null); editNote(hlNote); }}
           onCopy=${() => { setHlPop(null); copyText(hlNote.text); }}
+          onTranslate=${() => { setHlPop(null); translateHighlight(hlNote); }}
           onDelete=${() => { setHlPop(null); removeNote(hlNote); }}
           onAsk=${aiAvailable() ? () => openAi({ text: hlNote.text, page: hlNote.page }) : null} />` : null}
 

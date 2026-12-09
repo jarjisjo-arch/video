@@ -338,11 +338,11 @@ function NoteSheet({ note, close, onSave, onDelete, canAsk, onAsk }) {
 
 // ---- look up -------------------------------------------------------------------------------------------
 
-export function openLookup(text, { canAsk, onAsk } = {}) {
-  pushOverlay((close) => html`<${LookupSheet} text=${text} close=${close} canAsk=${canAsk} onAsk=${onAsk} />`);
+export function openLookup(text, { canAsk, onAsk, onTranslate } = {}) {
+  pushOverlay((close) => html`<${LookupSheet} text=${text} close=${close} canAsk=${canAsk} onAsk=${onAsk} onTranslate=${onTranslate} />`);
 }
 
-function LookupSheet({ text, close, canAsk, onAsk }) {
+function LookupSheet({ text, close, canAsk, onAsk, onTranslate }) {
   const word = text.trim().split(/\s+/).length <= 3 ? text.trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') : '';
   const [def, setDef] = useState(word ? { loading: true } : null);
   useEffect(() => {
@@ -373,7 +373,9 @@ function LookupSheet({ text, close, canAsk, onAsk }) {
         ${canAsk ? html`<button class="btn btn-primary" type="button" onClick=${() => { close(); onAsk?.(); }}><${Icon} name="sparkles" /><span>${t('Explain with Claude')}</span></button>` : null}
         <a class="btn" href=${`https://www.google.com/search?q=${word ? 'define+' + encodeURIComponent(word) : q}`} target="_blank" rel="noopener"><${Icon} name="search" /><span>${t('Search the web')}</span></a>
         <a class="btn" href=${`https://${getLang() === 'ar' ? 'ar' : 'en'}.wikipedia.org/w/index.php?search=${q}`} target="_blank" rel="noopener"><${Icon} name="book" /><span>${t('Wikipedia')}</span></a>
-        <a class="btn" href=${`https://translate.google.com/?sl=auto&tl=${getLang()}&op=translate&text=${q}`} target="_blank" rel="noopener"><${Icon} name="globe" /><span>${t('Translate')}</span></a>
+        ${onTranslate
+          ? html`<button class="btn" type="button" onClick=${() => { close(); onTranslate(); }}><${Icon} name="languages" /><span>${t('Translate')}</span></button>`
+          : html`<a class="btn" href=${`https://translate.google.com/?sl=auto&tl=${getLang()}&op=translate&text=${q}`} target="_blank" rel="noopener"><${Icon} name="globe" /><span>${t('Translate')}</span></a>`}
       </div>
     </${Sheet}>`;
 }
@@ -396,7 +398,7 @@ function Floating({ anchor, children, cls }) {
   return html`<div ref=${ref} class=${'floating ' + cls} style=${pos ? `left:${pos.left}px;top:${pos.top}px` : 'left:-9999px;top:0'}>${children}</div>`;
 }
 
-export function SelectionBar({ sel, onColor, onNote, onCopy, onLookup, onSearch, onSpeak, onAsk }) {
+export function SelectionBar({ sel, onColor, onNote, onCopy, onTranslate, onLookup, onSearch, onSpeak, onAsk }) {
   const body = html`
     <div class="selbar-colors" role="group" aria-label=${t('Highlight')}>
       ${HL_COLORS.map((c) => html`<button key=${c.id} type="button" class=${'dot dot-' + c.id} aria-label=${t(c.action)}
@@ -405,6 +407,7 @@ export function SelectionBar({ sel, onColor, onNote, onCopy, onLookup, onSearch,
     <div class="selbar-actions">
       <button type="button" class="selbar-btn" onMouseDown=${(e) => e.preventDefault()} onClick=${onNote}><${Icon} name="note" /><span>${t('Note')}</span></button>
       <button type="button" class="selbar-btn" onMouseDown=${(e) => e.preventDefault()} onClick=${onCopy}><${Icon} name="copy" /><span>${t('Copy')}</span></button>
+      ${onTranslate ? html`<button type="button" class="selbar-btn" onMouseDown=${(e) => e.preventDefault()} onClick=${onTranslate}><${Icon} name="languages" /><span>${t('Translate')}</span></button>` : null}
       <button type="button" class="selbar-btn" onMouseDown=${(e) => e.preventDefault()} onClick=${onLookup}><${Icon} name="book" /><span>${t('Look up')}</span></button>
       <button type="button" class="selbar-btn" onMouseDown=${(e) => e.preventDefault()} onClick=${onSearch}><${Icon} name="search" /><span>${t('Find')}</span></button>
       ${onSpeak ? html`<button type="button" class="selbar-btn" onMouseDown=${(e) => e.preventDefault()} onClick=${onSpeak}><${Icon} name="speaker" /><span>${t('Listen')}</span></button>` : null}
@@ -414,7 +417,7 @@ export function SelectionBar({ sel, onColor, onNote, onCopy, onLookup, onSearch,
   return html`<${Floating} anchor=${sel.bounds} cls="selbar" >${body}</${Floating}>`;
 }
 
-export function HighlightPopover({ note, at, onColor, onNote, onCopy, onDelete, onAsk, onClose }) {
+export function HighlightPopover({ note, at, onColor, onNote, onCopy, onTranslate, onDelete, onAsk, onClose }) {
   useEffect(() => {
     const off = (e) => { if (!e.target.closest('.hl-pop')) onClose(); };
     const timer = setTimeout(() => document.addEventListener('pointerdown', off, true), 0);
@@ -430,6 +433,7 @@ export function HighlightPopover({ note, at, onColor, onNote, onCopy, onDelete, 
       <div class="selbar-actions">
         <button type="button" class="selbar-btn" onClick=${onNote}><${Icon} name="note" /><span>${t(note.note ? 'Note' : 'Add note')}</span></button>
         <button type="button" class="selbar-btn" onClick=${onCopy}><${Icon} name="copy" /><span>${t('Copy')}</span></button>
+        ${onTranslate ? html`<button type="button" class="selbar-btn" onClick=${onTranslate}><${Icon} name="languages" /><span>${t('Translate')}</span></button>` : null}
         ${onAsk ? html`<button type="button" class="selbar-btn" onClick=${onAsk}><${Icon} name="sparkles" /><span>${t('Ask')}</span></button>` : null}
         <button type="button" class="selbar-btn danger" onClick=${onDelete}><${Icon} name="trash" /><span>${t('Delete')}</span></button>
       </div>
