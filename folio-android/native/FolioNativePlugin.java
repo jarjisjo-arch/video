@@ -1,6 +1,8 @@
-package com.folioreader.app;
+package com.folioreader.reader;
 
+import android.accounts.Account;
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
@@ -15,6 +17,9 @@ import android.util.Base64;
 import android.view.WindowManager;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.IntentCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -27,6 +32,17 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.android.gms.auth.GoogleAuthUtil;
+import com.google.android.gms.auth.api.identity.AuthorizationClient;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.CommonStatusCodes;
+import com.google.android.gms.common.api.Scope;
+import com.google.android.gms.tasks.Task;
 import com.google.mlkit.common.model.DownloadConditions;
 import com.google.mlkit.common.model.RemoteModelManager;
 import com.google.mlkit.nl.languageid.IdentifiedLanguage;
@@ -44,6 +60,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -55,7 +72,8 @@ import java.util.UUID;
  * What Folio needs from Android that a web page can't do inside an app: read aloud with the
  * phone's voices, save files where the reader chooses, keep the screen on, receive PDFs that
  * other apps open with Folio or share to it, handle the back button, remind the reader
- * before their reading streak ends, and translate passages on the phone.
+ * before their reading streak ends, translate passages on the phone, and get the reader's
+ * permission to keep Folio's backup in their Google Drive.
  * Called from folio/js/native.js.
  */
 @CapacitorPlugin(
@@ -68,6 +86,8 @@ public class FolioNativePlugin extends Plugin {
 
     @Override
     public void load() {
+        // Google's account and permission screens for the Drive backup (see googleAuth)
+        authLauncher = getBridge().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), this::onAuthResult);
         // Back: Folio closes whatever is open, or goes back a screen; at the library it asks to leave.
         getActivity()
             .getOnBackPressedDispatcher()
@@ -684,5 +704,202 @@ public class FolioNativePlugin extends Plugin {
             .deleteDownloadedModel(new TranslateRemoteModel.Builder(lang).build())
             .addOnSuccessListener((v) -> call.resolve())
             .addOnFailureListener((e) -> call.reject("Couldn't remove the language: " + e.getMessage()));
+    }
+
+    // ---- Google Drive backup: access to the reader's Drive (Google Identity Services) ----------
+    // Folio keeps its backup in the hidden app folder of the reader's own Google Drive. The first
+    // time, Google asks which account to use and whether Folio may keep its data there; after that
+    // an access token (good for an hour) comes back without asking. folio/js/sync.js and gdrive.js
+    // make the Drive calls with it. Google only answers if the Google Cloud project that owns Folio has an
+    // Android client for this package and signing key (see folio/README.md).
+
+    private static final String DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+    private ActivityResultLauncher<IntentSenderRequest> authLauncher;
+    private PluginCall authCall;
+
+    private static List<Scope> driveScopes() {
+        return new ArrayList<>(Collections.singletonList(new Scope(DRIVE_SCOPE)));
+    }
+
+    /** Asks for this account, so a phone with several Google accounts doesn't show the chooser
+     * every time. Looked up by name because not every version of the library has it. */
+    private static void requestAccount(AuthorizationRequest.Builder b, String email) {
+        if (email == null || email.isEmpty()) return;
+        try {
+            b.getClass().getMethod("setAccount", Account.class).invoke(b, new Account(email, "com.google"));
+        } catch (Exception e) {
+            Logger.debug("FolioNative", "AuthorizationRequest.Builder.setAccount unavailable: " + e);
+        }
+    }
+
+    /** The code folio/js/sync.js acts on: cancelled, not-configured, network, needs-consent or failed. */
+    private static String authCode(Exception e) {
+        if (e instanceof ApiException) {
+            int s = ((ApiException) e).getStatusCode();
+            if (s == CommonStatusCodes.CANCELED) return "cancelled";
+            if (s == CommonStatusCodes.DEVELOPER_ERROR) return "not-configured";
+            if (s == CommonStatusCodes.NETWORK_ERROR) return "network";
+            if (s == CommonStatusCodes.SIGN_IN_REQUIRED) return "needs-consent";
+        }
+        return "failed";
+    }
+
+    private static void rejectAuth(PluginCall call, Exception e) {
+        String msg = e.getMessage() != null ? e.getMessage() : e.toString();
+        call.reject(msg, authCode(e));
+    }
+
+    private static void resolveToken(PluginCall call, AuthorizationResult r) {
+        String token = r.getAccessToken();
+        if (token == null || token.isEmpty()) {
+            call.reject("Google didn't give Folio access to Drive", "failed");
+            return;
+        }
+        JSObject o = new JSObject();
+        o.put("token", token);
+        call.resolve(o);
+    }
+
+    /**
+     * { token } for Folio's folder in the reader's Drive. { account } asks for that Google account.
+     * Only with { interactive: true } may Google's account and permission screens open; without
+     * it a call that needs them fails with the code "needs-consent".
+     */
+    @PluginMethod
+    public void googleAuth(PluginCall call) {
+        final boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", false));
+        if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(getContext()) != ConnectionResult.SUCCESS) {
+            call.reject("Google Play services isn't available on this phone", "no-play-services");
+            return;
+        }
+        AuthorizationRequest.Builder b = AuthorizationRequest.builder().setRequestedScopes(driveScopes());
+        requestAccount(b, call.getString("account", ""));
+        AuthorizationRequest request;
+        try {
+            request = b.build();
+        } catch (Exception e) {
+            rejectAuth(call, e);
+            return;
+        }
+        Identity.getAuthorizationClient(getActivity())
+            .authorize(request)
+            .addOnSuccessListener((result) -> {
+                if (!result.hasResolution()) {
+                    resolveToken(call, result);
+                    return;
+                }
+                PendingIntent pi = result.getPendingIntent();
+                if (!interactive || pi == null || authLauncher == null) {
+                    call.reject("Google needs you to choose an account and allow access", "needs-consent");
+                    return;
+                }
+                if (authCall != null) authCall.reject("Another sign-in started", "cancelled");
+                authCall = call;
+                try {
+                    authLauncher.launch(new IntentSenderRequest.Builder(pi.getIntentSender()).build());
+                } catch (Exception e) {
+                    authCall = null;
+                    call.reject("Couldn't open Google's sign-in: " + e.getMessage(), "failed");
+                }
+            })
+            .addOnFailureListener((e) -> rejectAuth(call, e));
+    }
+
+    private void onAuthResult(ActivityResult res) {
+        PluginCall call = authCall;
+        authCall = null;
+        if (call == null) return;
+        if (res.getData() == null) {
+            call.reject("Sign-in was cancelled", "cancelled");
+            return;
+        }
+        try {
+            resolveToken(call, Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(res.getData()));
+        } catch (ApiException e) {
+            rejectAuth(call, e);
+        }
+    }
+
+    // clearToken and revokeAccess came to AuthorizationClient late; they are looked up by name, so
+    // Folio builds with any version of the library and uses them where they are there.
+
+    /** Builds one of the identity requests (ClearTokenRequest, RevokeAccessRequest) by name. */
+    private static Object identityRequest(String name, Object[][] setters) throws Exception {
+        Class<?> cls = Class.forName("com.google.android.gms.auth.api.identity." + name);
+        Object b = cls.getMethod("builder").invoke(null);
+        for (Object[] set : setters) b.getClass().getMethod((String) set[0], (Class<?>) set[1]).invoke(b, set[2]);
+        return b.getClass().getMethod("build").invoke(b);
+    }
+
+    /** Runs a call on the AuthorizationClient by name; null when this library doesn't have it. */
+    private Task<?> identityCall(String method, Object request) {
+        try {
+            AuthorizationClient client = Identity.getAuthorizationClient(getActivity());
+            return (Task<?>) AuthorizationClient.class.getMethod(method, request.getClass()).invoke(client, request);
+        } catch (Throwable e) {
+            Logger.debug("FolioNative", "AuthorizationClient." + method + " unavailable: " + e);
+            return null;
+        }
+    }
+
+    /** Takes a token out of Google Play services' cache, then runs done. */
+    private void clearCachedToken(String token, Runnable done) {
+        Task<?> task = null;
+        try {
+            task = identityCall("clearToken", identityRequest("ClearTokenRequest", new Object[][] { { "setToken", String.class, token } }));
+        } catch (Throwable e) {
+            Logger.debug("FolioNative", "ClearTokenRequest unavailable: " + e);
+        }
+        if (task != null) {
+            task.addOnCompleteListener((t) -> done.run());
+            return;
+        }
+        // the older way; it may not run on the main thread
+        new Thread(() -> {
+            try {
+                GoogleAuthUtil.clearToken(getContext(), token);
+            } catch (Exception e) {
+                Logger.debug("FolioNative", "clearToken: " + e);
+            }
+            done.run();
+        }).start();
+    }
+
+    /** Forgets a token that Drive turned down, so the next googleAuth gets a fresh one. */
+    @PluginMethod
+    public void googleClearToken(PluginCall call) {
+        String token = call.getString("token", "");
+        if (token == null || token.isEmpty()) {
+            call.resolve();
+            return;
+        }
+        clearCachedToken(token, call::resolve);
+    }
+
+    /**
+     * Disconnect: withdraws Folio's access to the account (the backup itself stays in Drive). Where
+     * the library can't withdraw it, the reader can in their Google Account; Folio forgets it anyway.
+     */
+    @PluginMethod
+    public void googleSignOut(PluginCall call) {
+        final String token = call.getString("token", "");
+        final String email = call.getString("account", "");
+        Runnable revoke = () -> {
+            Task<?> task = null;
+            if (email != null && !email.isEmpty()) {
+                try {
+                    task = identityCall("revokeAccess", identityRequest("RevokeAccessRequest", new Object[][] {
+                        { "setAccount", Account.class, new Account(email, "com.google") },
+                        { "setScopes", List.class, driveScopes() },
+                    }));
+                } catch (Throwable e) {
+                    Logger.debug("FolioNative", "RevokeAccessRequest unavailable: " + e);
+                }
+            }
+            if (task != null) task.addOnCompleteListener((t) -> call.resolve());
+            else call.resolve();
+        };
+        if (token == null || token.isEmpty()) revoke.run();
+        else clearCachedToken(token, revoke);
     }
 }

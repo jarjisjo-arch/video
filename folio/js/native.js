@@ -1,8 +1,9 @@
 // Folio packaged as an Android app (Capacitor, see folio-android/). The app's
 // native helper (folio-android/native/FolioNativePlugin.java) reads aloud with
 // the phone's voices, saves files where the reader chooses, keeps the screen on,
-// passes on PDFs that other apps open with Folio, reports the back button, and
-// translates passages on the phone.
+// passes on PDFs that other apps open with Folio, reports the back button,
+// translates passages on the phone, and asks Google for access to the reader's
+// Drive for the backup there.
 // In a browser none of this runs.
 
 import { t, getLang } from './i18n.js';
@@ -166,4 +167,16 @@ export const nativeTranslate = isNativeApp ? {
   translate: (text, from, to) => call('translate', { text, from, to }),
   download: (lang) => call('downloadLanguage', { lang }),
   remove: (lang) => call('deleteLanguage', { lang }),
+} : null;
+
+// ---- Google Drive backup: access to Folio's folder in the reader's Drive --------------------------
+
+/** Errors carry a code: cancelled, needs-consent, not-configured, network, no-play-services or failed. */
+export const nativeGoogle = isNativeApp ? {
+  /** { token }. Only { interactive: true } may open Google's account and permission screens. */
+  auth: ({ interactive = false, account = '' } = {}) => call('googleAuth', { interactive, account }),
+  /** Forgets a token Drive turned down, so the next auth() gets a fresh one. */
+  clearToken: (token) => call('googleClearToken', { token }).catch(() => {}),
+  /** Withdraws Folio's access to the account; the backup stays in Drive. */
+  signOut: (token, account) => call('googleSignOut', { token, account }).catch(() => {}),
 } : null;

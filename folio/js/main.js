@@ -10,6 +10,7 @@ import { refreshPace } from './stats.js';
 import { startStreaks } from './streak.js';
 import { platform } from './platform.js';
 import { isNativeApp, takeIncomingFiles, onIncomingFiles, onBackButton, exitApp, watchSystemBars } from './native.js';
+import { startDriveSync } from './sync.js';
 import { t, applyLang } from './i18n.js';
 
 // The language Folio spoke last time, until the saved settings are read (App then applies them).
@@ -116,6 +117,7 @@ function startNativeApp() {
   };
   onIncomingFiles(addIncoming);
   addIncoming();
+  startDriveSync().catch((e) => console.warn('Drive backup', e));
 }
 
 async function boot() {

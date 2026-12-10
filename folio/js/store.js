@@ -126,6 +126,7 @@ export async function initStore() {
 
   const settingsRec = await meta.get('kv', 'settings').catch(() => null);
   if (settingsRec?.value) state.settings = mergeDeep(structuredClone(DEFAULT_SETTINGS), settingsRec.value);
+  settingsAt = settingsRec?.updatedAt || 0;
 
   await Promise.all([
     watchTable('books', (rows) => mergeRows(state.books, rows, normalizeBook)),
@@ -197,7 +198,7 @@ function mergeRows(map, rows, norm = (x) => x) {
   }
 }
 
-function mergeDeep(target, src) {
+export function mergeDeep(target, src) {
   for (const [k, v] of Object.entries(src || {})) {
     if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') mergeDeep(target[k], v);
     else if (v !== undefined) target[k] = v;
@@ -380,8 +381,14 @@ export async function loadBookFile(book) {
       return blob;
     }
   }
+  // A book restored from the Google Drive backup whose PDF hasn't come down yet (sync.js).
+  if (remoteFileSource) return remoteFileSource(book);
   return null;
 }
+
+let remoteFileSource = null;
+/** fn(book) → the PDF from another source, or null. Set by the Google Drive backup. */
+export function setRemoteFileSource(fn) { remoteFileSource = fn; }
 
 // ---- covers ------------------------------------------------------------------
 
@@ -529,14 +536,27 @@ export const wantsInOrder = () => [...state.wants.values()].sort((a, b) => (b.or
 
 // ---- settings -----------------------------------------------------------------
 
+let settingsAt = 0; // when the settings last changed on this device (or came from the Drive backup)
 const persistSettings = debounce(() => {
-  meta.put('kv', { key: 'settings', value: state.settings, updatedAt: Date.now() }).catch(reportSaveError);
+  meta.put('kv', { key: 'settings', value: state.settings, updatedAt: settingsAt || Date.now() }).catch(reportSaveError);
 }, 600);
 
 export function setSettings(patch) {
   state.settings = mergeDeep(structuredClone(state.settings), patch);
+  settingsAt = Date.now();
   emit();
   persistSettings();
+}
+
+export const settingsUpdatedAt = () => settingsAt;
+
+/** Settings from the Google Drive backup, kept with the time they were changed. */
+export function replaceSettings(next, at) {
+  persistSettings.cancel();
+  state.settings = next;
+  settingsAt = at;
+  emit();
+  return meta.put('kv', { key: 'settings', value: next, updatedAt: at }).catch(reportSaveError);
 }
 
 // ---- reading time ------------------------------------------------------------
@@ -605,6 +625,56 @@ export async function restoreRecords({ notes = [], shelves = [], wants = [], day
   emit();
 }
 
+// ---- for the Google Drive backup (sync.js) ---------------------------------------------------
+// Records from the backup are stored as they come: their updatedAt is kept, so wherever a
+// record goes, its newest copy keeps winning.
+
+/** Nothing of the reader's own yet: no books (the sample guide aside) and no To read list. */
+export const isLibraryEmpty = () => ![...state.books.values()].some((b) => !b.sample) && state.wants.size === 0;
+
+/** Stores a record from the backup without touching its updatedAt. Call syncApplied() after. */
+export async function putSyncedRecord(table, rec) {
+  if (table === 'books' || table === 'shelves' || table === 'wants') {
+    state[table].set(rec.id, rec);
+    recentLocal.set(rec.id, Date.now());
+  } else if (table === 'days') {
+    dayCache.set(rec.id, rec);
+  }
+  await meta.put(table, rec).catch(reportSaveError);
+}
+
+/** Removes a record that was deleted on another device; a book goes with its notes, PDF and cover. */
+export async function dropSyncedRecord(table, id) {
+  if (table === 'books') return deleteBook(id);
+  if (table === 'shelves' || table === 'wants') state[table].delete(id);
+  else if (table === 'days') dayCache.delete(id);
+  await meta.delete(table, id).catch(() => {});
+  return undefined;
+}
+
+/** Fields that only describe this device's copy (where its PDF is): no new updatedAt. */
+export function setBookLocal(id, patch) {
+  const b = state.books.get(id);
+  if (!b) return Promise.resolve();
+  const next = { ...b, ...patch };
+  state.books.set(id, next);
+  emit();
+  return persistBook(next);
+}
+
+/** A cover image from the backup: shown at once, without changing the book's record. */
+export async function storeCoverBlob(id, blob) {
+  await blobs.putBlob('covers', id, blob);
+  forgetCover(id);
+  emit();
+}
+
+export function syncApplied() {
+  state.notesRev++;
+  state.statsRev++;
+  emit();
+}
+
 export function dismissNotice() {
   state.notice = null;
   emit();
@@ -639,8 +709,10 @@ export async function deleteEverything() {
   const days = await meta.getAll('days').catch(() => []);
   for (const d of days) await meta.delete('days', d.id).catch(() => {});
   dayCache.clear();
+  persistSettings.cancel();
   state.settings = structuredClone(DEFAULT_SETTINGS);
-  await meta.put('kv', { key: 'settings', value: state.settings, updatedAt: Date.now() }).catch(() => {});
+  settingsAt = Date.now();
+  await meta.put('kv', { key: 'settings', value: state.settings, updatedAt: settingsAt }).catch(() => {});
   if (blobs !== meta) await blobs.clear().catch(() => {});
   state.notesRev++;
   state.statsRev++;

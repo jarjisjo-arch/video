@@ -9,6 +9,7 @@ import { fold, fmtRelative, fmtDuration, plural } from '../util.js';
 import { readingPace } from '../stats.js';
 import { ttsSupported } from '../reader/tts.js';
 import { openBookListening } from './app.js';
+import { RestoreFromDrive } from './drive.js';
 import { StreakPill } from './streak.js';
 import { ToReadList } from './toread.js';
 import { t, tc } from '../i18n.js';
@@ -304,6 +305,7 @@ function EmptyLibrary() {
       <p class="empty-text">${t('Add PDFs from your phone or computer. Folio remembers your page in every book, keeps your highlights and notes, and lets you give each book its own cover.')}</p>
       <div class="empty-actions">
         <button class="btn btn-primary btn-lg" type="button" onClick=${addPdfs}><${Icon} name="plus" /><span>${t('Add your first PDF')}</span></button>
+        <${RestoreFromDrive} />
         <button class="btn btn-lg" type="button" onClick=${openSample}><${Icon} name="book-open" /><span>${t('Open the sample guide')}</span></button>
       </div>
       <button class="link-btn empty-toread" type="button" onClick=${() => setSettings({ libraryFilter: 'toread' })}><${Icon} name="bookmark" /><span>${t('Or start a list of books you want to read')}</span></button>

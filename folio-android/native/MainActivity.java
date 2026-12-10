@@ -1,4 +1,4 @@
-package com.folioreader.app;
+package com.folioreader.reader;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

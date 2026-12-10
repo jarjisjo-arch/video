@@ -1,4 +1,4 @@
-package com.folioreader.app;
+package com.folioreader.reader;
 
 import android.app.AlarmManager;
 import android.app.Notification;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds Folio.apk: copies the Folio web app in, creates the Android project with Folio's native
 # helper (read aloud, saving files, keeping the screen on, PDFs from other apps, back button,
-# reading-streak reminders, translation on the phone),
+# reading-streak reminders, translation on the phone, Google sign-in for the Drive backup),
 # icons and splash screen, then a signed APK.
 # Needs Node 22+, JDK 21 and the Android SDK. GitHub's ubuntu-latest runner has all of them
 # (see .github/workflows/folio-apk.yml).
@@ -80,13 +80,16 @@ open(p, 'w').write(s)
 PY
 
 # On-phone translation (Google ML Kit): the translator, with languages downloaded when the reader
-# asks for them, and a small built-in model that tells which language a passage is in.
+# asks for them, and a small built-in model that tells which language a passage is in. Also Google
+# sign-in for the Drive backup.
 python3 - <<'PY'
 p = 'android/app/build.gradle'
 s = open(p).read()
 anchor = "    implementation project(':capacitor-android')\n"
 assert anchor in s, 'capacitor-android dependency not found'
 s = s.replace(anchor, anchor + "    implementation 'com.google.mlkit:translate:17.0.3'\n    implementation 'com.google.mlkit:language-id:17.0.6'\n", 1)
+# The Google Drive backup: Google Identity Services asks the reader for access to Folio's Drive folder.
+s = s.replace(anchor, anchor + "    implementation 'com.google.android.gms:play-services-auth:21.4.0'\n", 1)
 # The translator's engine is about 17 MB for each kind of processor. Phones use ARM, so only the two
 # ARM builds go in, packed compressed (Android unpacks them when it installs the app).
 bt = "    buildTypes {\n"
@@ -110,6 +113,7 @@ grep -q 'registerPlugin(FolioNativePlugin.class)' "$PKG_DIR/MainActivity.java"
 grep -q 'android:name=".ReminderReceiver"' android/app/src/main/AndroidManifest.xml
 grep -q 'POST_NOTIFICATIONS' android/app/src/main/AndroidManifest.xml
 grep -q 'com.google.mlkit:translate' android/app/build.gradle
+grep -q 'play-services-auth' android/app/build.gradle
 grep -q "abiFilters 'arm64-v8a', 'armeabi-v7a'" android/app/build.gradle
 test -f android/app/src/main/res/drawable/ic_stat_folio.xml
 

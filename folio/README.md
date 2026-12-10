@@ -44,6 +44,7 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 - **Reading streak**: a small golden star in the corner of the Library and Stats counts the days in a row you've read; it shines once today counts. When you open the app, the streak shows for a moment at the top ("12-day streak · Read 5 more minutes today to keep your streak"), then its star flies into the corner, so it never takes over the Library. A day counts after 5 minutes of reading (or 1, 10 or 15; you choose). A full-screen celebration marks each new day, with confetti for milestones (3 days, 1 week, 2 weeks, 1 month and on up to 1,000 days). **Streak freezes** cover a missed day so the streak carries on: you start with one, earn another every 7 days in a row, and can hold two. Tap the star for the calendar, milestones and settings. In the Android app you can also turn on a **daily reminder** at a time you choose. It only comes if you haven't read yet that day, with a last call in the evening.
 - **Stats**: today against a daily minutes goal, a yearly books goal, a reading calendar (days covered by a freeze are marked), minutes per day or month, and your most-read books.
 - **Backups**: one .zip with every PDF, cover, highlight, note, shelf and reading-time record; restore merges into any copy of Folio.
+- **Google Drive backup** (Android app): keeps your library in your own Google Drive and brings it back on a new phone. See below.
 - **Ask Claude** about a passage or page (explain, summarize, define, translate, or ask a question) when Folio runs on claude.ai.
 
 ## Three ways to use it
@@ -66,6 +67,8 @@ To publish it with **GitHub Pages**: in the repository's settings open *Pages*, 
 ### Android app
 Download **[Folio.apk](https://github.com/jarjisjo-arch/video/releases/download/folio-latest/Folio.apk)** on an Android phone (Android 7 or newer), open it and allow the install. Installing a newer version over it keeps your library.
 
+From version 2.15 on, Folio is a new app on the phone (package `com.folioreader.reader`; it was `com.folioreader.app`), because some phones refused to update the old one ("package appears to be invalid"). It installs next to an older Folio instead of over it. To move your library: in the old Folio, **Settings → Back up everything**; in the new one, **Restore a backup** (or use the Google Drive backup); then uninstall the old one.
+
 The app is the same Folio with a few things only an app can do:
 - **Open with Folio**: PDFs in your file manager, browser downloads or chat apps open straight in Folio, and you can share PDFs to it.
 - **Read aloud** uses the phone's own voices (Settings → Text-to-speech on the phone adds more).
@@ -73,14 +76,34 @@ The app is the same Folio with a few things only an app can do:
 - The screen stays on while reading (if you keep that setting on), full screen hides the phone's bars, and the back button closes panels before leaving a book.
 - **Translate on the phone** with Google's ML Kit: passages are translated offline, and only the language packs (about 30 MB each, when you agree) are downloaded.
 - **Streak reminders**: tap the star, then turn on **Daily reminder**. Android 13 and newer ask whether Folio may show notifications. Reminders are set with Android's alarms and come back after the phone restarts, so they work even when Folio is closed.
+- **Google Drive backup**: **Settings → Google Drive backup → Connect Google Drive**. Your books and their PDFs, covers, progress, highlights and notes, shelves, the To read list, reading time and settings are kept in your own Google Drive, and stay up to date as you read. On a new phone (or after reinstalling), tap **Restore from Google Drive** on the empty library and pick the same account. Two phones connected to one account keep each other up to date.
 
 Books are stored in the app on that phone, not in the claude.ai library. **Settings → Back up everything** and **Restore a backup** move a library between the two.
+
+#### Google Drive backup
+
+Folio asks Google only for `drive.appdata`: a hidden folder in your Drive that only Folio can open. It can't see any of your other files, and you don't need a server or to pay for anything (the backup counts toward your Google storage, 15 GB free). What goes there: `folio-library` (books, progress, notes and highlights, shelves, the To read list, reading time and settings, gzipped), `cover-<book id>` and `pdf-<book id>.pdf`. The sample guide isn't backed up, and neither are settings that belong to one phone (its voice, reminders, the Library filter).
+
+How it stays right on several phones (`js/sync.js`): each phone keeps its whole library and merges the copy in Drive into it. For each book, note, shelf and To read entry the newest change wins; a deletion is remembered and wins over older changes, so a book deleted on one phone goes from the others too; reading time is kept per phone and day, so nothing is counted twice. A copy in Drive that can't be read is left alone rather than written over. Changes are sent a few minutes after you make them and as soon as you leave Folio; Folio also looks for changes from your other phones when you come back to it and every 10 minutes while it's open. PDFs move one at a time, on Wi-Fi only unless you allow mobile data; a book opened before its PDF has come down fetches it straight away.
+
+**Setting it up (once, for whoever builds the APK).** Google only lets an app use Drive once it is registered in a Google Cloud project with the app's package name and signing certificate. It's free.
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com), sign in, and create a project (for example "Folio").
+2. **APIs & Services → Library**: find **Google Drive API** and press **Enable**.
+3. **Google Auth Platform** (it used to be called "OAuth consent screen") → **Get started**: app name **Folio**, your email as the support email, audience **External**, your email as the contact, agree, **Create**.
+4. **Data Access → Add or remove scopes**: tick **`…/auth/drive.appdata`** (paste `https://www.googleapis.com/auth/drive.appdata` under "Manually add scopes" if it isn't listed), **Update**, then **Save**.
+5. **Clients → Create client**: type **Android**, package name **`com.folioreader.reader`**, SHA-1 certificate fingerprint **`96:63:8D:97:7C:F6:C4:BF:17:EE:F7:C4:38:40:1D:FB:3D:3E:A3:3F`**, then **Create**. (That is the fingerprint of `folio-android/folio-share.keystore`; check it with `keytool -list -v -keystore folio-android/folio-share.keystore -storepass folio-share`.) No client ID or secret goes into the app.
+6. **Audience → Publish app**, so any Google account can connect. `drive.appdata` is a non-sensitive scope, so Google doesn't need to review the app. (Left in *Testing*, only the test users you add there can connect, and Google asks them to allow it again every 7 days.)
+7. In Folio: **Settings → Google Drive backup → Connect Google Drive**. A new client can take a few minutes to start working.
+
+If Connect says "this copy of Folio isn't registered in Google Cloud yet", the package name or SHA-1 in step 5 doesn't match the app. If it says the Drive API is turned off, do step 2.
 
 How it's built: `folio-android/` wraps this folder with [Capacitor](https://capacitorjs.com) 8 and adds a small native helper (`folio-android/native/`). The **Build Folio Android app** workflow (`.github/workflows/folio-apk.yml`) runs on every push that changes `folio/` or `folio-android/`, builds a signed APK and uploads it to the `folio-latest` release. The signing key (`folio-share.keystore`) is kept in the repository on purpose, with its password in `build-android.sh`, so every build is signed the same way and updates install over each other. It is not a secret, so this APK is for sideloading only; a Google Play release would need its own private key.
 
 ## Privacy
 
-- Self-hosted and the Android app: nothing is uploaded. PDFs, covers and notes live in IndexedDB storage on your device.
+- Self-hosted and the Android app: nothing is uploaded unless you connect Google Drive. PDFs, covers and notes live in IndexedDB storage on your device.
+- The Google Drive backup goes straight from the phone to your own Drive, into a hidden folder only Folio can open; Folio can't see your other files. **Disconnect** withdraws Folio's access (the backup stays in Drive for later), and **Delete backup** removes it.
 - On claude.ai: data is stored under your own private area of the artifact's database (`data/users/<you>/…`), which other people who open the artifact can't read. PDFs and covers are stored as the artifact's files.
 - Translating in the Android app happens on the phone; the only thing fetched is a language pack from Google, the first time a language is used and only after you agree.
 - "Look up" on a self-hosted copy asks the free dictionaryapi.dev service for single words. Web search, Wikipedia and translation open in a new tab only when you tap them.
@@ -106,6 +129,7 @@ folio/
   js/reader/                  viewer engine, search, read aloud
   js/ui/                      screens: library, To read list, reader, translate, notebook, stats, settings…
   js/native.js                the Android app's bridge to its native helper
+  js/sync.js, js/gdrive.js    the Google Drive backup: merging, covers and PDFs; Drive's REST API
   vendor/                     PDF.js, Preact + htm (with licenses)
   samples/                    the sample guide
   tools/                      make_sample.py, build-artifact.mjs

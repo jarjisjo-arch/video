@@ -15,6 +15,8 @@ import { fmtBytes, plural } from '../util.js';
 import { Brand } from './app.js';
 import { TEXT_MIN, TEXT_MAX } from './textmode.js';
 import { TranslationSettings } from './translate.js';
+import { DriveSettings } from './drive.js';
+import { useDrive } from '../sync.js';
 import { t } from '../i18n.js';
 
 const VERSION = '1.0.0';
@@ -30,6 +32,7 @@ export function Settings() {
   const [info, setInfo] = useState(null);
   const [voices, setVoices] = useState([]);
   const [, bump] = useState(0);
+  const drive = useDrive();
 
   useEffect(() => {
     storageInfo().then(setInfo).catch(() => setInfo({}));
@@ -53,7 +56,9 @@ export function Settings() {
       title: t('Delete everything?'),
       message: t(s.mode === 'cloud'
         ? 'This removes all {books}, covers, highlights, notes, shelves and reading stats from your account on every device. It can’t be undone. Type DELETE to confirm.'
-        : 'This removes all {books}, covers, highlights, notes, shelves and reading stats from this device. It can’t be undone. Type DELETE to confirm.', { books: plural(s.books.size, 'book') }),
+        : drive.connected
+          ? 'This removes all {books}, covers, highlights, notes, shelves and reading stats from this phone and from your Google Drive backup. It can’t be undone. Type DELETE to confirm.'
+          : 'This removes all {books}, covers, highlights, notes, shelves and reading stats from this device. It can’t be undone. Type DELETE to confirm.', { books: plural(s.books.size, 'book') }),
       label: t('Type DELETE'),
       confirmLabel: t('Delete everything'),
     });
@@ -173,6 +178,11 @@ export function Settings() {
               checked=${s.settings.ai.enabled !== false} onChange=${(v) => setSettings({ ai: { enabled: v } })} />
           </${Section}>` : null}
 
+        ${drive.available ? html`
+          <${Section} title=${t('Google Drive backup')} id="set-drive">
+            <${DriveSettings} />
+          </${Section}>` : null}
+
         <${Section} title=${t('Library and storage')} id="set-storage">
           <p class="set-text">
             <${Icon} name=${s.mode === 'cloud' ? 'cloud' : s.mode === 'memory' ? 'alert' : 'device'} />
@@ -180,7 +190,11 @@ export function Settings() {
               ? 'Your library is saved privately in your claude.ai account. Books, progress, highlights and stats follow you to your other devices. PDFs over 20 MB stay on the device you added them from.'
               : s.mode === 'memory'
                 ? 'This browser isn’t letting Folio save anything. Books you add are lost when you close the page.'
-                : 'Your books are saved privately in this browser on this device. Nothing is uploaded anywhere. Make a backup now and then, so you can move your library to another device.')}</span>
+                : drive.available
+                  ? (drive.connected
+                    ? 'Your books are saved privately on this phone and backed up to your Google Drive.'
+                    : 'Your books are saved privately on this phone. Nothing is uploaded unless you connect Google Drive above, so make a backup now and then.')
+                  : 'Your books are saved privately in this browser on this device. Nothing is uploaded anywhere. Make a backup now and then, so you can move your library to another device.')}</span>
           </p>
           ${cloud ? html`
             <div class="usage">
