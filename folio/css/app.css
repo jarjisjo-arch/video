@@ -1854,6 +1854,7 @@ kbd { display: inline-block; min-width: 1.8em; padding: 2px 7px; border-radius: 
 .set-about { display: grid; gap: 8px; padding: 10px 4px 0; color: var(--fg-3); font-size: 13px; line-height: 1.5; }
 .set-about .brand { padding: 0; }
 .set-about p { margin: 0; max-width: 60ch; }
+.set-about a { color: var(--accent); font-weight: 600; }
 
 /* ==== book details ============================================================================= */
 .bd { display: grid; gap: 22px; }

@@ -19,6 +19,9 @@ import { DriveSettings } from './drive.js';
 import { useDrive } from '../sync.js';
 import { t } from '../i18n.js';
 
+// Folio's privacy policy (docs/privacy.html in the repository, published with GitHub Pages)
+export const PRIVACY_URL = 'https://jarjisjo-arch.github.io/video/privacy.html';
+
 const VERSION = '1.0.0';
 
 function Section({ title, children, id }) {
@@ -251,6 +254,7 @@ export function Settings() {
         <section class="set-about">
           <${Brand} />
           <p>${t('Version {v}. Folio is a private reading app for your PDF books. PDFs are drawn with PDF.js (Apache 2.0) and the interface uses Preact and htm (MIT and Apache 2.0).', { v: VERSION })}</p>
+          <p><a id="set-privacy" href=${PRIVACY_URL} target="_blank" rel="noopener">${t('Privacy policy')}</a></p>
         </section>
       </div>
     </div>`;

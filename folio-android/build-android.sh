@@ -2,7 +2,7 @@
 # Builds Folio.apk: copies the Folio web app in, creates the Android project with Folio's native
 # helper (read aloud, saving files, keeping the screen on, PDFs from other apps, back button,
 # reading-streak reminders, translation on the phone, Google sign-in for the Drive backup),
-# icons and splash screen, then a signed APK.
+# icons and splash screen, then a signed APK (Folio.apk) and a signed app bundle for Google Play (Folio.aab).
 # Needs Node 22+, JDK 21 and the Android SDK. GitHub's ubuntu-latest runner has all of them
 # (see .github/workflows/folio-apk.yml).
 # VERSION_CODE (a whole number that goes up each build) lets a new APK install over the old one
@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 VERSION_CODE="${VERSION_CODE:-1}"
 VERSION_NAME="${VERSION_NAME:-2.${VERSION_CODE}}"
-KEY_PASS=folio-share  # not secret: the key is committed so every build is signed the same way
+# FOLIO_SIGNING_KEY: the password of Folio's private signing key (a GitHub Actions secret, see the end)
 
 npm ci --no-audit --no-fund
 ./copy-web.sh
@@ -121,16 +121,42 @@ test -f android/app/src/main/res/drawable/ic_stat_folio.xml
 
 cd android
 chmod +x gradlew
-./gradlew --no-daemon assembleRelease
+./gradlew --no-daemon assembleRelease bundleRelease
 UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
+BUNDLE=app/build/outputs/bundle/release/app-release.aab
+test -f "$UNSIGNED"
+test -f "$BUNDLE"
 
-# Sign with all three schemes (v1 JAR + v2 + v3). Some phone makers' installers (Xiaomi, OPPO, Realme, Vivo)
-# reject an APK that only has the v2 signature with "package appears to be invalid".
+# Signing. Folio's private key is in the repository only encrypted (folio-upload.jks.enc); its password is
+# the FOLIO_SIGNING_KEY secret (GitHub: Settings → Secrets and variables → Actions). The same key signs the
+# APK on the release and the app bundle for Google Play, where it is the "upload key" (Google Play then
+# signs the app it delivers with its own key). Without the password nothing is signed or published.
+if [ -z "${FOLIO_SIGNING_KEY:-}" ]; then
+  echo "::error::The FOLIO_SIGNING_KEY secret is missing, so this build can't be signed. Add it in the repository's Settings → Secrets and variables → Actions (see folio-android/play/README.md)."
+  exit 1
+fi
+KEYDIR=$(mktemp -d)
+trap 'rm -rf "$KEYDIR"' EXIT
+KS="$KEYDIR/folio-upload.jks"
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in ../folio-upload.jks.enc -out "$KS" -pass env:FOLIO_SIGNING_KEY \
+  || { echo "::error::FOLIO_SIGNING_KEY doesn't open folio-upload.jks.enc: check the secret's value"; exit 1; }
+
+# The APK: signed with all three schemes (v1 JAR + v2 + v3). Some phone makers' installers (Xiaomi, OPPO,
+# Realme, Vivo) reject an APK that only has the v2 signature with "package appears to be invalid".
 BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
 "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
-"$BT/apksigner" sign --ks ../folio-share.keystore --ks-pass "pass:$KEY_PASS" --key-pass "pass:$KEY_PASS" --ks-key-alias folio \
+"$BT/apksigner" sign --ks "$KS" --ks-pass env:FOLIO_SIGNING_KEY --key-pass env:FOLIO_SIGNING_KEY --ks-key-alias folio \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out ../Folio.apk aligned.apk
-"$BT/apksigner" verify --verbose --min-sdk-version 18 ../Folio.apk | tee verify.txt
+"$BT/apksigner" verify --verbose --print-certs --min-sdk-version 18 ../Folio.apk | tee verify.txt
 grep -q "v1 scheme (JAR signing): true" verify.txt
 grep -q "v2 scheme (APK Signature Scheme v2): true" verify.txt
-ls -l ../Folio.apk
+grep -q "CN=Folio, O=Folio" verify.txt
+
+# The app bundle for Google Play, signed the way Play asks for (jarsigner, SHA-256)
+cp "$BUNDLE" ../Folio.aab
+jarsigner -keystore "$KS" -storepass:env FOLIO_SIGNING_KEY -keypass:env FOLIO_SIGNING_KEY \
+  -sigalg SHA256withRSA -digestalg SHA-256 ../Folio.aab folio
+jarsigner -verify ../Folio.aab | tee verify-aab.txt
+grep -q "jar verified" verify-aab.txt
+keytool -printcert -jarfile ../Folio.aab | grep -E "Owner|SHA1|SHA256"
+ls -l ../Folio.apk ../Folio.aab

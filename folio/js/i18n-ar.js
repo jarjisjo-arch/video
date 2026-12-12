@@ -137,6 +137,7 @@ export const AR = {
   'Danger zone': 'منطقة الخطر',
   'Delete every book, note and statistic from your account': 'حذف كل الكتب والملاحظات والإحصاءات من حسابك',
   'Delete every book, note and statistic on this device': 'حذف كل الكتب والملاحظات والإحصاءات على هذا الجهاز',
+  'Privacy policy': 'سياسة الخصوصية',
   'Version {v}. Folio is a private reading app for your PDF books. PDFs are drawn with PDF.js (Apache 2.0) and the interface uses Preact and htm (MIT and Apache 2.0).': 'الإصدار {v}. Folio تطبيق قراءة خاص لكتبك بصيغة PDF. تُعرض ملفات PDF باستخدام PDF.js ‏(Apache 2.0)، وتستخدم الواجهة Preact وhtm ‏(MIT وApache 2.0).',
 
   // ---- streak

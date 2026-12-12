@@ -69,6 +69,8 @@ Download **[Folio.apk](https://github.com/jarjisjo-arch/video/releases/download/
 
 From version 2.15 on, Folio is a new app on the phone (package `com.folioreader.reader`; it was `com.folioreader.app`), because some phones refused to update the old one ("package appears to be invalid"). It installs next to an older Folio instead of over it. To move your library: in the old Folio, **Settings → Back up everything**; in the new one, **Restore a backup** (or use the Google Drive backup); then uninstall the old one.
 
+After 2.15, the APK is signed with Folio's private key instead of the shared one, so it doesn't install over 2.15 either: make sure Google Drive backup shows your books are backed up (turn on **Back up PDFs** to keep the PDFs too), or use **Settings → Back up everything**, then uninstall 2.15, install the new one and restore.
+
 The app is the same Folio with a few things only an app can do:
 - **Open with Folio**: PDFs in your file manager, browser downloads or chat apps open straight in Folio, and you can share PDFs to it.
 - **Read aloud** uses the phone's own voices (Settings → Text-to-speech on the phone adds more).
@@ -92,13 +94,13 @@ How it stays right on several phones (`js/sync.js`): each phone keeps its whole 
 2. **APIs & Services → Library**: find **Google Drive API** and press **Enable**.
 3. **Google Auth Platform** (it used to be called "OAuth consent screen") → **Get started**: app name **Folio**, your email as the support email, audience **External**, your email as the contact, agree, **Create**.
 4. **Data Access → Add or remove scopes**: tick **`…/auth/drive.appdata`** (paste `https://www.googleapis.com/auth/drive.appdata` under "Manually add scopes" if it isn't listed), **Update**, then **Save**.
-5. **Clients → Create client**: type **Android**, package name **`com.folioreader.reader`**, SHA-1 certificate fingerprint **`96:63:8D:97:7C:F6:C4:BF:17:EE:F7:C4:38:40:1D:FB:3D:3E:A3:3F`**, then **Create**. (That is the fingerprint of `folio-android/folio-share.keystore`; check it with `keytool -list -v -keystore folio-android/folio-share.keystore -storepass folio-share`.) No client ID or secret goes into the app.
+5. **Clients → Create client**: type **Android**, package name **`com.folioreader.reader`**, SHA-1 certificate fingerprint **`69:0C:94:36:C2:92:55:1D:97:12:D8:37:3B:3B:C3:F9:45:A9:C5:C7`**, then **Create**. (That is the fingerprint of Folio's signing key, `folio-android/folio-upload.jks.enc`.) Copies installed from Google Play are signed by Play's own key: add a second Android client with the SHA-1 Play Console shows under **App integrity → App signing** (see `folio-android/play/README.md`). No client ID or secret goes into the app.
 6. **Audience → Publish app**, so any Google account can connect. `drive.appdata` is a non-sensitive scope, so Google doesn't need to review the app. (Left in *Testing*, only the test users you add there can connect, and Google asks them to allow it again every 7 days.)
 7. In Folio: **Settings → Google Drive backup → Connect Google Drive**. A new client can take a few minutes to start working.
 
 If Connect says "this copy of Folio isn't registered in Google Cloud yet", the package name or SHA-1 in step 5 doesn't match the app. If it says the Drive API is turned off, do step 2.
 
-How it's built: `folio-android/` wraps this folder with [Capacitor](https://capacitorjs.com) 8 and adds a small native helper (`folio-android/native/`). The **Build Folio Android app** workflow (`.github/workflows/folio-apk.yml`) runs on every push that changes `folio/` or `folio-android/`, builds a signed APK and uploads it to the `folio-latest` release. The signing key (`folio-share.keystore`) is kept in the repository on purpose, with its password in `build-android.sh`, so every build is signed the same way and updates install over each other. It is not a secret, so this APK is for sideloading only; a Google Play release would need its own private key.
+How it's built: `folio-android/` wraps this folder with [Capacitor](https://capacitorjs.com) 8 and adds a small native helper (`folio-android/native/`). The **Build Folio Android app** workflow (`.github/workflows/folio-apk.yml`) runs on every push that changes `folio/` or `folio-android/`, builds a signed APK and an app bundle for Google Play (`Folio.aab`) and uploads both to the `folio-latest` release. Both are signed with Folio's private key: it is kept in the repository only encrypted (`folio-android/folio-upload.jks.enc`), and its password is the `FOLIO_SIGNING_KEY` Actions secret, so every build is signed the same way and updates install over each other. On Google Play it is the upload key (Play signs the app it delivers with its own key). Everything for the Play Store listing (texts in English and Arabic, icon, feature graphics, screenshots, the answers to Play Console's forms) is in `folio-android/play/`.
 
 ## Privacy
 
