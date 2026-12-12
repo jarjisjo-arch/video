@@ -178,8 +178,8 @@ function MonthCalendar({ info }) {
     </div>`;
 }
 
-const noNotify = () => t('Folio isn’t allowed to show notifications. You can allow them in Android’s settings for Folio.');
-const willRemind = (hhmm) => t('Folio will remind you at {time} if you haven’t read yet', { time: fmtTime(hhmm) });
+const noNotify = () => t('Bookden isn’t allowed to show notifications. You can allow them in Android’s settings for Bookden.');
+const willRemind = (hhmm) => t('Bookden will remind you at {time} if you haven’t read yet', { time: fmtTime(hhmm) });
 
 function ReminderRow() {
   const s = useStore();
@@ -187,7 +187,7 @@ function ReminderRow() {
   const [perm, setPerm] = useState(null);
   useEffect(() => { if (isNativeApp) notificationsState().then(setPerm); }, []);
   if (!isNativeApp) {
-    return html`<p class="sk-note"><${Icon} name="bell" /><span>${t('Install the Folio Android app to get a reminder before your streak ends.')}</span></p>`;
+    return html`<p class="sk-note"><${Icon} name="bell" /><span>${t('Install the Bookden Android app to get a reminder before your streak ends.')}</span></p>`;
   }
   const toggle = async (on) => {
     if (on) {
@@ -203,7 +203,7 @@ function ReminderRow() {
     <div class="sk-remind">
       <label class="switch-row" for="sk-reminder">
         <span class="switch-text"><span>${t('Daily reminder')}</span><small>${st.reminder && perm && !perm.granted
-          ? t('Notifications are turned off for Folio in Android’s settings.')
+          ? t('Notifications are turned off for Bookden in Android’s settings.')
           : t('Only if you haven’t read yet that day, plus a last call in the evening.')}</small></span>
         <input id="sk-reminder" class="switch" type="checkbox" role="switch" checked=${!!st.reminder} onChange=${(e) => toggle(e.currentTarget.checked)} />
       </label>

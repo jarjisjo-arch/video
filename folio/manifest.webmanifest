@@ -1,6 +1,6 @@
 {
-  "name": "Folio Reader",
-  "short_name": "Folio",
+  "name": "Bookden",
+  "short_name": "Bookden",
   "description": "A private reading app for your PDF books: covers, progress, highlights, notes and reading stats.",
   "id": "./",
   "start_url": "./",

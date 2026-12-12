@@ -1,4 +1,4 @@
-// Where Folio is running and what the host lets it do.
+// Where Bookden is running and what the host lets it do.
 //
 // Self-hosted (any static web server): books live in this browser's IndexedDB,
 // a service worker makes the app work offline, and it can be installed.
@@ -87,7 +87,7 @@ export async function saveBlob(blob, filename) {
       return true;
     } catch (e) {
       if (e?.code === 'declined') return false;
-      if (e?.code === 'host_unavailable') throw new Error(t('This app can’t save files here. Open Folio in a browser to save it.'));
+      if (e?.code === 'host_unavailable') throw new Error(t('This app can’t save files here. Open Bookden in a browser to save it.'));
       if (e?.code === 'rate_limited') throw new Error(t('A save is already waiting for your answer.'));
       throw new Error(t('The file couldn’t be saved.'));
     }

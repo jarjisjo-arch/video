@@ -1,6 +1,6 @@
 // Translating a passage while reading. In the Android app the phone does it offline with Google's
 // ML Kit (folio-android/native/FolioNativePlugin.java): each language is a model of about 30 MB,
-// downloaded once when the reader agrees, and the text never leaves the phone. Elsewhere Folio
+// downloaded once when the reader agrees, and the text never leaves the phone. Elsewhere Bookden
 // asks Claude (on claude.ai) or opens Google Translate in a new tab.
 
 import { html, useState, useEffect, useRef } from '../lib.js';
@@ -52,7 +52,7 @@ const listNames = (codes) => {
   try { return new Intl.ListFormat(getLang(), { type: 'conjunction' }).format(ns); } catch { return ns.join(', '); }
 };
 
-/** Passages in Folio's language go into the other one of Arabic and English; any other passage into Folio's language. */
+/** Passages in Bookden's language go into the other one of Arabic and English; any other passage into Bookden's language. */
 export function autoTarget(src) {
   const ui = getLang();
   return src === ui ? (ui === 'ar' ? 'en' : 'ar') : ui;

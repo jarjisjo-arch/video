@@ -27,8 +27,8 @@ bullet = ParagraphStyle('Bullet', parent=body, leftIndent=14, bulletIndent=2, sp
 CHAPTERS = [
     ('Your library', [
         ('lead', 'Every PDF you add becomes a book on your shelf, with a cover, a progress bar and a place in your reading life.'),
-        ('p', 'Tap <b>Add PDF</b> to choose one or more files. On a computer you can also drag PDFs onto the library. Folio reads each file’s title and author, makes a cover from its first page, and skips a book that is already on your shelf.'),
-        ('p', 'The book you are reading appears at the top under <b>Continue reading</b>, showing the page you are on and roughly how long the rest will take. Open it and Folio returns you to the exact spot where you stopped, even on a different device when your library is synced.'),
+        ('p', 'Tap <b>Add PDF</b> to choose one or more files. On a computer you can also drag PDFs onto the library. Bookden reads each file’s title and author, makes a cover from its first page, and skips a book that is already on your shelf.'),
+        ('p', 'The book you are reading appears at the top under <b>Continue reading</b>, showing the page you are on and roughly how long the rest will take. Open it and Bookden returns you to the exact spot where you stopped, even on a different device when your library is synced.'),
         ('b', 'Filter by Reading, Not started, Finished or Favorites, or by your own shelves.'),
         ('b', 'Sort by recently read, recently added, title, author or progress.'),
         ('b', 'Switch between covers and a compact list from the sort menu.'),
@@ -46,7 +46,7 @@ CHAPTERS = [
         ('p', 'Pick a page color: <b>Paper</b>, warm <b>Sepia</b>, soft <b>Dusk</b>, or true-black <b>Night</b> for dark rooms. Brightness dims the page without touching your phone’s settings, and Warmth adds an amber night-light tint.'),
         ('p', '<b>Flowing text</b> lifts the words out of the PDF and lays them out as one continuous column that you simply scroll, so a page designed for paper becomes easy to read on a phone. Tap the lines button at the top of the screen to switch it on or off.'),
         ('p', 'Make the words as large or as small as you like with <b>A−</b> and <b>A+</b> at the bottom, the slider in the <b>Aa</b> panel, or by pinching the text. Your place stays put while the size changes. Small numbers in the text show where each original page begins, and highlights, notes, search and Read aloud all work as usual. The <b>Aa</b> panel also sets the typeface, line spacing, margins and alignment, and can open every book in flowing text.'),
-        ('p', '<b>Auto-scroll</b> moves the text at a steady pace you set; touch the page to pause. Folio can also keep the screen awake while a book is open.'),
+        ('p', '<b>Auto-scroll</b> moves the text at a steady pace you set; touch the page to pause. Bookden can also keep the screen awake while a book is open.'),
     ]),
     ('Highlights, notes and bookmarks', [
         ('lead', 'Mark what matters and find it again later.'),
@@ -56,8 +56,8 @@ CHAPTERS = [
         ('tip', 'Try it now: select this sentence and give it a yellow highlight, then open the Notebook.'),
     ]),
     ('Listening', [
-        ('lead', 'Let Folio read to you while you cook, walk or rest your eyes.'),
-        ('p', 'Choose <b>Read aloud</b> from the ⋯ menu, or select a passage and tap <b>Read</b>. Folio reads sentence by sentence and turns the pages for you. In flowing text, the sentence being read is highlighted as it goes.'),
+        ('lead', 'Let Bookden read to you while you cook, walk or rest your eyes.'),
+        ('p', 'Choose <b>Read aloud</b> from the ⋯ menu, or select a passage and tap <b>Read</b>. Bookden reads sentence by sentence and turns the pages for you. In flowing text, the sentence being read is highlighted as it goes.'),
         ('p', 'Change the voice and the speed, skip back or forward a sentence, and set a sleep timer for 10 to 60 minutes or for the end of the chapter.'),
     ]),
     ('Covers and shelves', [
@@ -67,16 +67,16 @@ CHAPTERS = [
     ]),
     ('Goals and stats', [
         ('lead', 'A little structure helps a reading habit grow.'),
-        ('p', 'Folio counts time only while a book is open and you are actually reading, and counts a page once you have spent a few seconds on it. <b>Stats</b> shows today against your daily goal, how many days in a row you have read, and how many books you have finished toward this year’s goal.'),
+        ('p', 'Bookden counts time only while a book is open and you are actually reading, and counts a page once you have spent a few seconds on it. <b>Stats</b> shows today against your daily goal, how many days in a row you have read, and how many books you have finished toward this year’s goal.'),
         ('p', 'The reading calendar shades each day by how long you read. Charts show minutes per day for the last week or month, or time per month for the year, along with the books you spent the most time with.'),
     ]),
     ('Keeping your books safe', [
-        ('lead', 'Your books are yours. Folio keeps them private.'),
-        ('p', 'When Folio runs on its own website, your books are stored in your browser on this device and never uploaded. Install it to your home screen from the browser menu so it opens full screen, works offline and keeps your books safe from automatic cleanup.'),
-        ('p', 'When Folio runs inside your claude.ai account, your library is saved privately there and follows you between your phone and computer. PDFs larger than 20 MB stay on the device where you added them.'),
-        ('p', 'In <b>Settings</b>, <b>Back up everything</b> saves one .zip file with all your PDFs, covers, highlights, notes, shelves and reading time. <b>Restore a backup</b> adds it to any copy of Folio.'),
+        ('lead', 'Your books are yours. Bookden keeps them private.'),
+        ('p', 'When Bookden runs on its own website, your books are stored in your browser on this device and never uploaded. Install it to your home screen from the browser menu so it opens full screen, works offline and keeps your books safe from automatic cleanup.'),
+        ('p', 'In the Android app, your books are saved privately on your phone. Turn on <b>Google Drive backup</b> in <b>Settings</b> to keep a copy in your own Google Drive and get your whole library back on a new phone.'),
+        ('p', 'In <b>Settings</b>, <b>Back up everything</b> saves one .zip file with all your PDFs, covers, highlights, notes, shelves and reading time. <b>Restore a backup</b> adds it to any copy of Bookden.'),
         ('tip', 'Search this book for the word marginalia to see search results with their surrounding text.'),
-        ('p', 'In the margins of old books, readers left marginalia: notes, arguments and small drawings addressed to the page. Folio’s notebook is a tidier place for the same habit. Happy reading.'),
+        ('p', 'In the margins of old books, readers left marginalia: notes, arguments and small drawings addressed to the page. Bookden’s notebook is a tidier place for the same habit. Happy reading.'),
     ]),
 ]
 
@@ -107,7 +107,7 @@ def cover(canvas, doc):
     canvas.setFillColor(HexColor('#F7F7F4'))
     canvas.setFont('Times-Bold', 30)
     canvas.drawString(18 * mm, h - 110 * mm, 'Reading')
-    canvas.drawString(18 * mm, h - 122 * mm, 'with Folio')
+    canvas.drawString(18 * mm, h - 122 * mm, 'with Bookden')
     canvas.setFont('Times-Italic', 13)
     canvas.drawString(18 * mm, h - 136 * mm, 'A short guide to your reading app')
     canvas.setFont('Helvetica', 8.5)
@@ -125,7 +125,7 @@ def later(canvas, doc):
 
 
 def build():
-    doc = GuideDoc(OUT, pagesize=A5, title='Reading with Folio', author='Folio', subject='A short guide to the Folio reading app',
+    doc = GuideDoc(OUT, pagesize=A5, title='Reading with Bookden', author='Bookden', subject='A short guide to the Bookden reading app',
                    leftMargin=17 * mm, rightMargin=17 * mm, topMargin=18 * mm, bottomMargin=20 * mm)
     doc.chapter_n = 0
     story = [PageBreak()]

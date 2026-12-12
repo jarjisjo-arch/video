@@ -1,4 +1,4 @@
-// Folio's interface language: English or Arabic (right to left).
+// Bookden's interface language: English or Arabic (right to left).
 // The English text is the key: t('Add PDF') gives "إضافة PDF" when the interface is in Arabic, and
 // the English itself otherwise. {name} in a string is filled from the second argument:
 // t('Added {title}', { title }). Book content (titles, notes, the pages themselves) is never translated.

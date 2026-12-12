@@ -1,4 +1,4 @@
-// ReaderEngine: PDF.js's viewer plus everything Folio adds on top of it —
+// ReaderEngine: PDF.js's viewer plus everything Bookden adds on top of it —
 // layouts, zoom gestures, taps and swipes, saved positions, highlights,
 // bookmarks and in-book search.
 

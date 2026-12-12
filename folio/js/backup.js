@@ -46,7 +46,7 @@ export async function exportBackup({ includeFiles = true } = {}) {
     entries.unshift({ name: MANIFEST, data: JSON.stringify(manifest) });
     prog.update(t('Writing the backup file'));
     const zip = await makeZip(entries);
-    const ok = await saveBlob(zip, `Folio backup ${dayKey()}.zip`);
+    const ok = await saveBlob(zip, `Bookden backup ${dayKey()}.zip`);
     if (!ok) { prog.done(); return false; }
     prog.done(t('Backup saved: {books}, {notes}', { books: plural(books.length, 'book'), notes: plural(notes.length, 'note') })
       + (missing ? '. ' + t(missing === 1 ? '{n} PDF wasn’t on this device and was left out.' : '{n} PDFs weren’t on this device and were left out.', { n: missing }) : ''));
@@ -64,11 +64,11 @@ export async function importBackup(file) {
   try {
     entries = await readZip(file);
     const m = entries.find((e) => e.name === MANIFEST);
-    if (!m) throw new Error(t('This ZIP isn’t a Folio backup.'));
+    if (!m) throw new Error(t('This ZIP isn’t a Bookden backup.'));
     manifest = JSON.parse(await (await m.blob()).text());
-    if (manifest?.app !== 'folio' || !Array.isArray(manifest.books)) throw new Error(t('This ZIP isn’t a Folio backup.'));
+    if (manifest?.app !== 'folio' || !Array.isArray(manifest.books)) throw new Error(t('This ZIP isn’t a Bookden backup.'));
   } catch (e) {
-    await confirmDialog({ title: t('Can’t restore this file'), message: e.message || t('This file isn’t a Folio backup.'), confirmLabel: t('OK'), cancelLabel: t('Close') });
+    await confirmDialog({ title: t('Can’t restore this file'), message: e.message || t('This file isn’t a Bookden backup.'), confirmLabel: t('OK'), cancelLabel: t('Close') });
     return false;
   }
   const incoming = manifest.books.length;

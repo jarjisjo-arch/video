@@ -1,6 +1,6 @@
 import { html } from './lib.js';
 
-// 24×24 stroke icons drawn for Folio (line weight follows currentColor).
+// 24×24 stroke icons drawn for Bookden (line weight follows currentColor).
 const P = {
   library: '<path d="M4 4v16"/><path d="M8.5 6v14"/><path d="M13 6v14"/><path d="m16.5 6.5 4 13"/><path d="M3 20.5h18"/>',
   notebook: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',

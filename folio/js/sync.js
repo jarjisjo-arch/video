@@ -1,6 +1,6 @@
-// Folio's backup in the reader's own Google Drive (the Android app only).
+// Bookden's backup in the reader's own Google Drive (the Android app only).
 //
-// What goes into Drive's hidden app folder, which only Folio can open:
+// What goes into Drive's hidden app folder, which only Bookden can open:
 //   folio-library       books and where you are in them, highlights and notes, shelves, the To read
 //                       list, reading time, settings, and what was deleted (gzipped JSON)
 //   cover-<book id>     each book's cover
@@ -29,8 +29,8 @@ const coverName = (id) => `cover-${id}`;
 const SYNCED = ['books', 'notes', 'shelves', 'wants', 'days'];
 const KEEP_DELETIONS = 400 * 86400000; // a phone offline for longer may bring back what was deleted meanwhile
 const DEBOUNCE = 45000; // after a change, wait this long for more…
-const MAX_WAIT = 5 * 60000; // …but not longer than this. Leaving Folio backs up at once.
-const EVERY = 10 * 60000; // and look for changes from other phones this often while Folio is open
+const MAX_WAIT = 5 * 60000; // …but not longer than this. Leaving Bookden backs up at once.
+const EVERY = 10 * 60000; // and look for changes from other phones this often while Bookden is open
 const TOKEN_LIFE = 45 * 60000; // Google's tokens last an hour
 
 // Fields that describe this phone's copy of a book, and settings that belong to one phone.
@@ -284,8 +284,8 @@ async function unpack(blob) {
     text = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text();
   } else text = await blob.text();
   const j = JSON.parse(text);
-  if (j?.app !== 'folio' || j.kind !== 'library' || !Array.isArray(j.books)) throw codeError('bad-backup', 'This isn’t a Folio library');
-  if (j.format > 1) throw codeError('update-app', 'The backup was made by a newer Folio');
+  if (j?.app !== 'folio' || j.kind !== 'library' || !Array.isArray(j.books)) throw codeError('bad-backup', 'This isn’t a Bookden library');
+  if (j.format > 1) throw codeError('update-app', 'The backup was made by a newer Bookden');
   return j;
 }
 
@@ -711,7 +711,7 @@ export async function connectDrive() {
       toast(t('Restored {books} from Google Drive.', { books: plural(r.added, 'book', { object: true }) }) + ' '
         + t(pdfsLater ? 'PDFs download on Wi-Fi, or when you open a book.' : 'PDFs are downloading.'), { kind: 'ok', duration: 7000 });
     } else {
-      toast(r.existed && !restore ? t('Connected. Your library and the backup in Google Drive were combined.') : t('Connected. Folio is backing up to Google Drive.'), { kind: 'ok', duration: 6000 });
+      toast(r.existed && !restore ? t('Connected. Your library and the backup in Google Drive were combined.') : t('Connected. Bookden is backing up to Google Drive.'), { kind: 'ok', duration: 6000 });
     }
     return true;
   } catch (e) {
@@ -724,7 +724,7 @@ export async function connectDrive() {
   }
 }
 
-/** Stops backing up and withdraws Folio's access to the account. The backup stays in Drive. */
+/** Stops backing up and withdraws Bookden's access to the account. The backup stays in Drive. */
 export async function disconnectDrive() {
   if (!cfg) return;
   const account = cfg.account;
@@ -742,7 +742,7 @@ export async function disconnectDrive() {
   await nativeGoogle.signOut(tk, account);
 }
 
-/** Deletes everything Folio keeps in Drive, then disconnects. */
+/** Deletes everything Bookden keeps in Drive, then disconnects. */
 export async function deleteDriveBackup() {
   if (!cfg?.account) return false;
   const prog = progressToast(t('Deleting the backup from Google Drive'));
@@ -805,16 +805,16 @@ export async function startDriveSync() {
 /** { text, action: 'reconnect' | 'retry' | null } for an error code. */
 export function driveErrorText(code, account = '') {
   switch (code) {
-    case 'offline': return { text: t('No internet connection. Folio backs up when you’re online again.'), action: null };
-    case 'reconnect': return { text: t('Google needs you to sign in again before Folio can back up.'), action: 'reconnect' };
+    case 'offline': return { text: t('No internet connection. Bookden backs up when you’re online again.'), action: null };
+    case 'reconnect': return { text: t('Google needs you to sign in again before Bookden can back up.'), action: 'reconnect' };
     case 'other-account': return { text: t('Google offered a different account than {account}. Reconnect and choose {account}.', { account }), action: 'reconnect' };
-    case 'not-configured': return { text: t('Google turned down the sign-in: this copy of Folio isn’t registered in Google Cloud yet. Follow the setup steps for the Google Drive backup, then try again.'), action: null };
-    case 'api-disabled': return { text: t('The Google Drive API is turned off in Folio’s Google Cloud project. Turn it on there, then try again.'), action: 'retry' };
-    case 'no-permission': return { text: t('Folio wasn’t given permission to keep its backup in your Drive. Connect again and allow it.'), action: 'reconnect' };
+    case 'not-configured': return { text: t('Google turned down the sign-in: this copy of Bookden isn’t registered in Google Cloud yet. Follow the setup steps for the Google Drive backup, then try again.'), action: null };
+    case 'api-disabled': return { text: t('The Google Drive API is turned off in Bookden’s Google Cloud project. Turn it on there, then try again.'), action: 'retry' };
+    case 'no-permission': return { text: t('Bookden wasn’t given permission to keep its backup in your Drive. Connect again and allow it.'), action: 'reconnect' };
     case 'drive-full': return { text: t('Your Google Drive is full. Some PDFs weren’t backed up. Free up space in Drive, or turn off PDF backup.'), action: 'retry' };
     case 'no-play-services': return { text: t('Google sign-in needs Google Play services, which this phone doesn’t have.'), action: null };
-    case 'bad-backup': return { text: t('Folio can’t read the backup in this Google account, so it left it untouched. To start again, delete the backup from Drive, then connect again.'), action: null };
-    case 'update-app': return { text: t('The backup was made by a newer version of Folio. Update Folio on this phone to keep backing up.'), action: null };
-    default: return { text: t('Couldn’t reach Google Drive. Folio will try again later.'), action: 'retry' };
+    case 'bad-backup': return { text: t('Bookden can’t read the backup in this Google account, so it left it untouched. To start again, delete the backup from Drive, then connect again.'), action: null };
+    case 'update-app': return { text: t('The backup was made by a newer version of Bookden. Update Bookden on this phone to keep backing up.'), action: null };
+    default: return { text: t('Couldn’t reach Google Drive. Bookden will try again later.'), action: 'retry' };
   }
 }

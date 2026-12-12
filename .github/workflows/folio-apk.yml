@@ -1,8 +1,8 @@
-# Builds the Folio Android app and puts it on the "folio-latest" release so it can be downloaded:
-# https://github.com/<owner>/<repo>/releases/download/folio-latest/Folio.apk (to install on a phone) and
-# https://github.com/<owner>/<repo>/releases/download/folio-latest/Folio.aab (the bundle to upload to Google Play).
-# Both are signed with Folio's private key, which needs the FOLIO_SIGNING_KEY secret (folio-android/play/README.md).
-name: Build Folio Android app
+# Builds the Bookden Android app and puts it on the "bookden-latest" release so it can be downloaded:
+# https://github.com/<owner>/<repo>/releases/download/bookden-latest/Bookden.apk (to install on a phone) and
+# https://github.com/<owner>/<repo>/releases/download/bookden-latest/Bookden.aab (the bundle to upload to Google Play).
+# Both are signed with Bookden's private key, which needs the FOLIO_SIGNING_KEY secret (folio-android/play/README.md).
+name: Build Bookden Android app
 
 on:
   push:
@@ -44,29 +44,29 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Folio-apk
+          name: Bookden-apk
           path: |
-            folio-android/Folio.apk
-            folio-android/Folio.aab
+            folio-android/Bookden.apk
+            folio-android/Bookden.aab
 
-      - name: Publish to the folio-latest release
+      - name: Publish to the bookden-latest release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION_NAME: 2.${{ github.run_number }}
         run: |
-          NOTES="Folio for Android, version ${VERSION_NAME} (built from ${GITHUB_SHA::7}). On an Android phone, download Folio.apk (or Folio-${VERSION_NAME}.apk, the same file), open it and allow the install. Installing a newer version over it keeps your library. Folio.aab is the same version as an app bundle, for uploading to Google Play."
-          if gh release view folio-latest >/dev/null 2>&1; then
-            gh release edit folio-latest --title "Folio for Android" --notes "$NOTES"
+          NOTES="Bookden for Android, version ${VERSION_NAME} (built from ${GITHUB_SHA::7}). On an Android phone, download Bookden.apk (or Bookden-${VERSION_NAME}.apk, the same file), open it and allow the install. Installing a newer version over it keeps your library. Bookden.aab is the same version as an app bundle, for uploading to Google Play."
+          if gh release view bookden-latest >/dev/null 2>&1; then
+            gh release edit bookden-latest --title "Bookden for Android" --notes "$NOTES"
           else
-            gh release create folio-latest --title "Folio for Android" --notes "$NOTES" --target "$GITHUB_SHA" --latest=false
+            gh release create bookden-latest --title "Bookden for Android" --notes "$NOTES" --target "$GITHUB_SHA" --latest=false
           fi
           # The same APK again under a name with its version, so a phone can't mix it up with an
-          # older Folio.apk it downloaded before. Only this version's named copy is kept.
-          cp folio-android/Folio.apk "Folio-${VERSION_NAME}.apk"
-          cp folio-android/Folio.aab "Folio-${VERSION_NAME}.aab"
-          gh release upload folio-latest folio-android/Folio.apk "Folio-${VERSION_NAME}.apk" folio-android/Folio.aab "Folio-${VERSION_NAME}.aab" --clobber
-          gh release view folio-latest --json assets --jq '.assets[].name' \
-            | { grep -E '^Folio-[0-9.]+\.(apk|aab)$' || true; } \
-            | { grep -vxF -e "Folio-${VERSION_NAME}.apk" -e "Folio-${VERSION_NAME}.aab" || true; } \
-            | while read -r old; do gh release delete-asset folio-latest "$old" --yes; done
+          # older Bookden.apk it downloaded before. Only this version's named copy is kept.
+          cp folio-android/Bookden.apk "Bookden-${VERSION_NAME}.apk"
+          cp folio-android/Bookden.aab "Bookden-${VERSION_NAME}.aab"
+          gh release upload bookden-latest folio-android/Bookden.apk "Bookden-${VERSION_NAME}.apk" folio-android/Bookden.aab "Bookden-${VERSION_NAME}.aab" --clobber
+          gh release view bookden-latest --json assets --jq '.assets[].name' \
+            | { grep -E '^Bookden-[0-9.]+\.(apk|aab)$' || true; } \
+            | { grep -vxF -e "Bookden-${VERSION_NAME}.apk" -e "Bookden-${VERSION_NAME}.aab" || true; } \
+            | while read -r old; do gh release delete-asset bookden-latest "$old" --yes; done

@@ -1,11 +1,11 @@
-# Folio
+# Bookden
 
 A private reading app for your PDF books. Add PDFs, give them covers, and read with your place, highlights and notes saved automatically. It works on phones, tablets and computers, installs like an app, and keeps working offline.
 
 ## What it does
 
 **Library**
-- Add PDFs by picking them or dragging them in (or sharing them to Folio on Android). Title, author and page count are read from each file, and a cover is made from page 1. Duplicates are skipped.
+- Add PDFs by picking them or dragging them in (or sharing them to Bookden on Android). Title, author and page count are read from each file, and a cover is made from page 1. Duplicates are skipped.
 - *Continue reading* card with your page, percent read and estimated time left.
 - Filter by Reading, Not started, Finished, Did not finish, Favorites or your own **shelves**; sort by recent, added, title, author or progress; covers or list view; search titles, authors and tags.
 - **Did not finish** shelf: when you decide not to finish a book, choose **Move to Did not finish** in its ⋯ menu (also in the reader's menu, or as its status in Book details). It leaves Reading and Continue reading, keeps the page where you stopped and the date, and shows a slate ribbon on a slightly faded cover. Opening it later reminds you it's on the shelf; **Give it another try** puts it back in Reading at the same page. Moving either way can be undone, and Stats counts the books you didn't finish this year.
@@ -43,69 +43,67 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 - **Auto-scroll** at an adjustable speed.
 - **Reading streak**: a small golden star in the corner of the Library and Stats counts the days in a row you've read; it shines once today counts. When you open the app, the streak shows for a moment at the top ("12-day streak · Read 5 more minutes today to keep your streak"), then its star flies into the corner, so it never takes over the Library. A day counts after 5 minutes of reading (or 1, 10 or 15; you choose). A full-screen celebration marks each new day, with confetti for milestones (3 days, 1 week, 2 weeks, 1 month and on up to 1,000 days). **Streak freezes** cover a missed day so the streak carries on: you start with one, earn another every 7 days in a row, and can hold two. Tap the star for the calendar, milestones and settings. In the Android app you can also turn on a **daily reminder** at a time you choose. It only comes if you haven't read yet that day, with a last call in the evening.
 - **Stats**: today against a daily minutes goal, a yearly books goal, a reading calendar (days covered by a freeze are marked), minutes per day or month, and your most-read books.
-- **Backups**: one .zip with every PDF, cover, highlight, note, shelf and reading-time record; restore merges into any copy of Folio.
+- **Backups**: one .zip with every PDF, cover, highlight, note, shelf and reading-time record; restore merges into any copy of Bookden.
 - **Google Drive backup** (Android app): keeps your library in your own Google Drive and brings it back on a new phone. See below.
-- **Ask Claude** about a passage or page (explain, summarize, define, translate, or ask a question) when Folio runs on claude.ai.
+- **Ask Claude** about a passage or page (explain, summarize, define, translate, or ask a question) when Bookden runs on claude.ai.
 
 ## Three ways to use it
 
 ### Hosted on claude.ai
-Folio runs as a claude.ai artifact. There your library is saved privately in your claude.ai account, so books, progress, highlights and stats follow you between your phone and computer. PDFs larger than 20 MB stay on the device you added them from (open the same file on another device to read it there).
+Bookden runs as a claude.ai artifact. There your library is saved privately in your claude.ai account, so books, progress, highlights and stats follow you between your phone and computer. PDFs larger than 20 MB stay on the device you added them from (open the same file on another device to read it there).
 
 ### On your own site (installable app)
-Folio is plain static files: no build step and no server code. Serve this `folio/` folder from any web server:
+Bookden is plain static files: no build step and no server code. Serve this `folio/` folder from any web server:
 
 ```bash
 cd folio
 python3 -m http.server 8000      # then open http://localhost:8000
 ```
 
-Served over HTTPS (or from localhost), Folio is installable from the browser menu ("Install app" or "Add to Home Screen"), works offline, accepts PDFs shared from other apps on Android, and can open PDFs directly on desktop. In this mode your books are stored only in the browser on that device; use **Settings → Back up everything** to move a library between devices.
+Served over HTTPS (or from localhost), Bookden is installable from the browser menu ("Install app" or "Add to Home Screen"), works offline, accepts PDFs shared from other apps on Android, and can open PDFs directly on desktop. In this mode your books are stored only in the browser on that device; use **Settings → Back up everything** to move a library between devices.
 
-To publish it with **GitHub Pages**: in the repository's settings open *Pages*, set *Source* to *GitHub Actions*, then run the **Deploy Folio to GitHub Pages** workflow from the *Actions* tab. (Pages on private repositories needs a paid GitHub plan.)
+To publish it with **GitHub Pages**: in the repository's settings open *Pages*, set *Source* to *GitHub Actions*, then run the **Deploy Bookden to GitHub Pages** workflow from the *Actions* tab. (Pages on private repositories needs a paid GitHub plan.)
 
 ### Android app
-Download **[Folio.apk](https://github.com/jarjisjo-arch/video/releases/download/folio-latest/Folio.apk)** on an Android phone (Android 7 or newer), open it and allow the install. Installing a newer version over it keeps your library.
+Download **[Bookden.apk](https://github.com/jarjisjo-arch/video/releases/download/bookden-latest/Bookden.apk)** on an Android phone (Android 7 or newer), open it and allow the install. Installing a newer version over it keeps your library.
 
-From version 2.15 on, Folio is a new app on the phone (package `com.folioreader.reader`; it was `com.folioreader.app`), because some phones refused to update the old one ("package appears to be invalid"). It installs next to an older Folio instead of over it. To move your library: in the old Folio, **Settings → Back up everything**; in the new one, **Restore a backup** (or use the Google Drive backup); then uninstall the old one.
+Bookden used to be called Folio. Bookden is a new app on the phone (package `com.bookden.reader`), signed with Bookden's own private key, so it doesn't install over Folio. To move your library: in Folio, check that **Google Drive backup** shows your books are backed up (turn on **Back up PDFs** to keep the PDFs too), or use **Settings → Back up everything**; uninstall Folio, install Bookden, then **Connect Google Drive** with the same account (or **Restore a backup**).
 
-After 2.15, the APK is signed with Folio's private key instead of the shared one, so it doesn't install over 2.15 either: make sure Google Drive backup shows your books are backed up (turn on **Back up PDFs** to keep the PDFs too), or use **Settings → Back up everything**, then uninstall 2.15, install the new one and restore.
-
-The app is the same Folio with a few things only an app can do:
-- **Open with Folio**: PDFs in your file manager, browser downloads or chat apps open straight in Folio, and you can share PDFs to it.
+The app is the same Bookden with a few things only an app can do:
+- **Open with Bookden**: PDFs in your file manager, browser downloads or chat apps open straight in Bookden, and you can share PDFs to it.
 - **Read aloud** uses the phone's own voices (Settings → Text-to-speech on the phone adds more).
 - Backups, exported notes and PDF copies go through Android's **Save** screen, so you choose the folder.
 - The screen stays on while reading (if you keep that setting on), full screen hides the phone's bars, and the back button closes panels before leaving a book.
 - **Translate on the phone** with Google's ML Kit: passages are translated offline, and only the language packs (about 30 MB each, when you agree) are downloaded.
-- **Streak reminders**: tap the star, then turn on **Daily reminder**. Android 13 and newer ask whether Folio may show notifications. Reminders are set with Android's alarms and come back after the phone restarts, so they work even when Folio is closed.
+- **Streak reminders**: tap the star, then turn on **Daily reminder**. Android 13 and newer ask whether Bookden may show notifications. Reminders are set with Android's alarms and come back after the phone restarts, so they work even when Bookden is closed.
 - **Google Drive backup**: **Settings → Google Drive backup → Connect Google Drive**. Your books and their PDFs, covers, progress, highlights and notes, shelves, the To read list, reading time and settings are kept in your own Google Drive, and stay up to date as you read. On a new phone (or after reinstalling), tap **Restore from Google Drive** on the empty library and pick the same account. Two phones connected to one account keep each other up to date.
 
 Books are stored in the app on that phone, not in the claude.ai library. **Settings → Back up everything** and **Restore a backup** move a library between the two.
 
 #### Google Drive backup
 
-Folio asks Google only for `drive.appdata`: a hidden folder in your Drive that only Folio can open. It can't see any of your other files, and you don't need a server or to pay for anything (the backup counts toward your Google storage, 15 GB free). What goes there: `folio-library` (books, progress, notes and highlights, shelves, the To read list, reading time and settings, gzipped), `cover-<book id>` and `pdf-<book id>.pdf`. The sample guide isn't backed up, and neither are settings that belong to one phone (its voice, reminders, the Library filter).
+Bookden asks Google only for `drive.appdata`: a hidden folder in your Drive that only Bookden can open. It can't see any of your other files, and you don't need a server or to pay for anything (the backup counts toward your Google storage, 15 GB free). What goes there: `folio-library` (books, progress, notes and highlights, shelves, the To read list, reading time and settings, gzipped), `cover-<book id>` and `pdf-<book id>.pdf`. The sample guide isn't backed up, and neither are settings that belong to one phone (its voice, reminders, the Library filter).
 
-How it stays right on several phones (`js/sync.js`): each phone keeps its whole library and merges the copy in Drive into it. For each book, note, shelf and To read entry the newest change wins; a deletion is remembered and wins over older changes, so a book deleted on one phone goes from the others too; reading time is kept per phone and day, so nothing is counted twice. A copy in Drive that can't be read is left alone rather than written over. Changes are sent a few minutes after you make them and as soon as you leave Folio; Folio also looks for changes from your other phones when you come back to it and every 10 minutes while it's open. PDFs move one at a time, on Wi-Fi only unless you allow mobile data; a book opened before its PDF has come down fetches it straight away.
+How it stays right on several phones (`js/sync.js`): each phone keeps its whole library and merges the copy in Drive into it. For each book, note, shelf and To read entry the newest change wins; a deletion is remembered and wins over older changes, so a book deleted on one phone goes from the others too; reading time is kept per phone and day, so nothing is counted twice. A copy in Drive that can't be read is left alone rather than written over. Changes are sent a few minutes after you make them and as soon as you leave Bookden; Bookden also looks for changes from your other phones when you come back to it and every 10 minutes while it's open. PDFs move one at a time, on Wi-Fi only unless you allow mobile data; a book opened before its PDF has come down fetches it straight away.
 
 **Setting it up (once, for whoever builds the APK).** Google only lets an app use Drive once it is registered in a Google Cloud project with the app's package name and signing certificate. It's free.
 
-1. Open [console.cloud.google.com](https://console.cloud.google.com), sign in, and create a project (for example "Folio").
+1. Open [console.cloud.google.com](https://console.cloud.google.com), sign in, and create a project (for example "Bookden").
 2. **APIs & Services → Library**: find **Google Drive API** and press **Enable**.
-3. **Google Auth Platform** (it used to be called "OAuth consent screen") → **Get started**: app name **Folio**, your email as the support email, audience **External**, your email as the contact, agree, **Create**.
+3. **Google Auth Platform** (it used to be called "OAuth consent screen") → **Get started**: app name **Bookden**, your email as the support email, audience **External**, your email as the contact, agree, **Create**.
 4. **Data Access → Add or remove scopes**: tick **`…/auth/drive.appdata`** (paste `https://www.googleapis.com/auth/drive.appdata` under "Manually add scopes" if it isn't listed), **Update**, then **Save**.
-5. **Clients → Create client**: type **Android**, package name **`com.folioreader.reader`**, SHA-1 certificate fingerprint **`69:0C:94:36:C2:92:55:1D:97:12:D8:37:3B:3B:C3:F9:45:A9:C5:C7`**, then **Create**. (That is the fingerprint of Folio's signing key, `folio-android/folio-upload.jks.enc`.) Copies installed from Google Play are signed by Play's own key: add a second Android client with the SHA-1 Play Console shows under **App integrity → App signing** (see `folio-android/play/README.md`). No client ID or secret goes into the app.
+5. **Clients → Create client**: type **Android**, package name **`com.bookden.reader`**, SHA-1 certificate fingerprint **`69:0C:94:36:C2:92:55:1D:97:12:D8:37:3B:3B:C3:F9:45:A9:C5:C7`**, then **Create**. (That is the fingerprint of Bookden's signing key, `folio-android/folio-upload.jks.enc`.) Copies installed from Google Play are signed by Play's own key: add a second Android client with the SHA-1 Play Console shows under **App integrity → App signing** (see `folio-android/play/README.md`). No client ID or secret goes into the app.
 6. **Audience → Publish app**, so any Google account can connect. `drive.appdata` is a non-sensitive scope, so Google doesn't need to review the app. (Left in *Testing*, only the test users you add there can connect, and Google asks them to allow it again every 7 days.)
-7. In Folio: **Settings → Google Drive backup → Connect Google Drive**. A new client can take a few minutes to start working.
+7. In Bookden: **Settings → Google Drive backup → Connect Google Drive**. A new client can take a few minutes to start working.
 
-If Connect says "this copy of Folio isn't registered in Google Cloud yet", the package name or SHA-1 in step 5 doesn't match the app. If it says the Drive API is turned off, do step 2.
+If Connect says "this copy of Bookden isn't registered in Google Cloud yet", the package name or SHA-1 in step 5 doesn't match the app. If it says the Drive API is turned off, do step 2.
 
-How it's built: `folio-android/` wraps this folder with [Capacitor](https://capacitorjs.com) 8 and adds a small native helper (`folio-android/native/`). The **Build Folio Android app** workflow (`.github/workflows/folio-apk.yml`) runs on every push that changes `folio/` or `folio-android/`, builds a signed APK and an app bundle for Google Play (`Folio.aab`) and uploads both to the `folio-latest` release. Both are signed with Folio's private key: it is kept in the repository only encrypted (`folio-android/folio-upload.jks.enc`), and its password is the `FOLIO_SIGNING_KEY` Actions secret, so every build is signed the same way and updates install over each other. On Google Play it is the upload key (Play signs the app it delivers with its own key). Everything for the Play Store listing (texts in English and Arabic, icon, feature graphics, screenshots, the answers to Play Console's forms) is in `folio-android/play/`.
+How it's built: `folio-android/` wraps this folder with [Capacitor](https://capacitorjs.com) 8 and adds a small native helper (`folio-android/native/`). The **Build Bookden Android app** workflow (`.github/workflows/folio-apk.yml`) runs on every push that changes `folio/` or `folio-android/`, builds a signed APK and an app bundle for Google Play (`Bookden.aab`) and uploads both to the `bookden-latest` release. Both are signed with Bookden's private key: it is kept in the repository only encrypted (`folio-android/folio-upload.jks.enc`), and its password is the `FOLIO_SIGNING_KEY` Actions secret, so every build is signed the same way and updates install over each other. On Google Play it is the upload key (Play signs the app it delivers with its own key). Everything for the Play Store listing (texts in English and Arabic, icon, feature graphics, screenshots, the answers to Play Console's forms) is in `folio-android/play/`.
 
 ## Privacy
 
 - Self-hosted and the Android app: nothing is uploaded unless you connect Google Drive. PDFs, covers and notes live in IndexedDB storage on your device.
-- The Google Drive backup goes straight from the phone to your own Drive, into a hidden folder only Folio can open; Folio can't see your other files. **Disconnect** withdraws Folio's access (the backup stays in Drive for later), and **Delete backup** removes it.
+- The Google Drive backup goes straight from the phone to your own Drive, into a hidden folder only Bookden can open; Bookden can't see your other files. **Disconnect** withdraws Bookden's access (the backup stays in Drive for later), and **Delete backup** removes it.
 - On claude.ai: data is stored under your own private area of the artifact's database (`data/users/<you>/…`), which other people who open the artifact can't read. PDFs and covers are stored as the artifact's files.
 - Translating in the Android app happens on the phone; the only thing fetched is a language pack from Google, the first time a language is used and only after you agree.
 - "Look up" on a self-hosted copy asks the free dictionaryapi.dev service for single words. Web search, Wikipedia and translation open in a new tab only when you tap them.

@@ -1,19 +1,19 @@
-# Folio on Google Play
+# Bookden on Google Play
 
-Everything needed to put Folio on Google Play: the files to upload, the text to paste and the answers to Google's forms, in the order Play Console asks for them. The package name is **`com.folioreader.reader`** and can never change once the app is on Play.
+Everything needed to put Bookden on Google Play: the files to upload, the text to paste and the answers to Google's forms, in the order Play Console asks for them. The package name is **`com.bookden.reader`** and can never change once the app is on Play.
 
 Direct downloads:
 
-- App bundle for Play: [Folio.aab](https://github.com/jarjisjo-arch/video/releases/download/folio-latest/Folio.aab) (every build makes a new one, with a higher version)
+- App bundle for Play: [Bookden.aab](https://github.com/jarjisjo-arch/video/releases/download/bookden-latest/Bookden.aab) (every build makes a new one, with a higher version)
 - Icon: [icon-512.png](https://raw.githubusercontent.com/jarjisjo-arch/video/ccr-068b36ea-3r2550/folio-android/play/icon-512.png)
 - Feature graphic: [English](https://raw.githubusercontent.com/jarjisjo-arch/video/ccr-068b36ea-3r2550/folio-android/play/feature-graphic-en.png) · [Arabic](https://raw.githubusercontent.com/jarjisjo-arch/video/ccr-068b36ea-3r2550/folio-android/play/feature-graphic-ar.png)
 - Phone screenshots (1080 × 1920): [`screenshots/en/`](screenshots/en) and [`screenshots/ar/`](screenshots/ar), seven each, in the order to upload them
 
 ## 1. Once, before anything else
 
-1. **The signing secret.** Folio's private key is in `folio-android/folio-upload.jks.enc`, encrypted. Its password is the `FOLIO_SIGNING_KEY` secret: on GitHub, **Settings → Secrets and variables → Actions → New repository secret**, name `FOLIO_SIGNING_KEY`, value the password (it is not in this repository). Then **Actions → Build Folio Android app → Run workflow**. Without the secret, builds stop before signing. Keep the password somewhere safe too: every update must be signed with this key. (If it is ever lost, Play can reset the upload key, but phones that installed the APK from GitHub would have to reinstall.)
+1. **The signing secret.** Bookden's private key is in `folio-android/folio-upload.jks.enc`, encrypted. Its password is the `FOLIO_SIGNING_KEY` secret: on GitHub, **Settings → Secrets and variables → Actions → New repository secret**, name `FOLIO_SIGNING_KEY`, value the password (it is not in this repository). Then **Actions → Build Bookden Android app → Run workflow**. Without the secret, builds stop before signing. Keep the password somewhere safe too: every update must be signed with this key. (If it is ever lost, Play can reset the upload key, but phones that installed the APK from GitHub would have to reinstall.)
 2. **The website** (home page and privacy policy, from `docs/`): **Settings → Pages → Deploy from a branch**, branch `ccr-068b36ea-3r2550`, folder `/docs`, **Save**. After a minute, https://jarjisjo-arch.github.io/video/privacy.html opens.
-3. **Google Drive sign-in for the GitHub APK.** The new key has a new fingerprint. In Google Cloud, **Google Auth Platform → Clients → Android client**, change the SHA-1 to **`69:0C:94:36:C2:92:55:1D:97:12:D8:37:3B:3B:C3:F9:45:A9:C5:C7`** and save.
+3. **Google Drive sign-in for the GitHub APK.** The app has a new name, package and key. In Google Cloud, **Google Auth Platform → Clients → Android client**: package name **`com.bookden.reader`**, SHA-1 **`69:0C:94:36:C2:92:55:1D:97:12:D8:37:3B:3B:C3:F9:45:A9:C5:C7`**, **Save**. Then **Branding → App name: Bookden**, **Save** (it's the name Google shows when you connect).
 
 ## 2. A developer account
 
@@ -24,7 +24,7 @@ Sign up at [play.google.com/console/signup](https://play.google.com/console/sign
 
 ## 3. Create the app
 
-**Home → Create app**: app name `Folio: PDF Book Reader`, default language **English (United States)**, **App**, **Free** or **Paid**. Decide this now: a free app can never become paid later (in-app purchases can still be added). Accept the declarations and **Create app**.
+**Home → Create app**: app name `Bookden: PDF Book Reader`, default language **English (United States)**, **App**, **Free** or **Paid**. Decide this now: a free app can never become paid later (in-app purchases can still be added). Accept the declarations and **Create app**.
 
 ## 4. App content (Dashboard → "Set up your app")
 
@@ -41,16 +41,16 @@ Sign up at [play.google.com/console/signup](https://play.google.com/console/sign
 | Government apps | No |
 | Financial features | My app doesn't provide any financial features |
 | Health | My app does not have any health features |
-| Advertising ID | No (Folio doesn't use it, and its manifest has no AD_ID permission) |
+| Advertising ID | No (Bookden doesn't use it, and its manifest has no AD_ID permission) |
 
 **Content rating** (IARC questionnaire): email address for the certificate, category **Reference, News, or Educational**, then **No** to every question: violence, fear, sexuality, gambling, language, controlled substances, crude humour, users interacting or sharing content with each other, sharing location, buying digital goods, web browsing inside the app. (Search and Wikipedia links open the phone's browser.) Expected rating: Everyone / PEGI 3.
 
-**Data safety.** Folio has no servers and no accounts. These answers describe what leaves the phone. Check them against Google's current wording when you fill them in.
+**Data safety.** Bookden has no servers and no accounts. These answers describe what leaves the phone. Check them against Google's current wording when you fill them in.
 
 - Does your app collect or share any of the required user data types? **Yes**
 - Is all of the user data collected by your app encrypted in transit? **Yes** (HTTPS)
-- Account creation: **My app does not allow users to create an account** (Google sign-in only gives Folio access to its Drive folder)
-- Can users ask for their data to be deleted? **Yes**: Settings → Google Drive backup → Delete backup, or delete Folio's hidden data in Google Drive (Settings → Manage apps)
+- Account creation: **My app does not allow users to create an account** (Google sign-in only gives Bookden access to its Drive folder)
+- Can users ask for their data to be deleted? **Yes**: Settings → Google Drive backup → Delete backup, or delete Bookden's hidden data in Google Drive (Settings → Manage apps)
 
 | Data type | Collected | Shared | Ephemeral | Required or optional | Why |
 |---|---|---|---|---|---|
@@ -75,19 +75,19 @@ The last two come from Google's ML Kit library: compare them with the "Data disc
 1. **Test and release → Testing → Closed testing → Create track** (or use **Alpha**).
 2. **Countries/regions**: add the ones you want.
 3. **Testers**: create an email list with at least 12 Gmail addresses of people with Android phones (or use a Google Group). Copy the **opt-in link**.
-4. **Create release**: upload `Folio.aab` (the link at the top). Play asks to use **Play App Signing**: accept. That is the "upload key" for this AAB. Add the release notes below, **Next → Save → Send for review / Start rollout**.
-5. Send the testers the opt-in link: each taps **Become a tester**, then installs Folio from Play and keeps it for 14 days.
+4. **Create release**: upload `Bookden.aab` (the link at the top). Play asks to use **Play App Signing**: accept. That is the "upload key" for this AAB. Add the release notes below, **Next → Save → Send for review / Start rollout**.
+5. Send the testers the opt-in link: each taps **Become a tester**, then installs Bookden from Play and keeps it for 14 days.
 6. After 14 days: **Dashboard → Apply for production** and answer the questions about the test.
 
 ## 7. Google Drive backup for copies from Play
 
-Play signs the app it delivers with its own key, so Google Cloud needs that fingerprint too: **Test and release → Setup → App integrity → App signing**, copy the **App signing key certificate SHA-1**. In Google Cloud: **Google Auth Platform → Clients → Create client → Android**, package `com.folioreader.reader`, that SHA-1. Keep the other Android client too (it's for the APK on GitHub).
+Play signs the app it delivers with its own key, so Google Cloud needs that fingerprint too: **Test and release → Setup → App integrity → App signing**, copy the **App signing key certificate SHA-1**. In Google Cloud: **Google Auth Platform → Clients → Create client → Android**, package `com.bookden.reader`, that SHA-1. Keep the other Android client too (it's for the APK on GitHub).
 
 Publish the Google sign-in too: Google Auth Platform → Branding (home page, privacy policy, authorized domain `jarjisjo-arch.github.io`) → Audience → **Publish app**. Otherwise only the test users listed there can connect Google Drive.
 
 ## 8. Production
 
-**Test and release → Production → Create release** (or promote the closed-test release), the countries, **Review release → Start rollout**. Google's review takes from a few hours to a few days. Updates: push a change, wait for the build, upload the new `Folio.aab` in a new release.
+**Test and release → Production → Create release** (or promote the closed-test release), the countries, **Review release → Start rollout**. Google's review takes from a few hours to a few days. Updates: push a change, wait for the build, upload the new `Bookden.aab` in a new release.
 
 Note: Play installs and GitHub APK installs are signed by different keys, so one can't update the other; a phone switches by uninstalling and restoring from Google Drive.
 
@@ -97,7 +97,7 @@ Note: Play installs and GitHub APK installs are signed by different keys, so one
 
 App name (30 max)
 ```
-Folio: PDF Book Reader
+Bookden: PDF Book Reader
 ```
 
 Short description (80 max)
@@ -107,12 +107,12 @@ Read PDF books, keep your place, highlight, take notes and back up to Drive.
 
 Full description (4000 max)
 ```
-Folio is a calm, private reader for the PDF books you already have.
+Bookden is a calm, private reader for the PDF books you already have.
 
 PICK UP RIGHT WHERE YOU LEFT OFF
 • Every book opens on the page you stopped at, with your progress and the time left.
 • Read the original pages, or switch to flowing text and choose your text size.
-• Listen: Folio reads aloud with your phone's voices.
+• Listen: Bookden reads aloud with your phone's voices.
 
 HIGHLIGHT AND TAKE NOTES
 • Five highlight colours, notes and bookmarks.
@@ -129,23 +129,23 @@ READ EVERY DAY
 MADE FOR ARABIC AND ENGLISH
 • The whole app in Arabic or English, right to left included.
 • Translate any passage on your phone, with no account.
-• Scanned books too: Folio reads the text in pages that are only pictures.
+• Scanned books too: Bookden reads the text in pages that are only pictures.
 
 PRIVATE BY DESIGN
 • Your books stay on your phone. No account, no ads, no tracking.
-• Optional backup to your own Google Drive, in a hidden folder only Folio can open. Move to a new phone without losing a page.
+• Optional backup to your own Google Drive, in a hidden folder only Bookden can open. Move to a new phone without losing a page.
 ```
 
 Release notes
 ```
-The first version of Folio on Google Play.
+The first version of Bookden on Google Play.
 ```
 
 ## Listing text (Arabic)
 
 App name
 ```
-Folio: قارئ كتب PDF
+Bookden: قارئ كتب PDF
 ```
 
 Short description
@@ -155,12 +155,12 @@ Short description
 
 Full description
 ```
-Folio قارئ هادئ وخاص لكتبك بصيغة PDF.
+Bookden قارئ هادئ وخاص لكتبك بصيغة PDF.
 
 تابع القراءة من حيث توقفت
 • يُفتح كل كتاب على الصفحة التي توقفت عندها، مع تقدّمك والوقت المتبقي.
 • اقرأ الصفحات كما هي، أو انتقل إلى النص المتدفّق واختر حجم الخط.
-• استمع: يقرأ Folio بصوت عالٍ بأصوات هاتفك.
+• استمع: يقرأ Bookden بصوت عالٍ بأصوات هاتفك.
 
 ظلّل ودوّن ملاحظاتك
 • خمسة ألوان للتظليل، وملاحظات وعلامات.
@@ -177,16 +177,16 @@ Folio قارئ هادئ وخاص لكتبك بصيغة PDF.
 مصمَّم للعربية والإنجليزية
 • التطبيق كله بالعربية أو الإنجليزية، مع الكتابة من اليمين إلى اليسار.
 • ترجم أي فقرة على هاتفك، دون حساب.
-• والكتب المصوّرة أيضًا: يقرأ Folio النص في الصفحات التي هي صور فقط.
+• والكتب المصوّرة أيضًا: يقرأ Bookden النص في الصفحات التي هي صور فقط.
 
 الخصوصية أولًا
 • تبقى كتبك على هاتفك. لا حساب، ولا إعلانات، ولا تتبّع.
-• نسخة احتياطية اختيارية في Google Drive الخاص بك، في مجلد مخفي لا يفتحه إلا Folio. انتقل إلى هاتف جديد دون أن تفقد صفحة.
+• نسخة احتياطية اختيارية في Google Drive الخاص بك، في مجلد مخفي لا يفتحه إلا Bookden. انتقل إلى هاتف جديد دون أن تفقد صفحة.
 ```
 
 Release notes
 ```
-أول إصدار من Folio على Google Play.
+أول إصدار من Bookden على Google Play.
 ```
 
 ---

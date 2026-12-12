@@ -1,4 +1,4 @@
-package com.folioreader.reader;
+package com.bookden.reader;
 
 import android.accounts.Account;
 import android.app.Activity;
@@ -69,11 +69,11 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * What Folio needs from Android that a web page can't do inside an app: read aloud with the
+ * What Bookden needs from Android that a web page can't do inside an app: read aloud with the
  * phone's voices, save files where the reader chooses, keep the screen on, receive PDFs that
- * other apps open with Folio or share to it, handle the back button, remind the reader
+ * other apps open with Bookden or share to it, handle the back button, remind the reader
  * before their reading streak ends, translate passages on the phone, and get the reader's
- * permission to keep Folio's backup in their Google Drive.
+ * permission to keep Bookden's backup in their Google Drive.
  * Called from folio/js/native.js.
  */
 @CapacitorPlugin(
@@ -88,7 +88,7 @@ public class FolioNativePlugin extends Plugin {
     public void load() {
         // Google's account and permission screens for the Drive backup (see googleAuth)
         authLauncher = getBridge().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), this::onAuthResult);
-        // Back: Folio closes whatever is open, or goes back a screen; at the library it asks to leave.
+        // Back: Bookden closes whatever is open, or goes back a screen; at the library it asks to leave.
         getActivity()
             .getOnBackPressedDispatcher()
             .addCallback(
@@ -351,7 +351,7 @@ public class FolioNativePlugin extends Plugin {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType(call.getString("mime", "application/octet-stream"));
-        intent.putExtra(Intent.EXTRA_TITLE, call.getString("name", "Folio file"));
+        intent.putExtra(Intent.EXTRA_TITLE, call.getString("name", "Bookden file"));
         startActivityForResult(call, intent, "fileSaved");
     }
 
@@ -396,7 +396,7 @@ public class FolioNativePlugin extends Plugin {
         });
     }
 
-    // ---- PDFs opened with Folio ("Open with") or shared to it -------------------------------
+    // ---- PDFs opened with Bookden ("Open with") or shared to it -------------------------------
 
     private final List<Uri> incoming = new ArrayList<>();
     private final Map<String, File> received = new HashMap<>();
@@ -649,7 +649,7 @@ public class FolioNativePlugin extends Plugin {
             });
     }
 
-    /** { text } — the passage in the other language. Folio downloads the languages first. */
+    /** { text } — the passage in the other language. Bookden downloads the languages first. */
     @PluginMethod
     public void translate(PluginCall call) {
         final String text = call.getString("text", "");
@@ -707,10 +707,10 @@ public class FolioNativePlugin extends Plugin {
     }
 
     // ---- Google Drive backup: access to the reader's Drive (Google Identity Services) ----------
-    // Folio keeps its backup in the hidden app folder of the reader's own Google Drive. The first
-    // time, Google asks which account to use and whether Folio may keep its data there; after that
+    // Bookden keeps its backup in the hidden app folder of the reader's own Google Drive. The first
+    // time, Google asks which account to use and whether Bookden may keep its data there; after that
     // an access token (good for an hour) comes back without asking. folio/js/sync.js and gdrive.js
-    // make the Drive calls with it. Google only answers if the Google Cloud project that owns Folio has an
+    // make the Drive calls with it. Google only answers if the Google Cloud project that owns Bookden has an
     // Android client for this package and signing key (see folio/README.md).
 
     private static final String DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
@@ -752,7 +752,7 @@ public class FolioNativePlugin extends Plugin {
     private static void resolveToken(PluginCall call, AuthorizationResult r) {
         String token = r.getAccessToken();
         if (token == null || token.isEmpty()) {
-            call.reject("Google didn't give Folio access to Drive", "failed");
+            call.reject("Google didn't give Bookden access to Drive", "failed");
             return;
         }
         JSObject o = new JSObject();
@@ -761,7 +761,7 @@ public class FolioNativePlugin extends Plugin {
     }
 
     /**
-     * { token } for Folio's folder in the reader's Drive. { account } asks for that Google account.
+     * { token } for Bookden's folder in the reader's Drive. { account } asks for that Google account.
      * Only with { interactive: true } may Google's account and permission screens open; without
      * it a call that needs them fails with the code "needs-consent".
      */
@@ -821,7 +821,7 @@ public class FolioNativePlugin extends Plugin {
     }
 
     // clearToken and revokeAccess came to AuthorizationClient late; they are looked up by name, so
-    // Folio builds with any version of the library and uses them where they are there.
+    // Bookden builds with any version of the library and uses them where they are there.
 
     /** Builds one of the identity requests (ClearTokenRequest, RevokeAccessRequest) by name. */
     private static Object identityRequest(String name, Object[][] setters) throws Exception {
@@ -877,8 +877,8 @@ public class FolioNativePlugin extends Plugin {
     }
 
     /**
-     * Disconnect: withdraws Folio's access to the account (the backup itself stays in Drive). Where
-     * the library can't withdraw it, the reader can in their Google Account; Folio forgets it anyway.
+     * Disconnect: withdraws Bookden's access to the account (the backup itself stays in Drive). Where
+     * the library can't withdraw it, the reader can in their Google Account; Bookden forgets it anyway.
      */
     @PluginMethod
     public void googleSignOut(PluginCall call) {

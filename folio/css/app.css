@@ -552,7 +552,7 @@ img { max-width: 100%; }
     linear-gradient(130deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0) 40%, rgb(0 0 0 / 0) 64%, rgb(0 0 0 / 0.16) 100%);
 }
 .cover-sm { width: 46px; flex: none; border-radius: 2px 4px 4px 2px; box-shadow: 0 1px 1px rgb(0 0 0 / 0.16), 0 6px 10px -6px rgb(0 0 0 / 0.5); }
-/* covers Folio sets itself: cloth, a gilt title and a gilt decoration */
+/* covers Bookden sets itself: cloth, a gilt title and a gilt decoration */
 .cover-type {
   display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 9%;
   padding: 18% 14%; color: var(--cloth-fg); text-align: center;
@@ -821,7 +821,7 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 
 /* ==== PDF.js viewer essentials =============================================================
    Adapted from pdf_viewer.css in PDF.js 3.11.174, Copyright 2023 Mozilla Foundation,
-   Apache License 2.0. Only the rules Folio uses are kept (text layer, links, popups, pages). */
+   Apache License 2.0. Only the rules Bookden uses are kept (text layer, links, popups, pages). */
 
 @media screen and (forced-colors: active) {
   :root {
@@ -1266,7 +1266,7 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
   display: none;
 }
 
-/* Folio: no external images. Text-annotation icons and the page loading icon are drawn here. */
+/* Bookden: no external images. Text-annotation icons and the page loading icon are drawn here. */
 .annotationLayer .textAnnotation img { content: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M4 3h16v13l-5 5H4z%27 fill=%27%23FFE45C%27 stroke=%27%23856F00%27 stroke-width=%271.5%27/%3E%3Cpath d=%27M7 8h10M7 12h7%27 stroke=%27%23856F00%27 stroke-width=%271.5%27/%3E%3C/svg%3E"); }
 .pdfViewer .page.loadingIcon::after { background: none; }
 

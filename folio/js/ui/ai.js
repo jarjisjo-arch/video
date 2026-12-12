@@ -1,5 +1,5 @@
 // Ask Claude about a passage or a page. Only offered where the host provides
-// Claude (Folio hosted on claude.ai); each answer uses the reader's own
+// Claude (Bookden hosted on claude.ai); each answer uses the reader's own
 // Claude usage, and the host asks before the first one.
 
 import { html, useState, useEffect, useRef } from '../lib.js';
@@ -12,7 +12,7 @@ import { t, getLang } from '../i18n.js';
 let disabled = false;
 export const aiAvailable = () => !!platform.caps.sample && !disabled && state.settings.ai?.enabled !== false;
 
-// Translations go into Folio's language when that is Arabic, otherwise into the device's language.
+// Translations go into Bookden's language when that is Arabic, otherwise into the device's language.
 const targetLang = () => (getLang() === 'ar' ? 'ar' : ((navigator.language || 'en').split('-')[0] || 'en'));
 function langName(code, inLang) {
   try { return new Intl.DisplayNames([inLang], { type: 'language' }).of(code) || code; }
@@ -30,7 +30,7 @@ function promptFor(kind, { title, author, page, passage, question, isPage }) {
   const book = `the book “${title}”${author ? ` by ${author}` : ''}`;
   const src = isPage ? `Text of page ${page}` : `Passage (page ${page})`;
   const body = `${src}:\n"""\n${passage}\n"""`;
-  // Answers come in Folio's language.
+  // Answers come in Bookden's language.
   const style = `Write plain prose for a curious reader. Use short paragraphs or a short bulleted list. No headings, no preamble.${getLang() === 'ar' ? ' Write your answer in Arabic.' : ''}`;
   const LANG = langName(targetLang(), 'en');
   switch (kind) {
@@ -48,7 +48,7 @@ function promptFor(kind, { title, author, page, passage, question, isPage }) {
 }
 
 const ERRORS = {
-  not_granted: 'Claude isn’t allowed for Folio here. You can turn it on from this page’s permissions.',
+  not_granted: 'Claude isn’t allowed for Bookden here. You can turn it on from this page’s permissions.',
   sampling_disabled: 'Claude isn’t available on this account.',
   rate_limited: 'Too many questions in a short time. Try again in a minute.',
   session_expired: 'Your claude.ai session expired. Sign in again and retry.',

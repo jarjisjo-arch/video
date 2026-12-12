@@ -1,7 +1,7 @@
-// Folio packaged as an Android app (Capacitor, see folio-android/). The app's
+// Bookden packaged as an Android app (Capacitor, see folio-android/). The app's
 // native helper (folio-android/native/FolioNativePlugin.java) reads aloud with
 // the phone's voices, saves files where the reader chooses, keeps the screen on,
-// passes on PDFs that other apps open with Folio, reports the back button,
+// passes on PDFs that other apps open with Bookden, reports the back button,
 // translates passages on the phone, and asks Google for access to the reader's
 // Drive for the backup there.
 // In a browser none of this runs.
@@ -49,7 +49,7 @@ export async function nativeSave(blob, filename) {
 
 // ---- read aloud -----------------------------------------------------------------------
 
-// Voice languages are named in Folio's own language.
+// Voice languages are named in Bookden's own language.
 const languageNames = new Map();
 function languageName(tag) {
   try {
@@ -89,7 +89,7 @@ export function setSystemBarsHidden(hidden) {
   return cap.nativePromise('SystemBars', hidden ? 'hide' : 'show', {}).catch(() => {});
 }
 
-// The status and navigation bar icons follow the colour Folio shows behind them
+// The status and navigation bar icons follow the colour Bookden shows behind them
 // (light icons over a dark reader at night, dark icons over the paper theme).
 function backgroundAt(x, y) {
   for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
@@ -120,7 +120,7 @@ export function watchSystemBars() {
   later();
 }
 
-// ---- PDFs opened with Folio or shared to it --------------------------------------------------
+// ---- PDFs opened with Bookden or shared to it --------------------------------------------------
 
 export async function takeIncomingFiles() {
   const { files = [] } = (await call('takeIncoming')) || {};
@@ -151,7 +151,7 @@ export const onIncomingFiles = (fn) => listen('incoming', fn);
 
 /** Replaces the scheduled reminders with these: [{ id, at (ms), title, body }]. */
 export const setReminders = (items) => (isNativeApp ? call('setReminders', { items }).catch((e) => console.warn('reminders', e)) : Promise.resolve());
-/** { granted } — whether Folio may show notifications. */
+/** { granted } — whether Bookden may show notifications. */
 export const notificationsState = () => (isNativeApp ? call('notificationsState').catch(() => ({ granted: false })) : Promise.resolve({ granted: false }));
 /** Asks Android for permission to show notifications (Android 13 and later ask the reader). */
 export const requestNotifications = () => (isNativeApp ? call('requestNotifications').catch(() => ({ granted: false })) : Promise.resolve({ granted: false }));
@@ -169,7 +169,7 @@ export const nativeTranslate = isNativeApp ? {
   remove: (lang) => call('deleteLanguage', { lang }),
 } : null;
 
-// ---- Google Drive backup: access to Folio's folder in the reader's Drive --------------------------
+// ---- Google Drive backup: access to Bookden's folder in the reader's Drive --------------------------
 
 /** Errors carry a code: cancelled, needs-consent, not-configured, network, no-play-services or failed. */
 export const nativeGoogle = isNativeApp ? {
@@ -177,6 +177,6 @@ export const nativeGoogle = isNativeApp ? {
   auth: ({ interactive = false, account = '' } = {}) => call('googleAuth', { interactive, account }),
   /** Forgets a token Drive turned down, so the next auth() gets a fresh one. */
   clearToken: (token) => call('googleClearToken', { token }).catch(() => {}),
-  /** Withdraws Folio's access to the account; the backup stays in Drive. */
+  /** Withdraws Bookden's access to the account; the backup stays in Drive. */
   signOut: (token, account) => call('googleSignOut', { token, account }).catch(() => {}),
 } : null;

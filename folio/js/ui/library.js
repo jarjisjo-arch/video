@@ -302,7 +302,7 @@ function EmptyLibrary() {
     <section class="empty" aria-label=${t('Get started')}>
       <div class="empty-art" aria-hidden="true">${SHELF_ART}</div>
       <h2 class="empty-title">${t('Start your shelf')}</h2>
-      <p class="empty-text">${t('Add PDFs from your phone or computer. Folio remembers your page in every book, keeps your highlights and notes, and lets you give each book its own cover.')}</p>
+      <p class="empty-text">${t('Add PDFs from your phone or computer. Bookden remembers your page in every book, keeps your highlights and notes, and lets you give each book its own cover.')}</p>
       <div class="empty-actions">
         <button class="btn btn-primary btn-lg" type="button" onClick=${addPdfs}><${Icon} name="plus" /><span>${t('Add your first PDF')}</span></button>
         <${RestoreFromDrive} />

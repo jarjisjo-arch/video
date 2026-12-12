@@ -973,7 +973,7 @@ function ReaderState({ phase, book, err, onRetry, onRelink }) {
       text: t(cloud
         ? (book.fileNote === 'too-large'
           ? 'It’s larger than 20 MB, so it stays on the device you added it from. Choose the same PDF on this device to read it here.'
-          : 'It hasn’t been uploaded to your library yet. Open Folio on the device you added it from, or choose the same PDF here.')
+          : 'It hasn’t been uploaded to your library yet. Open Bookden on the device you added it from, or choose the same PDF here.')
         : 'Choose the same PDF again to keep reading. Your progress and notes are still here.'),
       action: html`<button class="btn btn-primary" type="button" onClick=${onRelink}><${Icon} name="upload" /><span>${t('Choose the PDF')}</span></button>`,
     },

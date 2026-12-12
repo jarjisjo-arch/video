@@ -13,7 +13,7 @@ import { isNativeApp, takeIncomingFiles, onIncomingFiles, onBackButton, exitApp,
 import { startDriveSync } from './sync.js';
 import { t, applyLang } from './i18n.js';
 
-// The language Folio spoke last time, until the saved settings are read (App then applies them).
+// The language Bookden spoke last time, until the saved settings are read (App then applies them).
 let lastLang = '';
 try { lastLang = localStorage.getItem('folio-lang') || ''; } catch { /* storage blocked */ }
 applyLang(lastLang || 'auto');
@@ -28,7 +28,7 @@ function showFatal(e) {
   const box = document.createElement('div');
   box.className = 'fatal';
   const h = document.createElement('h1');
-  h.textContent = t('Folio couldn’t start');
+  h.textContent = t('Bookden couldn’t start');
   const p = document.createElement('p');
   p.textContent = t('Something stopped your library from opening. Reload the page to try again.');
   const pre = document.createElement('pre');
@@ -49,14 +49,14 @@ async function registerServiceWorker() {
     await navigator.serviceWorker.register(new URL('sw.js', document.baseURI), { scope: new URL('./', document.baseURI).pathname });
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) return;
-      toast(t('Folio was updated.'), { action: { label: t('Reload'), onClick: () => location.reload() }, duration: 0 });
+      toast(t('Bookden was updated.'), { action: { label: t('Reload'), onClick: () => location.reload() }, duration: 0 });
     });
   } catch (e) {
     console.warn('Service worker not registered', e);
   }
 }
 
-// PDFs opened with Folio (desktop "Open with") or shared to it (Android).
+// PDFs opened with Bookden (desktop "Open with") or shared to it (Android).
 async function handleIncomingFiles() {
   if ('launchQueue' in window) {
     window.launchQueue.setConsumer(async (params) => {
@@ -108,7 +108,7 @@ function startNativeApp() {
   document.documentElement.classList.add('native-app');
   watchSystemBars();
   onBackButton(nativeBack);
-  // PDFs opened with Folio or shared to it: add them; a single one opens straight away.
+  // PDFs opened with Bookden or shared to it: add them; a single one opens straight away.
   const addIncoming = async () => {
     try {
       const files = await takeIncomingFiles();

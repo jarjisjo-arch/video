@@ -134,7 +134,7 @@ export function Notebook() {
     const ids = bookId === 'all' ? orderedBooks : [bookId];
     if (!ids.length) { toast(t('Nothing to export yet.')); return; }
     const parts = ids.map((id) => notesMarkdown(s.books.get(id), all.filter((n) => n.bookId === id)));
-    const name = ids.length === 1 ? t('{title} – notes.md', { title: s.books.get(ids[0]).title }) : t('Folio notebook.md');
+    const name = ids.length === 1 ? t('{title} – notes.md', { title: s.books.get(ids[0]).title }) : t('Bookden notebook.md');
     try {
       const ok = await saveBlob(new Blob([parts.join('\n---\n\n')], { type: 'text/markdown' }), name.replace(/[\\/:*?"<>|]/g, ' '));
       if (ok) toast(t('Notebook exported'), { kind: 'ok' });

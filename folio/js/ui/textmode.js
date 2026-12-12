@@ -219,7 +219,7 @@ export function TextMode({
   const lastReport = useRef('');
   const lastInput = useRef(0);
   const lastTop = useRef(0);
-  const programmatic = useRef(0); // when Folio itself last moved the text
+  const programmatic = useRef(0); // when Bookden itself last moved the text
   const typoRef = useRef(typo);
   typoRef.current = typo;
   const cb = useRef({});

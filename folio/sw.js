@@ -1,9 +1,9 @@
-// Folio service worker: keeps the app working offline and receives PDFs
+// Bookden service worker: keeps the app working offline and receives PDFs
 // shared to it from other apps (Android).
 //
 // When you change any app file, bump VERSION so installed copies update.
 
-const VERSION = 'folio-1.10.1';
+const VERSION = 'folio-1.11.0';
 const SHELL = [
   './',
   './index.html',
@@ -79,7 +79,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // PDFs shared to Folio (Android share sheet).
+  // PDFs shared to Bookden (Android share sheet).
   if (req.method === 'POST' && url.origin === location.origin && url.pathname.endsWith('/share-target')) {
     event.respondWith((async () => {
       try {

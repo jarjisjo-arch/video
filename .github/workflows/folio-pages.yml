@@ -1,7 +1,7 @@
-# Publishes the Folio reading app (folio/) to GitHub Pages.
+# Publishes the Bookden reading app (folio/) to GitHub Pages.
 # Runs only when started by hand from the Actions tab. First set
 # Settings → Pages → Source to "GitHub Actions".
-name: Deploy Folio to GitHub Pages
+name: Deploy Bookden to GitHub Pages
 
 on:
   workflow_dispatch:

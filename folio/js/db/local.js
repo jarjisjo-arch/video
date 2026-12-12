@@ -36,7 +36,7 @@ function openDB() {
       resolve(db);
     };
     r.onerror = () => reject(r.error);
-    r.onblocked = () => reject(new Error(t('Folio is open in another tab that is blocking an upgrade.')));
+    r.onblocked = () => reject(new Error(t('Bookden is open in another tab that is blocking an upgrade.')));
   });
 }
 

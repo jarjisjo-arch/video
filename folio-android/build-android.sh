@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds Folio.apk: copies the Folio web app in, creates the Android project with Folio's native
+# Builds Bookden.apk: copies the Bookden web app in, creates the Android project with Bookden's native
 # helper (read aloud, saving files, keeping the screen on, PDFs from other apps, back button,
 # reading-streak reminders, translation on the phone, Google sign-in for the Drive backup),
-# icons and splash screen, then a signed APK (Folio.apk) and a signed app bundle for Google Play (Folio.aab).
+# icons and splash screen, then a signed APK (Bookden.apk) and a signed app bundle for Google Play (Bookden.aab).
 # Needs Node 22+, JDK 21 and the Android SDK. GitHub's ubuntu-latest runner has all of them
 # (see .github/workflows/folio-apk.yml).
 # VERSION_CODE (a whole number that goes up each build) lets a new APK install over the old one
@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 VERSION_CODE="${VERSION_CODE:-1}"
 VERSION_NAME="${VERSION_NAME:-2.${VERSION_CODE}}"
-# FOLIO_SIGNING_KEY: the password of Folio's private signing key (a GitHub Actions secret, see the end)
+# FOLIO_SIGNING_KEY: the password of Bookden's private signing key (a GitHub Actions secret, see the end)
 
 npm ci --no-audit --no-fund
 ./copy-web.sh
@@ -23,7 +23,7 @@ npx capacitor-assets generate --android \
   --iconBackgroundColor '#2029B8' --iconBackgroundColorDark '#2029B8' \
   --splashBackgroundColor '#2029B8' --splashBackgroundColorDark '#2029B8'
 
-# Folio's native helper, and the activity that loads it
+# Bookden's native helper, and the activity that loads it
 APP_ID=$(node -p "require('./capacitor.config.json').appId")
 PKG_DIR="android/app/src/main/java/$(echo "$APP_ID" | tr . /)"
 test -f "$PKG_DIR/MainActivity.java"
@@ -34,7 +34,7 @@ done
 mkdir -p android/app/src/main/res/drawable
 cp native/res/drawable/ic_stat_folio.xml android/app/src/main/res/drawable/
 
-# "Open with Folio" for PDFs in file managers, browsers and chat apps, and "Share to Folio"
+# "Open with Bookden" for PDFs in file managers, browsers and chat apps, and "Share to Bookden"
 python3 - <<'PY'
 p = 'android/app/src/main/AndroidManifest.xml'
 s = open(p).read()
@@ -58,7 +58,7 @@ pdf = '''
 '''
 s = s.replace(launcher, launcher + pdf, 1)
 # Reading-streak reminders: an alarm that shows a notification, set again after a restart.
-# (Android 13 and later ask the reader before Folio may show notifications.)
+# (Android 13 and later ask the reader before Bookden may show notifications.)
 receiver = """
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
@@ -88,7 +88,7 @@ s = open(p).read()
 anchor = "    implementation project(':capacitor-android')\n"
 assert anchor in s, 'capacitor-android dependency not found'
 s = s.replace(anchor, anchor + "    implementation 'com.google.mlkit:translate:17.0.3'\n    implementation 'com.google.mlkit:language-id:17.0.6'\n", 1)
-# The Google Drive backup: Google Identity Services asks the reader for access to Folio's Drive folder.
+# The Google Drive backup: Google Identity Services asks the reader for access to Bookden's Drive folder.
 s = s.replace(anchor, anchor + "    implementation 'com.google.android.gms:play-services-auth:21.4.0'\n", 1)
 # The translator's engine is about 17 MB for each kind of processor. Phones use ARM, so only the two
 # ARM builds go in, packed compressed (Android unpacks them when it installs the app).
@@ -127,7 +127,7 @@ BUNDLE=app/build/outputs/bundle/release/app-release.aab
 test -f "$UNSIGNED"
 test -f "$BUNDLE"
 
-# Signing. Folio's private key is in the repository only encrypted (folio-upload.jks.enc); its password is
+# Signing. Bookden's private key is in the repository only encrypted (folio-upload.jks.enc); its password is
 # the FOLIO_SIGNING_KEY secret (GitHub: Settings → Secrets and variables → Actions). The same key signs the
 # APK on the release and the app bundle for Google Play, where it is the "upload key" (Google Play then
 # signs the app it delivers with its own key). Without the password nothing is signed or published.
@@ -146,17 +146,17 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in ../folio-upload.jks.enc -ou
 BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
 "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
 "$BT/apksigner" sign --ks "$KS" --ks-pass env:FOLIO_SIGNING_KEY --key-pass env:FOLIO_SIGNING_KEY --ks-key-alias folio \
-  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out ../Folio.apk aligned.apk
-"$BT/apksigner" verify --verbose --print-certs --min-sdk-version 18 ../Folio.apk | tee verify.txt
+  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out ../Bookden.apk aligned.apk
+"$BT/apksigner" verify --verbose --print-certs --min-sdk-version 18 ../Bookden.apk | tee verify.txt
 grep -q "v1 scheme (JAR signing): true" verify.txt
 grep -q "v2 scheme (APK Signature Scheme v2): true" verify.txt
-grep -q "CN=Folio, O=Folio" verify.txt
+grep -q "CN=Bookden, O=Bookden" verify.txt
 
 # The app bundle for Google Play, signed the way Play asks for (jarsigner, SHA-256)
-cp "$BUNDLE" ../Folio.aab
+cp "$BUNDLE" ../Bookden.aab
 jarsigner -keystore "$KS" -storepass:env FOLIO_SIGNING_KEY -keypass:env FOLIO_SIGNING_KEY \
-  -sigalg SHA256withRSA -digestalg SHA-256 ../Folio.aab folio
-jarsigner -verify ../Folio.aab | tee verify-aab.txt
+  -sigalg SHA256withRSA -digestalg SHA-256 ../Bookden.aab folio
+jarsigner -verify ../Bookden.aab | tee verify-aab.txt
 grep -q "jar verified" verify-aab.txt
-keytool -printcert -jarfile ../Folio.aab | grep -E "Owner|SHA1|SHA256"
-ls -l ../Folio.apk ../Folio.aab
+keytool -printcert -jarfile ../Bookden.aab | grep -E "Owner|SHA1|SHA256"
+ls -l ../Bookden.apk ../Bookden.aab

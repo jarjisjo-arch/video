@@ -85,8 +85,8 @@ export function onStoreError(fn) { errorReporter = fn; }
 function reportSaveError(e) {
   console.warn('save failed', e);
   if (e?.code === 'quota_exceeded') errorReporter(t('Your cloud library is full. Delete a few books or notes to make room.'));
-  else if (e?.name === 'QuotaExceededError') errorReporter(t('This device is out of storage space for Folio.'));
-  else if (e?.code === 'revoked') errorReporter(t('Folio lost access to your library. Reload the page to reconnect.'));
+  else if (e?.name === 'QuotaExceededError') errorReporter(t('This device is out of storage space for Bookden.'));
+  else if (e?.code === 'revoked') errorReporter(t('Bookden lost access to your library. Reload the page to reconnect.'));
   else errorReporter(t('Couldn’t save a change. It will be retried on your next edit.'));
 }
 
@@ -119,7 +119,7 @@ export async function initStore() {
   state.deviceId = await deviceId();
 
   if (state.mode === 'memory') {
-    state.notice = { kind: 'warn', text: 'This browser isn’t letting Folio save anything. Books you add will be gone when you close this page.' };
+    state.notice = { kind: 'warn', text: 'This browser isn’t letting Bookden save anything. Books you add will be gone when you close this page.' };
   } else if (platform.isArtifact && state.mode === 'local') {
     state.notice = { kind: 'info', text: 'Your library is saved in this browser only. Sign in to claude.ai to keep it in your account.' };
   }

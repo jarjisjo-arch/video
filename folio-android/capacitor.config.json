@@ -1,6 +1,6 @@
 {
-  "appId": "com.folioreader.reader",
-  "appName": "Folio",
+  "appId": "com.bookden.reader",
+  "appName": "Bookden",
   "webDir": "www",
   "backgroundColor": "#2029B8",
   "android": {

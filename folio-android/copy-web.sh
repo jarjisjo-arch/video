@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the Folio web app into www/ for Capacitor to bundle into the Android app, with the
+# Copies the Bookden web app into www/ for Capacitor to bundle into the Android app, with the
 # on-device text recognizer (Tesseract) and its Arabic and English data, so pages can be read
 # from their pictures offline. Run `npm ci` first: those come from node_modules.
 # The service worker, web manifest and build tools stay out: the app has its files already.

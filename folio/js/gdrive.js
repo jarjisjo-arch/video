@@ -1,5 +1,5 @@
-// Google Drive's REST API, as much of it as Folio's backup needs (see sync.js). Everything lives in
-// Drive's hidden app folder: the reader doesn't see it among their files, and Folio sees nothing
+// Google Drive's REST API, as much of it as Bookden's backup needs (see sync.js). Everything lives in
+// Drive's hidden app folder: the reader doesn't see it among their files, and Bookden sees nothing
 // else in their Drive. The access token comes from the Android app (native.js, nativeGoogle).
 
 const API = 'https://www.googleapis.com/drive/v3';

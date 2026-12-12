@@ -44,7 +44,7 @@ function doneMessage(book) {
   if (book.fileNote === 'too-large') return t('Added “{title}”. Files over 20 MB stay on this device.', v);
   if (book.fileNote === 'full') return t('Added “{title}” on this device. Your cloud storage is full.', v);
   if (book.fileNote === 'no-upload') return t('Added “{title}” on this device.', v);
-  return t('Added “{title}” on this device. Uploading didn’t work, so Folio will try again next time.', v);
+  return t('Added “{title}” on this device. Uploading didn’t work, so Bookden will try again next time.', v);
 }
 
 /**
@@ -180,7 +180,7 @@ export async function importSample(url) {
     const res = await fetch(url);
     if (!res.ok) throw new Error('missing');
     const blob = await res.blob();
-    const file = new File([blob], 'Reading with Folio.pdf', { type: 'application/pdf' });
+    const file = new File([blob], 'Reading with Bookden.pdf', { type: 'application/pdf' });
     prog.done();
     const [book] = await importFiles([file]);
     if (book && !book.sample) await updateBook(book.id, { sample: true });

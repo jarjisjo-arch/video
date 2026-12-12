@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Folio Reader</title>
+<title>Bookden</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="A private reading app for your PDF books: covers, progress, highlights, notes and reading stats.">
 <meta name="theme-color" content="#2E3BD0">
@@ -11,13 +11,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Folio">
+<meta name="apple-mobile-web-app-title" content="Bookden">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..700,0..100;1,9..144,400..700,0..100&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="css/app.css">
 <script>
-  // Installable-app extras only when Folio is served from its own site.
+  // Installable-app extras only when Bookden is served from its own site.
   if (!window.claude) {
     [['manifest', 'manifest.webmanifest'], ['icon', 'icons/icon.svg'], ['apple-touch-icon', 'icons/apple-touch-icon.png']]
       .forEach(function (pair) { var l = document.createElement('link'); l.rel = pair[0]; l.href = pair[1]; document.head.appendChild(l); });
@@ -31,7 +31,7 @@
     <svg class="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sp-bg" x1="0.15" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="#3D4BF2"/><stop offset=".55" stop-color="#2029B8"/><stop offset="1" stop-color="#0E115A"/></linearGradient><radialGradient id="sp-glow" cx=".5" cy=".42" r=".55"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".45"/><stop offset="1" stop-color="#AFB8FF" stop-opacity="0"/></radialGradient></defs><rect width="64" height="64" rx="15" fill="url(#sp-bg)"/><circle cx="32" cy="30" r="28" fill="url(#sp-glow)"/><path d="M32 27.3C25.8 24.3 18.5 23.3 11 24.3V45C18.5 44 25.8 45 32 48C38.2 45 45.5 44 53 45V24.3C45.5 23.3 38.2 24.3 32 27.3Z" fill="#0E1366"/><path d="M32 24.8C26.8 21.8 19.8 20.5 13.3 21.3V41.8C19.8 41 26.8 42.3 32 45Z" fill="#FFFFFF"/><path d="M32 24.8C37.2 21.8 44.2 20.5 50.7 21.3V41.8C44.2 41 37.2 42.3 32 45Z" fill="#E8E9F7"/><path d="M35.2 23.7h3.6v28l-1.8-1.8-1.8 1.8z" fill="#FF5A36"/></svg>
     <p>Opening your library…</p>
     <script>
-      // The language Folio used last time (js/i18n.js), so the splash speaks it too.
+      // The language Bookden used last time (js/i18n.js), so the splash speaks it too.
       (function () {
         var l = '';
         try { l = localStorage.getItem('folio-lang') || ''; } catch (e) { /* storage blocked */ }
@@ -44,6 +44,6 @@
     </script>
   </div>
 </div>
-<noscript><p style="padding:24px;font-family:system-ui">Folio needs JavaScript to run.</p></noscript>
+<noscript><p style="padding:24px;font-family:system-ui">Bookden needs JavaScript to run.</p></noscript>
 </body>
 </html>

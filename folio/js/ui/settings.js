@@ -19,7 +19,7 @@ import { DriveSettings } from './drive.js';
 import { useDrive } from '../sync.js';
 import { t } from '../i18n.js';
 
-// Folio's privacy policy (docs/privacy.html in the repository, published with GitHub Pages)
+// Bookden's privacy policy (docs/privacy.html in the repository, published with GitHub Pages)
 export const PRIVACY_URL = 'https://jarjisjo-arch.github.io/video/privacy.html';
 
 const VERSION = '1.0.0';
@@ -45,7 +45,7 @@ export function Settings() {
 
   const persist = async () => {
     const ok = await requestPersistence();
-    toast(ok ? t('Your browser will keep Folio’s books until you delete them.') : t('Your browser didn’t allow it. Installing Folio as an app usually helps.'), { kind: ok ? 'ok' : 'info', duration: 7000 });
+    toast(ok ? t('Your browser will keep Bookden’s books until you delete them.') : t('Your browser didn’t allow it. Installing Bookden as an app usually helps.'), { kind: ok ? 'ok' : 'info', duration: 7000 });
     storageInfo().then(setInfo);
   };
 
@@ -192,7 +192,7 @@ export function Settings() {
             <span>${t(s.mode === 'cloud'
               ? 'Your library is saved privately in your claude.ai account. Books, progress, highlights and stats follow you to your other devices. PDFs over 20 MB stay on the device you added them from.'
               : s.mode === 'memory'
-                ? 'This browser isn’t letting Folio save anything. Books you add are lost when you close the page.'
+                ? 'This browser isn’t letting Bookden save anything. Books you add are lost when you close the page.'
                 : drive.available
                   ? (drive.connected
                     ? 'Your books are saved privately on this phone and backed up to your Google Drive.'
@@ -226,14 +226,14 @@ export function Settings() {
 
         ${installable ? html`
           <${Section} title=${t('Install the app')} id="set-install">
-            ${isStandalone() ? html`<p class="set-text set-ok"><${Icon} name="check" /><span>${t('Folio is installed on this device and works offline.')}</span></p>`
+            ${isStandalone() ? html`<p class="set-text set-ok"><${Icon} name="check" /><span>${t('Bookden is installed on this device and works offline.')}</span></p>`
               : canPromptInstall() ? html`
                 <div class="set-row">
-                  <span class="set-label">${t('Add Folio to your home screen or dock. It opens full screen and works without internet.')}</span>
+                  <span class="set-label">${t('Add Bookden to your home screen or dock. It opens full screen and works without internet.')}</span>
                   <button class="btn btn-primary btn-sm" type="button" onClick=${promptInstall}><${Icon} name="download" /><span>${t('Install')}</span></button>
                 </div>`
-                : isIOS ? html`<p class="set-text"><${Icon} name="share" /><span>${t('On iPhone or iPad: tap the Share button in Safari, then Add to Home Screen. Installed, Folio opens full screen, works offline, and Safari keeps your books.')}</span></p>`
-                  : html`<p class="set-text"><${Icon} name="download" /><span>${t('Use your browser’s Install option (in the address bar or menu) to add Folio as an app. It then works offline.')}</span></p>`}
+                : isIOS ? html`<p class="set-text"><${Icon} name="share" /><span>${t('On iPhone or iPad: tap the Share button in Safari, then Add to Home Screen. Installed, Bookden opens full screen, works offline, and Safari keeps your books.')}</span></p>`
+                  : html`<p class="set-text"><${Icon} name="download" /><span>${t('Use your browser’s Install option (in the address bar or menu) to add Bookden as an app. It then works offline.')}</span></p>`}
           </${Section}>` : null}
 
         <${Section} title=${t('Keyboard shortcuts')} id="set-keys">
@@ -253,7 +253,7 @@ export function Settings() {
 
         <section class="set-about">
           <${Brand} />
-          <p>${t('Version {v}. Folio is a private reading app for your PDF books. PDFs are drawn with PDF.js (Apache 2.0) and the interface uses Preact and htm (MIT and Apache 2.0).', { v: VERSION })}</p>
+          <p>${t('Version {v}. Bookden is a private reading app for your PDF books. PDFs are drawn with PDF.js (Apache 2.0) and the interface uses Preact and htm (MIT and Apache 2.0).', { v: VERSION })}</p>
           <p><a id="set-privacy" href=${PRIVACY_URL} target="_blank" rel="noopener">${t('Privacy policy')}</a></p>
         </section>
       </div>

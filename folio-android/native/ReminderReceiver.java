@@ -1,4 +1,4 @@
-package com.folioreader.reader;
+package com.bookden.reader;
 
 import android.app.AlarmManager;
 import android.app.Notification;
@@ -15,7 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Folio's reading-streak reminders. FolioNativePlugin.setReminders hands over the next few
+ * Bookden's reading-streak reminders. FolioNativePlugin.setReminders hands over the next few
  * reminders (worked out in folio/js/streak.js); each is an alarm that comes back here and shows a
  * notification. The list is kept so the alarms can be set again after the phone restarts.
  */
@@ -36,7 +36,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         show(ctx, intent.getIntExtra("id", 1), intent.getStringExtra("title"), intent.getStringExtra("body"));
     }
 
-    /** Whether Folio may show notifications (Android 13 and later ask the reader first). */
+    /** Whether Bookden may show notifications (Android 13 and later ask the reader first). */
     static boolean allowed(Context ctx) {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null || !nm.areNotificationsEnabled()) return false;

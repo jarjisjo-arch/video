@@ -62,14 +62,14 @@ export function DriveSettings() {
           ${d.connecting ? html`<span class="spinner xs"></span>` : html`<${Icon} name="cloud" />`}<span>${t('Connect Google Drive')}</span>
         </button>
       </div>
-      <p class="set-text set-hint">${t('The backup goes into a hidden folder in your Drive that only Folio can open, and counts toward your Google storage. Folio can’t see your other files.')}</p>`;
+      <p class="set-text set-hint">${t('The backup goes into a hidden folder in your Drive that only Bookden can open, and counts toward your Google storage. Bookden can’t see your other files.')}</p>`;
   }
 
   const line = statusLine(d);
   const disconnect = async () => {
     const ok = await confirmDialog({
       title: t('Disconnect Google Drive?'),
-      message: t('Folio stops backing up to {account}. The backup stays in your Drive, so you can connect again, or restore it on another phone.', { account: d.account }),
+      message: t('Bookden stops backing up to {account}. The backup stays in your Drive, so you can connect again, or restore it on another phone.', { account: d.account }),
       confirmLabel: t('Disconnect'),
     });
     if (ok) disconnectDrive();
@@ -77,7 +77,7 @@ export function DriveSettings() {
   const remove = async () => {
     const ok = await confirmDialog({
       title: t('Delete the backup from Google Drive?'),
-      message: t('This deletes Folio’s backup from {account}, PDFs included, and disconnects. Your library on this phone stays as it is. A phone that’s still connected to this account starts a new backup.', { account: d.account }),
+      message: t('This deletes Bookden’s backup from {account}, PDFs included, and disconnects. Your library on this phone stays as it is. A phone that’s still connected to this account starts a new backup.', { account: d.account }),
       confirmLabel: t('Delete backup'),
       danger: true,
     });
@@ -110,7 +110,7 @@ export function DriveSettings() {
       <button class="btn btn-quiet" type="button" onClick=${disconnect}><${Icon} name="cloud-off" /><span>${t('Disconnect')}</span></button>
       <button class="btn btn-danger-quiet" type="button" onClick=${remove}><${Icon} name="trash" /><span>${t('Delete backup')}</span></button>
     </div>
-    <p class="set-text set-hint">${t('Changes are backed up within a few minutes, and when you leave Folio. On another phone, connect the same account to get your library there too.')}</p>`;
+    <p class="set-text set-hint">${t('Changes are backed up within a few minutes, and when you leave Bookden. On another phone, connect the same account to get your library there too.')}</p>`;
 }
 
 /** On an empty library: bring back a library backed up from another phone. */
