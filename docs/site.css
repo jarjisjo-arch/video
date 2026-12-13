@@ -1,23 +1,23 @@
 /* Bookden's web pages (home page and privacy policy), served by GitHub Pages from docs/ */
 :root {
-  --brand: #2029b8;
-  --brand-deep: #0e115a;
-  --ground: #ffffff;
-  --ink: #15172e;
-  --muted: #555a78;
-  --rule: #e3e5f2;
-  --soft: #f3f4fc;
-  --link: #2029b8;
+  --brand: #1F6B5A;
+  --brand-deep: #0B1C19;
+  --ground: #FBF8F1;
+  --ink: #1B2320;
+  --muted: #56635E;
+  --rule: #E4DECF;
+  --soft: #F2ECDF;
+  --link: #1F6B5A;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #0c0e22;
-    --ink: #eceefb;
-    --muted: #a5a9c8;
-    --rule: #262a4f;
-    --soft: #15183a;
-    --link: #a9b1ff;
+    --ground: #0A1513;
+    --ink: #EEF2EF;
+    --muted: #A7BCB4;
+    --rule: #223A33;
+    --soft: #13241F;
+    --link: #8ED8C0;
   }
 }
 * { box-sizing: border-box; }
@@ -32,8 +32,8 @@ a { color: var(--link); }
 .wrap { max-width: 720px; margin: 0 auto; padding-inline: max(5vw, 16px); }
 
 .band {
-  background: radial-gradient(120% 90% at 50% 0%, #3d4bf2 0%, var(--brand) 55%, var(--brand-deep) 100%);
-  color: #fff;
+  background: radial-gradient(120% 90% at 50% 0%, #2B5C53 0%, #173731 55%, var(--brand-deep) 100%);
+  color: #F6F0E2;
   padding-block: 56px 48px;
 }
 .band.small { padding-block: 32px 28px; }
@@ -47,7 +47,7 @@ a { color: var(--link); }
   letter-spacing: -.02em;
 }
 .band.small h1 { font-size: clamp(30px, 7vw, 40px); margin-top: 22px; }
-.band p { margin: 0; font-size: 19px; color: #dfe2ff; max-width: 34em; }
+.band p { margin: 0; font-size: 19px; color: #D9D2C0; max-width: 34em; }
 .cta {
   display: inline-block;
   margin-top: 28px;
@@ -59,7 +59,7 @@ a { color: var(--link); }
   text-decoration: none;
   box-shadow: 0 8px 24px rgb(0 0 0 / .25);
 }
-.cta-note { display: block; margin-top: 12px; font-size: 14px; color: #c9cdfb; }
+.cta-note { display: block; margin-top: 12px; font-size: 14px; color: #C9C1AC; }
 
 .features { list-style: none; padding: 0; margin: 40px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .features li { min-width: 0; padding: 16px 18px; border-radius: 14px; background: var(--soft); border: 1px solid var(--rule); }
@@ -72,7 +72,7 @@ a { color: var(--link); }
 .doc h2 { margin: 36px 0 8px; font: 700 24px/1.2 ui-serif, Georgia, "Times New Roman", serif; letter-spacing: -.01em; }
 .doc ul { padding-inline-start: 22px; }
 .doc li { margin: 6px 0; }
-.doc .date { color: #c9cdfb; font-size: 15px; margin-top: 8px; }
+.doc .date { color: #C9C1AC; font-size: 15px; margin-top: 8px; }
 code { font-size: .9em; padding: 1px 5px; border-radius: 6px; background: var(--soft); border: 1px solid var(--rule); }
 
 footer { margin-top: 40px; padding-block: 24px 40px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 15px; }

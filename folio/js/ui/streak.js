@@ -300,7 +300,7 @@ function headline(ev) {
 }
 
 // Confetti for milestones: each piece's place, colour, size, fall time, drift and spin (steady, not random per show).
-const CONFETTI_COLORS = ['#FFD45C', '#F2A81D', '#6E7BFF', '#7CCBF5', '#FFF0B3', '#FF5A36', '#B4BBFF'];
+const CONFETTI_COLORS = ['#FFD45C', '#F2A81D', '#4DB394', '#7CCBF5', '#FFF0B3', '#E08A5E', '#8ED8C0'];
 const CONFETTI = Array.from({ length: 30 }, (_, i) => {
   const r = (n) => (Math.sin((i + 1) * n) + 1) / 2;
   return `--l:${(i * 3.3 + r(7) * 3).toFixed(1)}%;--c:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]};--w:${6 + Math.round(r(17) * 5)}px;`

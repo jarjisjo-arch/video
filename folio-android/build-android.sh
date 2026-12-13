@@ -20,8 +20,8 @@ npm ci --no-audit --no-fund
 rm -rf android
 npx cap add android
 npx capacitor-assets generate --android \
-  --iconBackgroundColor '#2029B8' --iconBackgroundColorDark '#2029B8' \
-  --splashBackgroundColor '#2029B8' --splashBackgroundColorDark '#2029B8'
+  --iconBackgroundColor '#132C28' --iconBackgroundColorDark '#132C28' \
+  --splashBackgroundColor '#132C28' --splashBackgroundColorDark '#132C28'
 
 # Bookden's native helper, and the activity that loads it
 APP_ID=$(node -p "require('./capacitor.config.json').appId")

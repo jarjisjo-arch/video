@@ -101,7 +101,7 @@ function useAppTheme(theme) {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       requestAnimationFrame(() => {
-        meta.content = getComputedStyle(document.body).getPropertyValue('--band-top').trim() || '#2E3BD0';
+        meta.content = getComputedStyle(document.body).getPropertyValue('--band-top').trim() || '#132C28';
       });
     }
   }, [theme]);
@@ -178,7 +178,7 @@ function Notice() {
 export function Brand({ compact = false }) {
   return html`
     <div class=${'brand' + (compact ? ' brand-compact' : '')}>
-      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="bm-bg" x1="0.15" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="#3D4BF2"/><stop offset=".55" stop-color="#2029B8"/><stop offset="1" stop-color="#0E115A"/></linearGradient><radialGradient id="bm-glow" cx=".5" cy=".42" r=".55"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".45"/><stop offset="1" stop-color="#AFB8FF" stop-opacity="0"/></radialGradient></defs><rect width="64" height="64" rx="15" fill="url(#bm-bg)"/><circle cx="32" cy="30" r="28" fill="url(#bm-glow)"/><path d="M32 27.3C25.8 24.3 18.5 23.3 11 24.3V45C18.5 44 25.8 45 32 48C38.2 45 45.5 44 53 45V24.3C45.5 23.3 38.2 24.3 32 27.3Z" fill="#0E1366"/><path d="M32 24.8C26.8 21.8 19.8 20.5 13.3 21.3V41.8C19.8 41 26.8 42.3 32 45Z" fill="#FFFFFF"/><path d="M32 24.8C37.2 21.8 44.2 20.5 50.7 21.3V41.8C44.2 41 37.2 42.3 32 45Z" fill="#E8E9F7"/><path d="M35.2 23.7h3.6v28l-1.8-1.8-1.8 1.8z" fill="#FF5A36"/></svg>
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#132C28"/><g transform="translate(32 32) scale(0.0725) translate(-512 -512)"><path d="M330 256H363V768H330A22 22 0 0 1 308 746V278A22 22 0 0 1 330 256Z" fill="#F5EEDE"/><rect x="384" y="256" width="332" height="512" fill="#F4EDDD"/><path d="M612 236H668V540L640 510L612 540Z" fill="#C86A44"/><rect x="612" y="236" width="56" height="20" fill="#9E4F2F"/></g></svg>
       <span class="brand-name">Bookden</span>
     </div>`;
 }
