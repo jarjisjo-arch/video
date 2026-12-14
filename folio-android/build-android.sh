@@ -150,7 +150,8 @@ BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -
 "$BT/apksigner" verify --verbose --print-certs --min-sdk-version 18 ../Bookden.apk | tee verify.txt
 grep -q "v1 scheme (JAR signing): true" verify.txt
 grep -q "v2 scheme (APK Signature Scheme v2): true" verify.txt
-grep -q "CN=Bookden, O=Bookden" verify.txt
+# the right key: its certificate fingerprint (the same SHA-1/SHA-256 Google Cloud and Play know)
+grep -qi "SHA-256 digest: a9a093f6b034741599111d81c3518399fa33c90c7d5914852da24eeb6e88a68f" verify.txt
 
 # The app bundle for Google Play, signed the way Play asks for (jarsigner, SHA-256)
 cp "$BUNDLE" ../Bookden.aab
