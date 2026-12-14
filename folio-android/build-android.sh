@@ -121,7 +121,13 @@ test -f android/app/src/main/res/drawable/ic_stat_folio.xml
 
 cd android
 chmod +x gradlew
-./gradlew --no-daemon assembleRelease bundleRelease
+# Maven Central sometimes turns GitHub's runners away ("429 Too Many Requests"); try again after a pause.
+for attempt in 1 2 3; do
+  if ./gradlew --no-daemon assembleRelease bundleRelease; then break; fi
+  if [ "$attempt" = 3 ]; then echo "::error::Gradle failed three times"; exit 1; fi
+  echo "Gradle failed (attempt $attempt), trying again in $((attempt * 60)) s"
+  sleep $((attempt * 60))
+done
 UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
 BUNDLE=app/build/outputs/bundle/release/app-release.aab
 test -f "$UNSIGNED"

@@ -34,6 +34,15 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      # Gradle's downloads, kept between builds so most come from the cache instead of Maven Central
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('folio-android/package-lock.json', 'folio-android/build-android.sh') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Build the APK
         working-directory: folio-android
         env:
