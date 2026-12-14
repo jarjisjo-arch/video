@@ -146,6 +146,10 @@ trap 'rm -rf "$KEYDIR"' EXIT
 KS="$KEYDIR/folio-upload.jks"
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in ../folio-upload.jks.enc -out "$KS" -pass env:FOLIO_SIGNING_KEY \
   || { echo "::error::FOLIO_SIGNING_KEY doesn't open folio-upload.jks.enc: check the secret's value"; exit 1; }
+# The key stays RSA 3072 (or smaller): with a bigger key the APK is signed with SHA-512, and some phones'
+# installers (a Xiaomi HyperOS phone did) refuse that with "package appears to be invalid".
+keytool -list -v -keystore "$KS" -storepass:env FOLIO_SIGNING_KEY | grep -qE "(2048|3072)-bit RSA key" \
+  || { echo "::error::The signing key must be RSA 2048 or 3072 bits"; exit 1; }
 
 # The APK: signed with all three schemes (v1 JAR + v2 + v3). Some phone makers' installers (Xiaomi, OPPO,
 # Realme, Vivo) reject an APK that only has the v2 signature with "package appears to be invalid".
@@ -157,7 +161,7 @@ BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -
 grep -q "v1 scheme (JAR signing): true" verify.txt
 grep -q "v2 scheme (APK Signature Scheme v2): true" verify.txt
 # the right key: its certificate fingerprint (the same SHA-1/SHA-256 Google Cloud and Play know)
-grep -qi "SHA-256 digest: a9a093f6b034741599111d81c3518399fa33c90c7d5914852da24eeb6e88a68f" verify.txt
+grep -qi "SHA-256 digest: 4ae6e1b2c46c424dc4788ee4da5504fc4dc0140a6b3e57148703c9dd1376cd8e" verify.txt
 
 # The app bundle for Google Play, signed the way Play asks for (jarsigner, SHA-256)
 cp "$BUNDLE" ../Bookden.aab

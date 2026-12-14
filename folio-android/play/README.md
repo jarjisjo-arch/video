@@ -13,7 +13,7 @@ Direct downloads:
 
 1. **The signing secret.** Bookden's private key is in `folio-android/folio-upload.jks.enc`, encrypted. Its password is the `FOLIO_SIGNING_KEY` secret: on GitHub, **Settings → Secrets and variables → Actions → New repository secret**, name `FOLIO_SIGNING_KEY`, value the password (it is not in this repository). Then **Actions → Build Bookden Android app → Run workflow**. Without the secret, builds stop before signing. Keep the password somewhere safe too: every update must be signed with this key. (If it is ever lost, Play can reset the upload key, but phones that installed the APK from GitHub would have to reinstall.)
 2. **The website** (home page and privacy policy, from `docs/`): **Settings → Pages → Deploy from a branch**, branch `ccr-068b36ea-3r2550`, folder `/docs`, **Save**. After a minute, https://jarjisjo-arch.github.io/video/privacy.html opens.
-3. **Google Drive sign-in for the GitHub APK.** The app has a new name, package and key. In Google Cloud, **Google Auth Platform → Clients → Android client**: package name **`com.bookden.reader`**, SHA-1 **`69:0C:94:36:C2:92:55:1D:97:12:D8:37:3B:3B:C3:F9:45:A9:C5:C7`**, **Save**. Then **Branding → App name: Bookden**, **Save** (it's the name Google shows when you connect).
+3. **Google Drive sign-in for the GitHub APK.** The app has a new name, package and key. In Google Cloud, **Google Auth Platform → Clients → Android client**: package name **`com.bookden.reader`**, SHA-1 **`7B:92:0F:AB:B2:B9:56:67:0B:F3:F2:1F:06:E2:45:97:41:B3:F8:98`**, **Save**. Then **Branding → App name: Bookden**, **Save** (it's the name Google shows when you connect).
 
 ## 2. A developer account
 
