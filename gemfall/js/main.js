@@ -96,7 +96,7 @@ function goalIcon(g) {
 function goalText(lv, g) {
   const n = goalAmount(lv, g);
   return {
-    score: `Score ${n.toLocaleString()}`, ice: `Crack ${n} ice`, stone: `Break ${n} stone`, chest: `Collect ${n} chest${n > 1 ? 's' : ''}`,
+    score: `Score ${n.toLocaleString('en-US')}`, ice: `Crack ${n} ice`, stone: `Break ${n} stone`, chest: `Collect ${n} chest${n > 1 ? 's' : ''}`,
     lock: `Snap ${n} chain${n > 1 ? 's' : ''}`, crystal: `Clear all crystal`, collect: `Collect ${n} ${theme().names[g.color]}`
   }[g.type];
 }
@@ -293,10 +293,10 @@ function openLevelStart(i) {
     ${lv.endless ? `<img src="${A}ui-crown.png" alt="" style="width: 64px; margin-bottom: -6px">` : ''}
     <div class="sub">${worldOf(n).name.toUpperCase()}</div>
     <h2 class="gold-title">Level ${n}</h2>
-    <div class="goals">${lv.goals.map((g) => `<div class="goal"><img src="${goalIcon(g)}" alt=""><span>${goalAmount(lv, g).toLocaleString()}</span></div>`).join('')}</div>
+    <div class="goals">${lv.goals.map((g) => `<div class="goal"><img src="${goalIcon(g)}" alt=""><span>${goalAmount(lv, g).toLocaleString('en-US')}</span></div>`).join('')}</div>
     <div class="meta">${lv.goals.map((g) => goalText(lv, g)).join(' · ')}<br>in ${lv.moves} moves${lv.bombs ? ' · watch for fuse bombs!' : ''}</div>
     ${lv.tip ? `<div class="tip"><img src="${A}mascot-happy.png" alt="" style="width: 46px; flex-shrink: 0"><div><b>DIGBY'S TIP</b>${lv.tip}</div></div>` : ''}
-    ${best ? `<div class="meta">Your best: ${best.toLocaleString()}</div>` : ''}
+    ${best ? `<div class="meta">Your best: ${best.toLocaleString('en-US')}</div>` : ''}
     ${hearts()}${lifeLine}
     <div class="actions"><button class="btn btn-green" data-act="play" data-level="${i}" style="height: 64px; font-size: 30px">Play</button></div>`);
 }
@@ -376,7 +376,7 @@ function fitScore(el) {
 function stepScore() {
   const d = scoreTarget - shownScore;
   shownScore = Math.abs(d) < 3 ? scoreTarget : shownScore + d * 0.16;
-  $('hudScore').textContent = Math.round(shownScore).toLocaleString();
+  $('hudScore').textContent = Math.round(shownScore).toLocaleString('en-US');
   fitScore($('hudScore'));
   scoreRaf = shownScore === scoreTarget ? 0 : requestAnimationFrame(stepScore);
 }
@@ -403,7 +403,7 @@ function updateHUD(g) {
     const left = goal.type === 'score' ? Math.max(0, goal.target - g.score) : goal.left;
     if (el.dataset.prev !== undefined && left < +el.dataset.prev) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
     el.dataset.prev = left;
-    el.querySelector('span').textContent = left.toLocaleString();
+    el.querySelector('span').textContent = left.toLocaleString('en-US');
     el.classList.toggle('done', left <= 0);
   });
 }
@@ -469,7 +469,7 @@ function showWin(res, reward) {
     <div class="sub">LEVEL ${n}</div>
     <h2 class="gold-title">${opened ? 'Every world conquered!' : 'Complete!'}</h2>
     <div class="stars" role="img" aria-label="${res.stars} of 3 stars"><img src="${A}ui-star.png" alt="" id="ws0"><img src="${A}ui-star.png" class="mid" alt="" id="ws1"><img src="${A}ui-star.png" alt="" id="ws2"></div>
-    <div class="scorebox"><div style="text-align: left"><div class="sub">SCORE</div><div class="v">${res.score.toLocaleString()}</div></div><div style="text-align: right"><div class="sub">BEST</div><div class="v" style="font-size: 22px">${(save.best[n] || res.score).toLocaleString()}</div></div></div>
+    <div class="scorebox"><div style="text-align: left"><div class="sub">SCORE</div><div class="v">${res.score.toLocaleString('en-US')}</div></div><div style="text-align: right"><div class="sub">BEST</div><div class="v" style="font-size: 22px">${(save.best[n] || res.score).toLocaleString('en-US')}</div></div></div>
     ${reward ? `<div class="reward"><img src="${A}ui-chest.png" alt=""><div><div class="h-font" style="font-size: 19px; color: var(--gold-2)">Treasure found!</div><div style="font-size: 13px; font-weight: 800">${reward}</div></div></div>` : ''}
     ${opened ? '<div class="meta">The Endless Dig is open: a brand-new level every time, getting slowly tougher.</div>' : ''}
     <div class="actions">
@@ -487,7 +487,7 @@ function showFail(res) {
     <h2 class="gold-title">${bomb ? 'Boom!' : 'Out of moves'}</h2>
     <div class="meta" style="margin-top: 8px">${bomb ? 'A fuse bomb went off.' : 'So close!'} You lost a life.</div>
     ${hearts()}
-    ${left.length ? `<div class="meta">Still to go:</div><div class="goals">${left.map((x) => `<div class="goal"><img src="${goalIcon(x)}" alt=""><span>${(x.type === 'score' ? x.target - g.score : x.left).toLocaleString()}</span></div>`).join('')}</div>` : ''}
+    ${left.length ? `<div class="meta">Still to go:</div><div class="goals">${left.map((x) => `<div class="goal"><img src="${goalIcon(x)}" alt=""><span>${(x.type === 'score' ? x.target - g.score : x.left).toLocaleString('en-US')}</span></div>`).join('')}</div>` : ''}
     <div class="tip"><img src="${A}${bomb ? 'ob-bomb.png' : 'sp-streak.png'}" alt="" style="width: 50px; flex-shrink: 0"><div><b>TIP</b>${bomb ? 'Bombs with 3 or fewer moves left glow red. Match those first.' : 'Make special gems early and save them for the hard spots.'}</div></div>
     <div class="actions">
       ${canRetry ? '<button class="btn btn-green" data-act="restart" style="height: 62px; font-size: 28px">Try again</button>'

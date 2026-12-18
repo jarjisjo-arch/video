@@ -290,5 +290,27 @@ function startMusic() {
 }
 function stopMusic() { clearInterval(musicTimer); musicTimer = null; }
 
+// Silence everything while the game is in the background (home button, app switcher, screen off)
+// and pick up again when it comes back. Android fires Capacitor's 'pause'/'resume' events and the
+// page's visibilitychange; either one is enough.
+let away = false;
+function goAway() {
+  if (away || !ctx) return;
+  away = true;
+  stopMusic();
+  ctx.suspend().catch(() => {});
+}
+function comeBack() {
+  if (!away || !ctx) return;
+  away = false;
+  ctx.resume().catch(() => {});
+  if (musicOn) startMusic();
+}
+document.addEventListener('visibilitychange', () => (document.hidden ? goAway() : comeBack()));
+document.addEventListener('pause', goAway);
+document.addEventListener('resume', () => { if (!document.hidden) comeBack(); });
+window.addEventListener('pagehide', goAway);
+window.addEventListener('pageshow', () => { if (!document.hidden) comeBack(); });
+
 // for tests: how many recorded effects have loaded
 export function bankStatus() { return { loaded: Object.keys(buffers).length, total: new Set([...Object.values(BANK).flatMap((b) => b.files), ...RECIPE_CLIPS]).size }; }
