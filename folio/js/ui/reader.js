@@ -211,6 +211,8 @@ export function Reader({ bookId }) {
         });
         engineRef.current = engine;
         engine.animate = state.settings.reader.animate;
+        engine.bookTurn = !!state.settings.reader.bookTurn;
+        engine.turnSound = !!state.settings.reader.turnSound;
         const jumpTo = takeJump(book.id);
         const saved = book.progress || {};
         const prog = jumpTo ? { page: jumpTo } : { ...saved };
@@ -287,7 +289,13 @@ export function Reader({ bookId }) {
       e.setLayout(rs.layout, rs.spread);
     }
   }, [rs.layout, rs.spread, engineReady]);
-  useEffect(() => { if (engineRef.current) engineRef.current.animate = rs.animate; }, [rs.animate, engineReady]);
+  useEffect(() => {
+    const e = engineRef.current;
+    if (!e) return;
+    e.animate = rs.animate;
+    e.bookTurn = !!rs.bookTurn;
+    e.turnSound = !!rs.turnSound;
+  }, [rs.animate, rs.bookTurn, rs.turnSound, engineReady]);
   useEffect(() => {
     const e = engineRef.current;
     if (!e || phase !== 'ready') return;

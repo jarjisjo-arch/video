@@ -138,6 +138,10 @@ export const AR = {
   'Delete every book, note and statistic from your account': 'حذف كل الكتب والملاحظات والإحصاءات من حسابك',
   'Delete every book, note and statistic on this device': 'حذف كل الكتب والملاحظات والإحصاءات على هذا الجهاز',
   'Privacy policy': 'سياسة الخصوصية',
+  'Turn pages like a real book': 'قلّب الصفحات كأنه كتاب حقيقي',
+  'Uses the Pages layout: the page curls over with light and shadow, and follows your finger.': 'يعمل في عرض الصفحات: تنثني الصفحة وهي تُقلَب بظلّها وضوئها، وتتبع إصبعك.',
+  'Page-turn sound': 'صوت تقليب الصفحة',
+  'A soft paper sound each time you turn a page.': 'صوت ورق خفيف كلما قلّبت صفحة.',
   'Version {v}. Bookden is a private reading app for your PDF books. PDFs are drawn with PDF.js (Apache 2.0) and the interface uses Preact and htm (MIT and Apache 2.0).': 'الإصدار {v}. Bookden تطبيق قراءة خاص لكتبك بصيغة PDF. تُعرض ملفات PDF باستخدام PDF.js ‏(Apache 2.0)، وتستخدم الواجهة Preact وhtm ‏(MIT وApache 2.0).',
 
   // ---- streak

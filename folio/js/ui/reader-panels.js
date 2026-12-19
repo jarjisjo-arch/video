@@ -9,6 +9,7 @@ import { canvasToBlob, clamp, fmtShortDate } from '../util.js';
 import { isTouch } from '../platform.js';
 import { TEXT_MIN, TEXT_MAX } from './textmode.js';
 import { t, getLang, plural } from '../i18n.js';
+import { playPageTurn } from '../reader/pagesound.js';
 
 export const HL_COLORS = [
   { id: 'yellow', label: 'Yellow', action: 'Highlight yellow' },
@@ -235,6 +236,10 @@ export function DisplayPanel({ settings, set, textMode, setTextMode, zoomPct, on
         <${Switch} id="rd-taps" label=${t('Tap page edges to turn')} hint=${t('In Pages and Swipe layouts. Tap the middle to show or hide controls.')}
           checked=${r.tapZones} onChange=${(v) => set({ tapZones: v })} />
         <${Switch} id="rd-anim" label=${t('Page-turn animation')} checked=${r.animate} onChange=${(v) => set({ animate: v })} />
+        <${Switch} id="rd-book-turn" label=${t('Turn pages like a real book')} hint=${t('Uses the Pages layout: the page curls over with light and shadow, and follows your finger.')}
+          checked=${r.bookTurn && r.animate} onChange=${(v) => set(v ? { bookTurn: true, animate: true, layout: 'paged' } : { bookTurn: false })} />
+        <${Switch} id="rd-turn-sound" label=${t('Page-turn sound')} hint=${t('A soft paper sound each time you turn a page.')}
+          checked=${r.turnSound} onChange=${(v) => { set({ turnSound: v }); if (v) playPageTurn(); }} />
         <${Switch} id="rd-awake" label=${t('Keep the screen on while reading')} checked=${r.keepAwake} onChange=${(v) => set({ keepAwake: v })} />
       </div>
     </${Sheet}>`;

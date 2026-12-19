@@ -112,6 +112,7 @@ Bookden is a calm, private reader for the PDF books you already have.
 PICK UP RIGHT WHERE YOU LEFT OFF
 • Every book opens on the page you stopped at, with your progress and the time left.
 • Read the original pages, or switch to flowing text and choose your text size.
+• Turn pages like a real book if you like: the page curls under your finger, with a soft paper sound.
 • Listen: Bookden reads aloud with your phone's voices.
 
 HIGHLIGHT AND TAKE NOTES
@@ -160,6 +161,7 @@ Bookden قارئ هادئ وخاص لكتبك بصيغة PDF.
 تابع القراءة من حيث توقفت
 • يُفتح كل كتاب على الصفحة التي توقفت عندها، مع تقدّمك والوقت المتبقي.
 • اقرأ الصفحات كما هي، أو انتقل إلى النص المتدفّق واختر حجم الخط.
+• قلّب الصفحات كأنك تقرأ كتابًا حقيقيًا إن أحببت: تنثني الصفحة تحت إصبعك، مع صوت ورق خفيف.
 • استمع: يقرأ Bookden بصوت عالٍ بأصوات هاتفك.
 
 ظلّل ودوّن ملاحظاتك

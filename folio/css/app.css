@@ -1333,6 +1333,17 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 .pdfViewer.turn-prev .page { animation: turn-prev 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes turn-next { from { transform: translateX(32px); opacity: 0.5; } }
 @keyframes turn-prev { from { transform: translateX(-32px); opacity: 0.5; } }
+/* turning pages like a real book (reader/pageturn.js): a leaf of bending strips over the reader */
+.turn-wrap { position: absolute; z-index: 3; overflow: hidden; pointer-events: none; }
+.turn-under { position: absolute; display: block; }
+.turn-cast { position: absolute; will-change: transform, opacity; }
+.turn-leaf { position: absolute; transform-style: preserve-3d; }
+.turn-strip { position: absolute; top: 0; transform-style: preserve-3d; will-change: transform; }
+.turn-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.turn-face canvas { position: absolute; top: 0; left: 0; display: block; width: calc(100% + 1px); height: 100%; }
+.turn-back { transform: rotateY(180deg); }
+.turn-shade { position: absolute; inset: 0 -1px 0 0; } /* as wide as the canvas under it */
+.turn-flap-shadow { position: absolute; top: 0; will-change: transform, opacity; }
 
 .hl-layer { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .hl { position: absolute; border-radius: 2px; mix-blend-mode: multiply; opacity: 0.88; }

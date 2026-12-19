@@ -23,6 +23,8 @@ export const DEFAULT_SETTINGS = {
     tapZones: true,
     keepAwake: true,
     animate: true,
+    bookTurn: false, // turn pages like a real book (Pages layout)
+    turnSound: false, // a paper sound for each page turn
     zoom: 'auto',
     reflow: { font: 'serif', size: 19, lineHeight: 1.65, width: 'medium', align: 'left', pageNumbers: true },
     defaultMode: 'pages', // pages | text: how books open until you pick for a book

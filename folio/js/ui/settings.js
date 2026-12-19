@@ -18,6 +18,7 @@ import { TranslationSettings } from './translate.js';
 import { DriveSettings } from './drive.js';
 import { useDrive } from '../sync.js';
 import { t } from '../i18n.js';
+import { playPageTurn } from '../reader/pagesound.js';
 
 // Bookden's privacy policy (docs/privacy.html in the repository, published with GitHub Pages)
 export const PRIVACY_URL = 'https://jarjisjo-arch.github.io/video/privacy.html';
@@ -139,6 +140,10 @@ export function Settings() {
             checked=${r.spread === 'odd'} onChange=${(v) => setReader({ spread: v ? 'odd' : 'none' })} />
           <${Switch} id="set-taps" label=${t('Tap page edges to turn')} hint=${t('In the Pages and Swipe layouts.')} checked=${r.tapZones} onChange=${(v) => setReader({ tapZones: v })} />
           <${Switch} id="set-anim" label=${t('Page-turn animation')} checked=${r.animate} onChange=${(v) => setReader({ animate: v })} />
+          <${Switch} id="set-book-turn" label=${t('Turn pages like a real book')} hint=${t('Uses the Pages layout: the page curls over with light and shadow, and follows your finger.')}
+            checked=${r.bookTurn && r.animate} onChange=${(v) => setReader(v ? { bookTurn: true, animate: true, layout: 'paged' } : { bookTurn: false })} />
+          <${Switch} id="set-turn-sound" label=${t('Page-turn sound')} hint=${t('A soft paper sound each time you turn a page.')}
+            checked=${r.turnSound} onChange=${(v) => { setReader({ turnSound: v }); if (v) playPageTurn(); }} />
           <${Switch} id="set-awake" label=${t('Keep the screen on while reading')} checked=${r.keepAwake} onChange=${(v) => setReader({ keepAwake: v })} />
         </${Section}>
 
