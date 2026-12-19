@@ -1,10 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Bookden: a cream book with a terracotta bookmark on library green -->
+  <!-- Bookden: a cream book with a terracotta page turning, on library green -->
   <rect width="512" height="512" rx="114" fill="#132C28"/>
-  <g transform="translate(256 256) scale(0.58) translate(-512 -512)">
-    <path d="M330 256H363V768H330A22 22 0 0 1 308 746V278A22 22 0 0 1 330 256Z" fill="#F5EEDE"/>
-    <rect x="384" y="256" width="332" height="512" fill="#F4EDDD"/>
-    <path d="M612 236H668V540L640 510L612 540Z" fill="#C86A44"/>
-    <rect x="612" y="236" width="56" height="20" fill="#9E4F2F"/>
-  </g>
+  <g transform="translate(256 256) scale(0.7) translate(-512 -512)"><path d="M330 256H363V768H330A22 22 0 0 1 308 746V278A22 22 0 0 1 330 256Z" fill="#F5EEDE"/><rect x="384" y="256" width="332" height="512" fill="#F4EDDD"/><path d="M716 258C700 430 650 610 580 768L556 768C620 600 690 420 716 258Z" fill="#E4D9BD"/><path d="M716 258C690 400 580 560 464 632C495 650 540 700 556 768C620 600 690 420 716 258Z" fill="#C86A44"/></g>
 </svg>
