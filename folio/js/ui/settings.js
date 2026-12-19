@@ -15,6 +15,8 @@ import { fmtBytes, plural } from '../util.js';
 import { Brand } from './app.js';
 import { TEXT_MIN, TEXT_MAX } from './textmode.js';
 import { TranslationSettings } from './translate.js';
+import { NaturalVoiceSettings } from './voice.js';
+import { nativeVoice } from '../native.js';
 import { DriveSettings } from './drive.js';
 import { useDrive } from '../sync.js';
 import { t } from '../i18n.js';
@@ -173,6 +175,11 @@ export function Settings() {
                 ${[0.8, 1, 1.15, 1.3, 1.5, 1.75, 2].map((x) => html`<option key=${x} value=${String(x)}>${x}×</option>`)}
               </select>
             </label>
+          </${Section}>` : null}
+
+        ${nativeVoice ? html`
+          <${Section} title=${t('Natural voice')} id="set-natural">
+            <${NaturalVoiceSettings} />
           </${Section}>` : null}
 
         ${isNativeApp ? html`

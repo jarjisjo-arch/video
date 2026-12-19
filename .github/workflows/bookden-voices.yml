@@ -12,6 +12,11 @@ on:
       - 'folio/js/reader/speakers*.js'
       - '.github/workflows/bookden-voices.yml'
   workflow_dispatch:
+    inputs:
+      all_models:
+        description: Also test the models kept for comparison (slower)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -48,12 +53,16 @@ jobs:
           restore-keys: models-
 
       - name: Get the models
+        env:
+          ALL_MODELS: ${{ inputs.all_models && '1' || '' }}
         run: |
           mkdir -p ~/models
           python3 - <<'PY'
           import json, os, subprocess
           cfg = json.load(open('folio-android/voices/packs.json'))
           for key, m in cfg['models'].items():
+              if m.get('compare') and not os.environ.get('ALL_MODELS'):
+                  continue
               out = os.path.expanduser('~/models/' + m['file'])
               if os.path.exists(out) and os.path.getsize(out) > 100_000_000:
                   print(key, 'already here')
@@ -71,10 +80,12 @@ jobs:
           ls -l ~/models
 
       - name: How well each model names the speakers
+        env:
+          ALL_MODELS: ${{ inputs.all_models && '1' || '' }}
         run: |
           echo "=== the rules alone"
           node folio-android/voices/eval/eval-speakers.mjs
-          python3 -c "import json; [print(k, m['file'], m['family']) for k, m in json.load(open('folio-android/voices/packs.json'))['models'].items()]" > /tmp/models.txt
+          python3 -c "import json, os; [print(k, m['file'], m['family']) for k, m in json.load(open('folio-android/voices/packs.json'))['models'].items() if os.environ.get('ALL_MODELS') or not m.get('compare')]" > /tmp/models.txt
           while read -r key file family; do
             if [ ! -f ~/models/$file ]; then echo "=== $key: not downloaded"; continue; fi
             echo "=== $key"
@@ -89,15 +100,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          python3 folio-android/voices/manifest.py "$GH_REPO" /tmp/kokoro-en.zip ~/models /tmp/publish > /tmp/files.txt
-          cat /tmp/publish/manifest.json
           if ! gh release view bookden-voices >/dev/null 2>&1; then
             gh release create bookden-voices --title "Bookden voices" --latest=false --target "$GITHUB_SHA" \
               --notes "Downloads behind Bookden's natural voice, fetched inside the app when a reader turns it on: the Kokoro voice (Apache 2.0) and the small model that works out who is speaking (Qwen, Apache 2.0). manifest.json lists them."
           fi
-          gh release view bookden-voices --json assets --jq '.assets[] | "\(.name) \(.size)"' > /tmp/have.txt || true
+          # what is on the release now: a pack with the same SHA-256 isn't uploaded again
+          gh release download bookden-voices -p manifest.json -O /tmp/published.json --clobber || echo '{}' > /tmp/published.json
+          python3 folio-android/voices/manifest.py "$GH_REPO" /tmp/kokoro-en.zip ~/models /tmp/publish /tmp/published.json > /tmp/files.txt
+          cat /tmp/publish/manifest.json
+          # the packs first, then the list that points at them
           while read -r f; do
-            size=$(stat -c %s "/tmp/publish/$f")
-            if [ "$f" != manifest.json ] && grep -qx "$f $size" /tmp/have.txt; then echo "$f is already there"; continue; fi
             gh release upload bookden-voices "/tmp/publish/$f" --clobber
           done < /tmp/files.txt

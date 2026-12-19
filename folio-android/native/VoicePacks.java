@@ -139,6 +139,8 @@ final class VoicePacks {
         String p = safe(pack);
         Map<String, Object> r = new HashMap<>();
         String have = installedVersion(c, p);
+        // the version on the phone, also while a newer one downloads (the old one is used until then)
+        if (have != null) r.put("have", have);
         synchronized (installing) {
             String s = installing.get(p);
             if (s != null) {

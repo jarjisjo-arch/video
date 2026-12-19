@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../..');
-const { analyzePage, newContext, usesSingleQuotes } = await import(path.join(root, 'folio/js/reader/speakers.js'));
+const { analyzePage, newContext, usesSingleQuotes, learnGenders } = await import(path.join(root, 'folio/js/reader/speakers.js'));
 const { buildRequest, applyAnswer } = await import(path.join(root, 'folio/js/reader/speakers-llm.js'));
 
 const [bin, model, family = 'qwen3'] = process.argv.slice(2);
@@ -24,9 +24,13 @@ for (const book of ['emma', 'alice', 'brown']) {
   const ctx = newContext();
   ctx.singles = usesSingleQuotes(pages.flatMap((p) => p.paragraphs));
   const guesses = [];
+  const read = []; // pages so far, for learning who is a man or a woman (as the app does)
+  const seen = new Map();
   let tail = [];
   for (const pg of pages) {
     const segs = analyzePage(pg.paragraphs, ctx);
+    read.push([pg.page, segs]);
+    learnGenders(ctx.cast, read, seen);
     if (bin) {
       const window = [...tail, ...segs];
       const req = buildRequest(window, ctx.cast, { model: family, askFrom: tail.length });

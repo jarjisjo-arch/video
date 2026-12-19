@@ -35,7 +35,12 @@ export const DEFAULT_SETTINGS = {
     since: '', freezes: 1, frozen: [], awarded: [], banner: '', shown: '', goalDay: '', lostSeen: '',
     reminder: false, reminderTime: '19:00', asked: false,
   },
-  tts: { voice: '', rate: 1 },
+  tts: {
+    voice: '',
+    rate: 1,
+    // the natural voice (Android app, once downloaded): narrator is a Kokoro voice (reader/speakers.js VOICES)
+    natural: { enabled: true, narrator: 3, characters: true, smart: true, wifiOnly: true },
+  },
   ai: { enabled: true },
   translate: { to: '' }, // '' = automatic (see ui/translate.js)
   sampleOffered: false,
@@ -242,6 +247,7 @@ export function normalizeBook(b) {
     fileNote: b.fileNote || null,
     password: b.password || null,
     sample: !!b.sample,
+    voices: b.voices && typeof b.voices === 'object' ? b.voices : null, // the natural voice's cast: { cast: { name: { g, n, v } } }
   };
 }
 

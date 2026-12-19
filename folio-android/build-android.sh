@@ -104,6 +104,8 @@ fetch "https://files.pythonhosted.org/packages/source/l/llama-cpp-python/llama_c
 tar xzf "$NATIVE_DL/llama-cpp-python.tar.gz" -C "$NATIVE_DL" llama_cpp_python-0.3.38/vendor/llama.cpp
 mkdir -p android/app/src/main/cpp android/app/src/main/java/com/bookden/llm
 mv "$NATIVE_DL/llama_cpp_python-0.3.38/vendor/llama.cpp" android/app/src/main/cpp/llama.cpp
+# the source package keeps a pointer to a git folder it doesn't include; without it the build stops asking git
+rm -f android/app/src/main/cpp/llama.cpp/.git
 cp native/llm/CMakeLists.txt native/llm/llm-core.h native/llm/llm-core.cpp native/llm/llm-jni.cpp android/app/src/main/cpp/
 cp native/llm/java/com/bookden/llm/LocalLlm.java android/app/src/main/java/com/bookden/llm/
 rm -rf "$NATIVE_DL"

@@ -41,6 +41,7 @@ A private reading app for your PDF books. Add PDFs, give them covers, and read w
 
 **Listening, goals and more**
 - **Read aloud** with the device's voices: speed, voice choice, sentence skipping, sleep timer (minutes or end of chapter), automatic page turns, and the spoken sentence highlighted in flowing text.
+- **Natural voice** (Android app, English books): a human-sounding voice that runs on the phone, with a voice of its own for each character. See below.
 - **Auto-scroll** at an adjustable speed.
 - **Reading streak**: a small golden star in the corner of the Library and Stats counts the days in a row you've read; it shines once today counts. When you open the app, the streak shows for a moment at the top ("12-day streak · Read 5 more minutes today to keep your streak"), then its star flies into the corner, so it never takes over the Library. A day counts after 5 minutes of reading (or 1, 10 or 15; you choose). A full-screen celebration marks each new day, with confetti for milestones (3 days, 1 week, 2 weeks, 1 month and on up to 1,000 days). **Streak freezes** cover a missed day so the streak carries on: you start with one, earn another every 7 days in a row, and can hold two. Tap the star for the calendar, milestones and settings. In the Android app you can also turn on a **daily reminder** at a time you choose. It only comes if you haven't read yet that day, with a last call in the evening.
 - **Stats**: today against a daily minutes goal, a yearly books goal, a reading calendar (days covered by a freeze are marked), minutes per day or month, and your most-read books.
@@ -73,6 +74,7 @@ Bookden used to be called Folio. Bookden is a new app on the phone (package `com
 The app is the same Bookden with a few things only an app can do:
 - **Open with Bookden**: PDFs in your file manager, browser downloads or chat apps open straight in Bookden, and you can share PDFs to it.
 - **Read aloud** uses the phone's own voices (Settings → Text-to-speech on the phone adds more).
+- **Natural voice** (English books): **Settings → Natural voice → Download** (about 119 MB, Wi-Fi only unless you switch that off; it downloads in the background with Android's download manager and can be removed again). Bookden then reads aloud with Kokoro, an open voice model running on the phone, with no internet needed: a narrator voice you pick (American or British, men's and women's voices, with *Hear it*), and a voice for each character. Bookden works out who says each line from the words around it ("said Alice", "he replied", two people taking turns), learns who is a man or a woman from the story, and keeps each character's voice for the whole book; the read-aloud bar shows who is speaking, and **Voice → Narrator and characters** lets you change any voice. **Smarter speaker detection** (optional, about 1.1 GB) adds a small language model (Qwen3 1.7B) on the phone that settles the lines the words alone don't, a page ahead of the reading. Books in other languages, and any lines the English voice can't say, use the phone's own voice. On a slow phone there may be short pauses between lines. A call or another app's sound pauses reading.
 - Backups, exported notes and PDF copies go through Android's **Save** screen, so you choose the folder.
 - The screen stays on while reading (if you keep that setting on), full screen hides the phone's bars, and the back button closes panels before leaving a book.
 - **Translate on the phone** with Google's ML Kit: passages are translated offline, and only the language packs (about 30 MB each, when you agree) are downloaded.
@@ -107,6 +109,7 @@ How it's built: `folio-android/` wraps this folder with [Capacitor](https://capa
 - The Google Drive backup goes straight from the phone to your own Drive, into a hidden folder only Bookden can open; Bookden can't see your other files. **Disconnect** withdraws Bookden's access (the backup stays in Drive for later), and **Delete backup** removes it.
 - On claude.ai: data is stored under your own private area of the artifact's database (`data/users/<you>/…`), which other people who open the artifact can't read. PDFs and covers are stored as the artifact's files.
 - Translating in the Android app happens on the phone; the only thing fetched is a language pack from Google, the first time a language is used and only after you agree.
+- The natural voice and its speaker model are downloaded from Bookden's GitHub release when you ask for them; after that, reading aloud and working out who speaks happen entirely on the phone.
 - "Look up" on a self-hosted copy asks the free dictionaryapi.dev service for single words. Web search, Wikipedia and translation open in a new tab only when you tap them.
 
 ## How it's built

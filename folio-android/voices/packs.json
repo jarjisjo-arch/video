@@ -1,7 +1,7 @@
 {
-  "comment": "What .github/workflows/bookden-voices.yml tests and publishes on the bookden-voices release. speakers: the model that works out who is speaking (a key of models). publish: the packs to put on the release.",
+  "comment": "What .github/workflows/bookden-voices.yml tests and publishes on the bookden-voices release. speakers: the model that works out who is speaking (a key of models). publish: the packs to put on the release. Models marked compare are only tested when the workflow is run by hand with all models.",
   "speakers": "qwen3-1.7b",
-  "publish": ["kokoro-en"],
+  "publish": ["kokoro-en", "speakers"],
   "models": {
     "qwen3-1.7b": {
       "family": "qwen3",
@@ -13,6 +13,7 @@
       ]
     },
     "qwen2.5-1.5b": {
+      "compare": true,
       "family": "qwen2",
       "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
       "urls": [
@@ -23,7 +24,7 @@
     "qwen3-4b-2507": {
       "family": "qwen2",
       "file": "qwen3-4b-instruct-2507-q4_k_m.gguf",
-      "reference": true,
+      "compare": true,
       "urls": [
         "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
         "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"

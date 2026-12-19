@@ -1706,6 +1706,33 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 .tl-list-size { color: var(--fg-3); font-size: 13px; white-space: nowrap; }
 .tl-list-pending .spinner { margin-inline: 10px; }
 
+/* ---- the natural voice (Settings, the reader's sheets) ---- */
+.nv { display: grid; gap: 2px; }
+.nv-pack { display: grid; gap: 8px; padding: 6px 0; }
+.nv-pack-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nv-pack .meter { margin: 2px 0 4px; }
+.nv-mobile { justify-self: start; }
+.nv-fail { color: var(--danger, #B3261E); margin: 4px 0 0; }
+.nv-fail .icon { color: inherit; }
+.nv-voice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+.nv-voice .input-select { max-width: 100%; }
+.nv-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.nv-smart { padding: 2px 0 0 14px; padding-inline: 14px 0; border-inline-start: 2px solid var(--line); margin: 2px 0 6px; }
+.nv-credits { margin-top: 10px; }
+.nv-cast { display: grid; gap: 4px; }
+.nv-cast-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.nv-cast-row:last-child { border-bottom: 0; }
+.nv-cast-name { display: grid; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.nv-cast-name small { font-weight: 500; font-size: 12.5px; color: var(--fg-3); }
+.nv-cast-row .input-select { max-width: 150px; }
+@media (max-width: 420px) {
+  .nv-cast-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .nv-cast-row .input-select { grid-column: 1; max-width: 100%; }
+}
+.tts-now .tts-who { margin-inline-start: 2px; font-weight: 750; color: var(--chrome-fg); }
+.tts-now .tts-who::before { content: '· '; color: var(--chrome-fg-2); }
+.tts-preparing { display: flex; align-items: center; gap: 8px; color: var(--chrome-fg-2); font-weight: 600; }
+
 /* ==== shared bits ========================================================================== */
 .card-panel {
   padding: 20px; border-radius: 24px; background: var(--panel); border: 1px solid var(--line); min-width: 0;

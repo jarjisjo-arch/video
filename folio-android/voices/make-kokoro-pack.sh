@@ -18,5 +18,8 @@ cp "$src"/{model.int8.onnx,voices.bin,tokens.txt,lexicon-us-en.txt,lexicon-gb-en
 for f in en_dict phondata phondata-manifest phonindex phontab intonations; do cp "$src/espeak-ng-data/$f" "$pack/espeak-ng-data/"; done
 cp -r "$src/espeak-ng-data/lang" "$src/espeak-ng-data/voices" "$pack/espeak-ng-data/"
 rm -f "$OUT"
-(cd "$work" && zip -qr -X "$OUT" kokoro-en)
+# the same bytes every time (fixed dates, a fixed order), so the published pack only changes when its files do
+find "$pack" -exec touch -h -d '2025-01-01 00:00:00 UTC' {} +
+(cd "$work" && find kokoro-en -print | LC_ALL=C sort | zip -q -X -D -@ "$OUT")
 ls -l "$OUT"
+sha256sum "$OUT"

@@ -379,12 +379,13 @@ export function analyzePage(paragraphs, ctx) {
       };
       const adjacent = prevQi >= 0 && i === prevQi + 1; // “…” “…”: merged lines of two people
       const vocative = addressee(part.text, ctx);
+      // a tag of its own comes first (two people's lines can share a paragraph: “Yes,” said John. “No,” said Mary.)
+      tryWho(tagAfter(after), 'after');
       // the quotation going on after a tag: “Well,” said she, “I don't know.”
-      if (prevQi >= 0 && i === prevQi + 2 && prevQ && tagAfter(parts[i - 1].text)) {
+      if (!who && prevQi >= 0 && i === prevQi + 2 && prevQ && tagAfter(parts[i - 1].text)) {
         who = prevQ;
         how = 'split';
       }
-      tryWho(tagAfter(after), 'after');
       tryWho(tagBefore(before), 'before');
       // introduced by the paragraph before: “Dr Hood studied him … but he only answered:”
       if (!who && prevQi < 0 && ctx.pending) {
@@ -496,6 +497,74 @@ function turnsBackwards(segs, firsts) {
   }
 }
 
+// ---- men and women ------------------------------------------------------------------------------------------------
+
+/**
+ * Whether a character is a man or a woman, when the name doesn't say ("the Hatter", "Hood"): from the
+ * narration, "the Hatter opened his eyes", "added the Dormouse, who seemed to be talking in his sleep". A he
+ * or she counts when it comes soon after the name, before anyone else is named; two such, and three times as
+ * many as the other, settle it. pages: [[key, segments]]; seen: a Map (name -> keys already read), kept by the
+ * caller between calls. What it learns goes in the character's lg, for choosing a voice; working out who
+ * speaks keeps to what the names say (it does better that way). Returns true when a gender was settled.
+ */
+export function learnGenders(cast, pages, seen) {
+  const names = Object.keys(cast).filter((n) => !n.startsWith('#'));
+  const known = (c) => c.g === 'm' || c.g === 'f' || c.lg === 'm' || c.lg === 'f';
+  const unknown = names.filter((n) => !known(cast[n]));
+  if (!unknown.length) return false;
+  const res = new Map();
+  const reFor = (name) => {
+    if (!res.has(name)) {
+      // "Dr. Hood" is also "Dr Hood" and "Hood"; "the Hatter" also "The Hatter"
+      const words = name.split(' ');
+      const forms = [name];
+      const title = words[0].replace(/\.$/, '');
+      if (words.length > 1 && [...TITLES_M, ...TITLES_F, ...TITLES_X].includes(title)) forms.push(words.slice(1).join(' '));
+      const alt = forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\./g, '\\.?').replace(/^the /, '[Tt]he ')).join('|');
+      res.set(name, new RegExp(`(?<![A-Za-z])(?:${alt})(?![A-Za-z])`, 'g'));
+    }
+    return res.get(name);
+  };
+  const at = (text, name) => [...text.matchAll(reFor(name))].map((m) => [m.index, m.index + m[0].length]);
+  let changed = false;
+  for (const name of unknown) {
+    const c = cast[name];
+    const read = seen.get(name) || new Set();
+    seen.set(name, read);
+    for (const [key, segs] of pages) {
+      if (read.has(key)) continue;
+      read.add(key);
+      for (const s of segs) {
+        if (s.kind !== 'n' || known(c)) continue;
+        const text = s.text;
+        for (const [, end] of at(text, name)) {
+          let stop = Math.min(text.length, end + 80);
+          for (const other of names) {
+            if (other === name) continue;
+            const o = at(text.slice(end, stop), other)[0];
+            if (o) stop = Math.min(stop, end + o[0]);
+          }
+          const tail = text.slice(end, stop);
+          const m = /\b(?:he|him|his|himself)\b/i.test(tail);
+          const f = /\b(?:she|her|hers|herself)\b/i.test(tail);
+          if (m === f) continue;
+          c.vm = (c.vm || 0) + (m ? 1 : 0);
+          c.vf = (c.vf || 0) + (f ? 1 : 0);
+          const g = c.vm >= 2 && c.vm >= c.vf * 3 ? 'm' : c.vf >= 2 && c.vf >= c.vm * 3 ? 'f' : null;
+          if (g) {
+            c.lg = g;
+            delete c.vm;
+            delete c.vf;
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+  return changed;
+}
+
 // ---- voices for the characters ------------------------------------------------------------------------------------
 
 // Kokoro v1.0's English voices (its speaker numbers), best first, as its makers grade them.
@@ -546,10 +615,10 @@ export function castVoices(cast, narrator) {
   const pools = { m: order('m'), f: order('f') };
   const used = new Set(Object.values(cast).map((c) => c.v).filter((v) => v != null));
   const names = Object.keys(cast).filter((n) => cast[n].v == null).sort((a, b) => (cast[b].n || 0) - (cast[a].n || 0));
-  let flip = 0;
+
   for (const name of names) {
     const c = cast[name];
-    const g = c.g === 'm' || c.g === 'f' ? c.g : (flip++ % 2 ? 'm' : 'f');
+    const g = voiceGender(c) || guessGender(name);
     const pool = pools[g];
     const free = pool.find((v) => !used.has(v.id));
     // more characters than voices: share, spread over the pool
@@ -559,6 +628,13 @@ export function castVoices(cast, narrator) {
   }
   return cast;
 }
+
+/** A man's or a woman's voice for a character: from the name, or from the narration (learnGenders). */
+export const voiceGender = (c) => (c?.g === 'm' || c?.g === 'f' ? c.g : c?.lg === 'm' || c?.lg === 'f' ? c.lg : null);
+
+// Until the narration says, a character whose name doesn't tell gets a man's voice (most unnamed "the X"
+// characters and bare surnames in fiction are men), unless the name looks like a woman's (Maria, Juliette, Christine).
+const guessGender = (name) => (/^[A-Z][a-z]+(?:a|ette|elle|ine|een)$/.test(name) ? 'f' : 'm');
 
 /** The voice for a line nobody could put a name to: a man's or a woman's if that is known, else one of each in turn. */
 export function unknownVoice(narrator, g, para) {

@@ -2,8 +2,9 @@
 // native helper (folio-android/native/FolioNativePlugin.java) reads aloud with
 // the phone's voices, saves files where the reader chooses, keeps the screen on,
 // passes on PDFs that other apps open with Bookden, reports the back button,
-// translates passages on the phone, and asks Google for access to the reader's
-// Drive for the backup there.
+// translates passages on the phone, asks Google for access to the reader's
+// Drive for the backup there, and reads aloud in the natural voice (Kokoro, with
+// a small model on the phone to tell who is speaking).
 // In a browser none of this runs.
 
 import { t, getLang } from './i18n.js';
@@ -13,7 +14,7 @@ export const isNativeApp = !!(cap && typeof cap.isNativePlatform === 'function' 
 
 const call = (method, options = {}) => cap.nativePromise('FolioNative', method, options);
 const listen = (eventName, fn) => {
-  try { cap.nativeCallback('FolioNative', 'addListener', { eventName }, () => fn()); } catch (e) { console.warn('listener', eventName, e); }
+  try { cap.nativeCallback('FolioNative', 'addListener', { eventName }, (data) => fn(data)); } catch (e) { console.warn('listener', eventName, e); }
 };
 
 const CHUNK = 1 << 20; // bytes per trip across the bridge
@@ -179,4 +180,35 @@ export const nativeGoogle = isNativeApp ? {
   clearToken: (token) => call('googleClearToken', { token }).catch(() => {}),
   /** Withdraws Bookden's access to the account; the backup stays in Drive. */
   signOut: (token, account) => call('googleSignOut', { token, account }).catch(() => {}),
+} : null;
+
+// ---- the natural voice (Kokoro, on the phone) and the small model that tells who speaks --------------
+
+export const nativeVoice = isNativeApp ? {
+  /** { engine, engineError, llm, llmError, cores, threads, memory (bytes), free (bytes) } */
+  info: () => call('voiceInfo'),
+  /** The list of packs to download, read from Bookden's release on GitHub. */
+  manifest: (url) => call('voiceManifest', { url }).then((r) => JSON.parse(r.text)),
+  /** { pack: { state, version, done, total, bytes, reason } } for [{ pack, version, bytes, sha256, kind, file }] */
+  status: (packs) => call('voicePackStatus', { packs }),
+  /** Starts Android's download of a pack: { pack, url, version, wifiOnly, title } */
+  download: (o) => call('voicePackDownload', o),
+  cancel: (pack) => call('voicePackCancel', { pack }),
+  remove: (pack, model = false) => call('voicePackDelete', { pack, model }),
+  /** { pack, accent: 'us' | 'gb', threads } -> { sampleRate, voices, threads, loadMs } */
+  load: (o) => call('voiceLoad', o),
+  /** Starts making lines into sound ahead of time: [{ id, text, sid, speed }] */
+  prepare: (items) => call('voicePrepare', { items }).catch(() => {}),
+  /** Plays one line: { id, text, sid, speed } -> { outcome: done | stopped | failed, makeMs, audioMs, error } */
+  play: (o) => call('voicePlay', o),
+  stop: (clear = false) => call('voiceStop', { clear }).catch(() => {}),
+  unload: () => call('voiceUnload').catch(() => {}),
+  /** { pack, file, ctx, threads } -> { loadMs } */
+  llmLoad: (o) => call('llmLoad', o),
+  /** { prompt, grammar, maxTokens } -> { text, promptTokens, madeTokens, promptMs, madeMs } */
+  llmRun: (o) => call('llmRun', o),
+  llmCancel: () => call('llmCancel').catch(() => {}),
+  llmUnload: () => call('llmUnload').catch(() => {}),
+  /** Another app took the sound (a call, music): the voice has stopped. */
+  onInterrupted: (fn) => listen('voiceInterrupted', fn),
 } : null;

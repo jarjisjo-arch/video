@@ -71,7 +71,11 @@ Who says each numbered line [1] to [${ask.length}]? Answer with the speaker's na
   return { prompt, grammar, ask, maxTokens: ask.length * 12 + 16 };
 }
 
-/** Puts the model's answer into the segments it was asked about. Returns how many it named. */
+/**
+ * Puts the model's answer into the segments it was asked about. Returns how many it named. Lines the rules
+ * gave by turn-taking (two people talking, a line each) keep the rules' answer: there the model is wrong more
+ * often than they are (eval-speakers.mjs: 90% right overall this way, against 88% taking every answer).
+ */
 export function applyAnswer(req, text, cast) {
   let got;
   try {
@@ -83,6 +87,7 @@ export function applyAnswer(req, text, cast) {
   req.ask.forEach((s, k) => {
     const name = got[String(k + 1)];
     if (!name || name === 'unknown') return;
+    if (s.how === 'turn' && s.speaker && !s.speaker.startsWith('#')) return;
     // keep a gender the rules were sure of ("he said") unless the model names someone of that gender
     const g = s.speaker === '#he' ? 'm' : s.speaker === '#she' ? 'f' : null;
     if (g && cast[name]?.g && cast[name].g !== g) return;

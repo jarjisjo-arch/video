@@ -11,6 +11,11 @@ import {
 } from '../pdf.js';
 import { ReaderEngine, AutoScroller, mergeLineRects } from '../reader/engine.js';
 import { Speaker, ttsSupported, getVoices, sortVoices } from '../reader/tts.js';
+import {
+  NaturalEngine, BookVoices, naturalState, refreshNatural, voiceInstalled, speakersInstalled, packInfo, releaseVoice,
+  releaseModelSoon, onVoiceInterrupted, SPEAKERS_PACK,
+} from '../reader/natural.js';
+import { naturalSettings, openNaturalSheet, openBookVoices, voiceLabel } from './voice.js';
 import { ReadingTracker, readingPace } from '../stats.js';
 import { askPasswordFor, relinkFile, pickFiles } from '../importer.js';
 import { leaveReader, takeJump, takeListen } from './app.js';
@@ -25,7 +30,7 @@ import { AiPanel, aiAvailable } from './ai.js';
 import { openTranslate } from './translate.js';
 import { exportNotes } from '../export.js';
 import { saveBlob, canSaveFiles, platform } from '../platform.js';
-import { isNativeApp, keepAwake, setSystemBarsHidden } from '../native.js';
+import { isNativeApp, keepAwake, setSystemBarsHidden, nativeVoice } from '../native.js';
 import { uid, debounce, clamp, fmtDuration, isTypingTarget, splitSentences, sanitizeFilename, plural } from '../util.js';
 import { t, isRTL } from '../i18n.js';
 
@@ -42,6 +47,7 @@ export function Reader({ bookId }) {
   const docRef = useRef(null);
   const trackerRef = useRef(null);
   const speakerRef = useRef(null);
+  const voicesRef = useRef(null); // the natural voice's characters for this book (BookVoices)
   const autoRef = useRef(null);
   const bookRef = useRef(book);
   bookRef.current = book;
@@ -268,6 +274,10 @@ export function Reader({ bookId }) {
       cancelled = true;
       speakerRef.current?.stop();
       speakerRef.current = null;
+      voicesRef.current?.close();
+      voicesRef.current = null;
+      releaseVoice();
+      releaseModelSoon(0);
       autoRef.current?.stop();
       autoRef.current = null;
       trackerRef.current?.stop();
@@ -337,6 +347,9 @@ export function Reader({ bookId }) {
     }, 2500);
     return () => clearTimeout(timer);
   }, [phase]);
+
+  // a call or another app's sound stopped the natural voice: pause, so Play goes on from the same line
+  useEffect(() => onVoiceInterrupted(() => speakerRef.current?.pause()), []);
 
   // ---- screen wake lock -------------------------------------------------------------------------
   useEffect(() => {
@@ -589,16 +602,49 @@ export function Reader({ bookId }) {
   }
 
   // ---- read aloud --------------------------------------------------------------------------
+  // pages read from their pictures first when that's how they can be read
+  const deviceLines = async (p) => (await readableParagraphs(docRef.current, p)).flatMap((x) => splitSentences(withoutGlyphs(x.text)));
+
+  /** The natural voice for this book, when it is on and downloaded: { engine, lines }, or null. */
+  async function naturalVoice() {
+    if (!nativeVoice) return null;
+    const ns = naturalSettings();
+    if (!ns.enabled) return null;
+    if (!naturalState()) await refreshNatural().catch(() => null);
+    if (!voiceInstalled()) return null;
+    const model = ns.characters && ns.smart && speakersInstalled() ? (packInfo(SPEAKERS_PACK)?.family || 'qwen3') : null;
+    let bv = voicesRef.current;
+    if (!bv || bv.narrator !== ns.narrator || bv.characters !== ns.characters || bv.model !== model) {
+      bv?.close();
+      bv = voicesRef.current = new BookVoices({
+        book: bookRef.current,
+        paragraphs: async (p) => (await readableParagraphs(docRef.current, p)).map((x) => withoutGlyphs(x.text)),
+        narrator: ns.narrator, characters: ns.characters, model,
+      });
+    }
+    const engine = new NaturalEngine({ narrator: ns.narrator, voices: bv });
+    engine.onSlow = () => toast(t('This phone makes the natural voice a little slower than it reads, so there may be short pauses between lines.'), { duration: 8000 });
+    return { engine, lines: (p) => bv.pageItems(p) };
+  }
+
+  /** After a change to the natural voice's settings: read on with the new voices. */
+  async function reloadVoice() {
+    const sp = speakerRef.current;
+    if (!sp) return;
+    const nat = await naturalVoice();
+    sp.setEngine(nat?.engine || null, nat ? nat.lines : deviceLines);
+  }
+
   async function startSpeaking(text = null) {
     if (!ttsSupported()) { toast(t('Read aloud isn’t supported in this browser.')); return; }
     if (!speakerRef.current) {
       speakerRef.current = new Speaker({
         pages: total,
-        // pages read from their pictures first when that's how they can be read
-        getPageText: async (p) => (await readableParagraphs(docRef.current, p)).flatMap((x) => splitSentences(withoutGlyphs(x.text))),
+        getPageText: deviceLines,
         onState: (st) => {
           setTts(st.status === 'stopped' ? null : st);
           if (st.status !== 'stopped') return;
+          releaseModelSoon();
           if (st.reason === 'failed') toast(t('Read aloud didn’t work. Your device may not have a voice installed for this language.'), { kind: 'error', duration: 8000 });
           else if (st.reason === 'blocked') toast(t('Your browser blocked read aloud. Tap Read aloud again to start it.'), { kind: 'error' });
           else if (st.reason === 'sleep') toast(t('Sleep timer: read aloud stopped'));
@@ -610,8 +656,11 @@ export function Reader({ bookId }) {
           else engineRef.current?.goTo(p);
         },
       });
+      speakerRef.current.onEngineFailed = () => toast(t('The natural voice stopped working, so your phone’s voice is reading instead.'), { kind: 'error', duration: 8000 });
     }
     const sp = speakerRef.current;
+    const nat = await naturalVoice().catch(() => null);
+    sp.setEngine(nat?.engine || null, nat ? nat.lines : deviceLines);
     sp.setRate(state.settings.tts.rate || 1);
     const voices = sortVoices(await getVoices());
     const v = voices.find((x) => x.voiceURI === state.settings.tts.voice);
@@ -642,9 +691,28 @@ export function Reader({ bookId }) {
         next ? { label: t('At the end of this chapter'), checked: !!tts?.stopAtPage, onSelect: () => { sp.setStopAtPage(next.page); toast(t('Read aloud will stop at the end of this chapter')); } } : null,
       ], { align: 'start' });
     } else if (kind === 'voice') {
+      const natOn = !!sp.engine;
+      const ns = naturalSettings();
+      const setNat = (patch) => { setSettings({ tts: { natural: patch } }); reloadVoice(); };
+      // the natural voice first, when the app has it: on or off, the book's voices, its settings
+      const natural = !nativeVoice ? [] : voiceInstalled() ? [
+        { label: t('Natural voice'), icon: 'sparkles', checked: natOn, onSelect: () => setNat({ enabled: true }) },
+        { label: t('Your phone’s voice'), icon: 'device', checked: !natOn, onSelect: () => setNat({ enabled: false }) },
+        natOn ? { divider: true } : null,
+        natOn ? {
+          label: t('Narrator and characters…'), icon: 'quote', hint: voiceLabel(ns.narrator).split(' · ')[0],
+          onSelect: () => openBookVoices({ voices: voicesRef.current, onChange: reloadVoice, onPreview: () => speakerRef.current?.pause() }),
+        } : null,
+        natOn ? { label: t('A voice for each character'), checked: ns.characters, onSelect: () => setNat({ characters: !ns.characters }) } : null,
+        natOn ? { label: t('Natural voice settings…'), icon: 'settings', onSelect: openNaturalSheet } : null,
+      ] : [{ label: t('Get the natural voice…'), icon: 'sparkles', onSelect: openNaturalSheet }];
+      if (natOn) {
+        openMenu(anchor, [{ heading: t('Voice') }, ...natural], { align: 'start' });
+        return;
+      }
       getVoices().then((list) => {
         const voices = sortVoices(list).slice(0, 40);
-        openMenu(anchor, [{ heading: t('Voice') },
+        openMenu(anchor, [{ heading: t('Voice') }, ...natural, natural.length ? { divider: true } : null,
           { label: t('Device default'), checked: !state.settings.tts.voice, onSelect: () => { setSettings({ tts: { voice: '' } }); sp.setVoice(null); } },
           ...voices.map((v) => ({
             label: `${v.name}`, hint: v.lang, checked: state.settings.tts.voice === v.voiceURI,
@@ -903,7 +971,9 @@ export function Reader({ bookId }) {
               <${Icon} name=${tts.status === 'playing' ? 'pause' : 'play'} />
             </button>
             <button class="icon-btn sm" type="button" aria-label=${t('Next sentence')} onClick=${() => speakerRef.current?.skip(1)}><${Icon} name="skip-forward" /></button>
-            <p class="tts-now"><span>${t('Page {page}', { page: tts.page })}</span><bdi>${tts.sentence}</bdi></p>
+            ${tts.preparing
+              ? html`<p class="tts-now tts-preparing" aria-live="polite"><span class="spinner xs"></span>${t('Getting the voice ready…')}</p>`
+              : html`<p class="tts-now"><span>${t('Page {page}', { page: tts.page })}${tts.who ? html`<b class="tts-who"><bdi>${tts.who.charAt(0).toUpperCase() + tts.who.slice(1)}</bdi></b>` : null}</span><bdi>${tts.sentence}</bdi></p>`}
           </div>
           <div class="tts-row tts-tools">
             <button class="btn btn-sm btn-quiet" type="button" onClick=${(e) => ttsMenu(e.currentTarget, 'rate')}>${state.settings.tts.rate || 1}×</button>

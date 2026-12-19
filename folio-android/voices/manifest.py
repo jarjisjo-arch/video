@@ -1,6 +1,7 @@
 """Writes manifest.json, the list of downloads behind Bookden's natural voice that the app reads from the
 bookden-voices release: each pack's address, size, SHA-256 and version.
-Usage: manifest.py <repo owner/name> <kokoro zip> <models dir> <out dir>   (prints the files to upload)"""
+Usage: manifest.py <repo owner/name> <kokoro zip> <models dir> <out dir> [published manifest.json]
+Prints the files to upload: each pack whose SHA-256 differs from the one already published, and manifest.json."""
 import hashlib
 import json
 import os
@@ -8,6 +9,12 @@ import shutil
 import sys
 
 repo, kokoro_zip, models_dir, out_dir = sys.argv[1:5]
+published = {}
+if len(sys.argv) > 5 and os.path.exists(sys.argv[5]):
+    try:
+        published = json.load(open(sys.argv[5])).get('packs', {})
+    except ValueError:
+        published = {}
 cfg = json.load(open(os.path.join(os.path.dirname(__file__), 'packs.json')))
 base = f'https://github.com/{repo}/releases/download/bookden-voices/'
 os.makedirs(out_dir, exist_ok=True)
@@ -41,6 +48,11 @@ if 'speakers' in cfg['publish']:
         'kind': 'file', 'file': 'model.gguf', 'family': m['family'], 'license': 'Qwen (Apache-2.0)',
     }
     files.append(m['file'])
+# a pack already on the release with the same contents isn't uploaded again
+for pack, entry in packs.items():
+    old = published.get(pack)
+    if old and old.get('sha256') == entry['sha256'] and old.get('url') == entry['url']:
+        files.remove(entry['url'].rsplit('/', 1)[1])
 json.dump({'version': 1, 'packs': packs}, open(os.path.join(out_dir, 'manifest.json'), 'w'), indent=1)
 files.append('manifest.json')
 print('\n'.join(files))
