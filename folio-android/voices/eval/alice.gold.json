@@ -1,0 +1,771 @@
+{
+"aliases": {
+"the Hatter": [
+"the Hatter",
+"Hatter"
+],
+"the March Hare": [
+"the March Hare",
+"March Hare"
+],
+"the Dormouse": [
+"the Dormouse",
+"Dormouse"
+],
+"Alice": [
+"Alice"
+]
+},
+"lines": [
+{
+"para": 1,
+"pre": "Very uncomfortable for t",
+"speaker": "Alice"
+},
+{
+"para": 1,
+"pre": "only, as it’s asleep, I ",
+"speaker": "Alice"
+},
+{
+"para": 2,
+"pre": "No room! No room!’",
+"speaker": "*"
+},
+{
+"para": 2,
+"pre": "There’s PLENTY of room!’",
+"speaker": "Alice"
+},
+{
+"para": 3,
+"pre": "Have some wine,’",
+"speaker": "the March Hare"
+},
+{
+"para": 4,
+"pre": "I don’t see any wine,’",
+"speaker": "Alice"
+},
+{
+"para": 5,
+"pre": "There isn’t any,’",
+"speaker": "the March Hare"
+},
+{
+"para": 6,
+"pre": "Then it wasn’t very civi",
+"speaker": "Alice"
+},
+{
+"para": 7,
+"pre": "It wasn’t very civil of ",
+"speaker": "the March Hare"
+},
+{
+"para": 8,
+"pre": "I didn’t know it was YOU",
+"speaker": "Alice"
+},
+{
+"para": 8,
+"pre": "it’s laid for a great ma",
+"speaker": "Alice"
+},
+{
+"para": 9,
+"pre": "Your hair wants cutting,",
+"speaker": "the Hatter"
+},
+{
+"para": 10,
+"pre": "You should learn not to ",
+"speaker": "Alice"
+},
+{
+"para": 10,
+"pre": "it’s very rude.’",
+"speaker": "Alice"
+},
+{
+"para": 11,
+"pre": "Why is a raven like a wr",
+"speaker": "the Hatter"
+},
+{
+"para": 12,
+"pre": "Come, we shall have some",
+"speaker": "Alice"
+},
+{
+"para": 12,
+"pre": "I’m glad they’ve begun a",
+"speaker": "Alice"
+},
+{
+"para": 13,
+"pre": "Do you mean that you thi",
+"speaker": "the March Hare"
+},
+{
+"para": 14,
+"pre": "Exactly so,’",
+"speaker": "Alice"
+},
+{
+"para": 15,
+"pre": "Then you should say what",
+"speaker": "the March Hare"
+},
+{
+"para": 16,
+"pre": "I do,’",
+"speaker": "Alice"
+},
+{
+"para": 16,
+"pre": "at least—at least I mean",
+"speaker": "Alice"
+},
+{
+"para": 17,
+"pre": "Not the same thing a bit",
+"speaker": "the Hatter"
+},
+{
+"para": 17,
+"pre": "You might just as well s",
+"speaker": "the Hatter"
+},
+{
+"para": 18,
+"pre": "You might just as well s",
+"speaker": "the March Hare"
+},
+{
+"para": 18,
+"pre": "that \"I like what I get\"",
+"speaker": "the March Hare"
+},
+{
+"para": 19,
+"pre": "You might just as well s",
+"speaker": "the Dormouse"
+},
+{
+"para": 19,
+"pre": "that \"I breathe when I s",
+"speaker": "the Dormouse"
+},
+{
+"para": 20,
+"pre": "It IS the same thing wit",
+"speaker": "the Hatter"
+},
+{
+"para": 21,
+"pre": "What day of the month is",
+"speaker": "the Hatter"
+},
+{
+"para": 22,
+"pre": "The fourth.’",
+"speaker": "Alice"
+},
+{
+"para": 23,
+"pre": "Two days wrong!’",
+"speaker": "the Hatter"
+},
+{
+"para": 23,
+"pre": "I told you butter wouldn",
+"speaker": "the Hatter"
+},
+{
+"para": 24,
+"pre": "It was the BEST butter,’",
+"speaker": "the March Hare"
+},
+{
+"para": 25,
+"pre": "Yes, but some crumbs mus",
+"speaker": "the Hatter"
+},
+{
+"para": 25,
+"pre": "you shouldn’t have put i",
+"speaker": "the Hatter"
+},
+{
+"para": 26,
+"pre": "It was the BEST butter, ",
+"speaker": "the March Hare"
+},
+{
+"para": 27,
+"pre": "What a funny watch!’",
+"speaker": "Alice"
+},
+{
+"para": 27,
+"pre": "It tells the day of the ",
+"speaker": "Alice"
+},
+{
+"para": 28,
+"pre": "Why should it?’",
+"speaker": "the Hatter"
+},
+{
+"para": 28,
+"pre": "Does YOUR watch tell you",
+"speaker": "the Hatter"
+},
+{
+"para": 29,
+"pre": "Of course not,’",
+"speaker": "Alice"
+},
+{
+"para": 29,
+"pre": "but that’s because it st",
+"speaker": "Alice"
+},
+{
+"para": 30,
+"pre": "Which is just the case w",
+"speaker": "the Hatter"
+},
+{
+"para": 31,
+"pre": "I don’t quite understand",
+"speaker": "Alice"
+},
+{
+"para": 32,
+"pre": "The Dormouse is asleep a",
+"speaker": "the Hatter"
+},
+{
+"para": 33,
+"pre": "Of course, of course; ju",
+"speaker": "the Dormouse"
+},
+{
+"para": 34,
+"pre": "Have you guessed the rid",
+"speaker": "the Hatter"
+},
+{
+"para": 35,
+"pre": "No, I give it up,’",
+"speaker": "Alice"
+},
+{
+"para": 35,
+"pre": "what’s the answer?’",
+"speaker": "Alice"
+},
+{
+"para": 36,
+"pre": "I haven’t the slightest ",
+"speaker": "the Hatter"
+},
+{
+"para": 37,
+"pre": "Nor I,’",
+"speaker": "the March Hare"
+},
+{
+"para": 38,
+"pre": "I think you might do som",
+"speaker": "Alice"
+},
+{
+"para": 38,
+"pre": "than waste it in asking ",
+"speaker": "Alice"
+},
+{
+"para": 39,
+"pre": "If you knew Time as well",
+"speaker": "the Hatter"
+},
+{
+"para": 39,
+"pre": "you wouldn’t talk about ",
+"speaker": "the Hatter"
+},
+{
+"para": 40,
+"pre": "I don’t know what you me",
+"speaker": "Alice"
+},
+{
+"para": 41,
+"pre": "Of course you don’t!’",
+"speaker": "the Hatter"
+},
+{
+"para": 41,
+"pre": "I dare say you never eve",
+"speaker": "the Hatter"
+},
+{
+"para": 42,
+"pre": "Perhaps not,’",
+"speaker": "Alice"
+},
+{
+"para": 42,
+"pre": "but I know I have to bea",
+"speaker": "Alice"
+},
+{
+"para": 43,
+"pre": "Ah! that accounts for it",
+"speaker": "the Hatter"
+},
+{
+"para": 43,
+"pre": "He won’t stand beating. ",
+"speaker": "the Hatter"
+},
+{
+"para": 44,
+"pre": "I only wish it was,’",
+"speaker": "the March Hare"
+},
+{
+"para": 45,
+"pre": "That would be grand, cer",
+"speaker": "Alice"
+},
+{
+"para": 45,
+"pre": "but then—I shouldn’t be ",
+"speaker": "Alice"
+},
+{
+"para": 46,
+"pre": "Not at first, perhaps,’",
+"speaker": "the Hatter"
+},
+{
+"para": 46,
+"pre": "but you could keep it to",
+"speaker": "the Hatter"
+},
+{
+"para": 47,
+"pre": "Is that the way YOU mana",
+"speaker": "Alice"
+},
+{
+"para": 48,
+"pre": "Not I!’",
+"speaker": "the Hatter"
+},
+{
+"para": 48,
+"pre": "We quarrelled last March",
+"speaker": "the Hatter"
+},
+{
+"para": 48,
+"pre": "—it was at the great con",
+"speaker": "the Hatter"
+},
+{
+"para": 49,
+"pre": "Twinkle, twinkle, little",
+"speaker": "the Hatter"
+},
+{
+"para": 50,
+"pre": "You know the song, perha",
+"speaker": "the Hatter"
+},
+{
+"para": 51,
+"pre": "I’ve heard something lik",
+"speaker": "Alice"
+},
+{
+"para": 52,
+"pre": "It goes on, you know,’",
+"speaker": "the Hatter"
+},
+{
+"para": 52,
+"pre": "in this way:—",
+"speaker": "the Hatter"
+},
+{
+"para": 53,
+"pre": "Up above the world you f",
+"speaker": "the Hatter"
+},
+{
+"para": 54,
+"pre": "Twinkle, twinkle, twinkl",
+"speaker": "the Dormouse"
+},
+{
+"para": 55,
+"pre": "Well, I’d hardly finishe",
+"speaker": "the Hatter"
+},
+{
+"para": 55,
+"pre": "when the Queen jumped up",
+"speaker": "the Hatter"
+},
+{
+"para": 56,
+"pre": "How dreadfully savage!’",
+"speaker": "Alice"
+},
+{
+"para": 57,
+"pre": "And ever since that,’",
+"speaker": "the Hatter"
+},
+{
+"para": 57,
+"pre": "he won’t do a thing I as",
+"speaker": "the Hatter"
+},
+{
+"para": 58,
+"pre": "Is that the reason so ma",
+"speaker": "Alice"
+},
+{
+"para": 59,
+"pre": "Yes, that’s it,’",
+"speaker": "the Hatter"
+},
+{
+"para": 59,
+"pre": "it’s always tea-time, an",
+"speaker": "the Hatter"
+},
+{
+"para": 60,
+"pre": "Then you keep moving rou",
+"speaker": "Alice"
+},
+{
+"para": 61,
+"pre": "Exactly so,’",
+"speaker": "the Hatter"
+},
+{
+"para": 61,
+"pre": "as the things get used u",
+"speaker": "the Hatter"
+},
+{
+"para": 62,
+"pre": "But what happens when yo",
+"speaker": "Alice"
+},
+{
+"para": 63,
+"pre": "Suppose we change the su",
+"speaker": "the March Hare"
+},
+{
+"para": 63,
+"pre": "I’m getting tired of thi",
+"speaker": "the March Hare"
+},
+{
+"para": 64,
+"pre": "I’m afraid I don’t know ",
+"speaker": "Alice"
+},
+{
+"para": 65,
+"pre": "Then the Dormouse shall!",
+"speaker": "the March Hare"
+},
+{
+"para": 65,
+"pre": "Wake up, Dormouse!’",
+"speaker": "the March Hare"
+},
+{
+"para": 66,
+"pre": "I wasn’t asleep,’",
+"speaker": "the Dormouse"
+},
+{
+"para": 66,
+"pre": "I heard every word you f",
+"speaker": "the Dormouse"
+},
+{
+"para": 67,
+"pre": "Tell us a story!’",
+"speaker": "the March Hare"
+},
+{
+"para": 68,
+"pre": "Yes, please do!’",
+"speaker": "Alice"
+},
+{
+"para": 69,
+"pre": "And be quick about it,’",
+"speaker": "the Hatter"
+},
+{
+"para": 69,
+"pre": "or you’ll be asleep agai",
+"speaker": "the Hatter"
+},
+{
+"para": 70,
+"pre": "Once upon a time there w",
+"speaker": "the Dormouse"
+},
+{
+"para": 70,
+"pre": "and their names were Els",
+"speaker": "the Dormouse"
+},
+{
+"para": 71,
+"pre": "What did they live on?’",
+"speaker": "Alice"
+},
+{
+"para": 72,
+"pre": "They lived on treacle,’",
+"speaker": "the Dormouse"
+},
+{
+"para": 73,
+"pre": "They couldn’t have done ",
+"speaker": "Alice"
+},
+{
+"para": 73,
+"pre": "they’d have been ill.’",
+"speaker": "Alice"
+},
+{
+"para": 74,
+"pre": "So they were,’",
+"speaker": "the Dormouse"
+},
+{
+"para": 74,
+"pre": "VERY ill.’",
+"speaker": "the Dormouse"
+},
+{
+"para": 75,
+"pre": "But why did they live at",
+"speaker": "Alice"
+},
+{
+"para": 76,
+"pre": "Take some more tea,’",
+"speaker": "the March Hare"
+},
+{
+"para": 77,
+"pre": "I’ve had nothing yet,’",
+"speaker": "Alice"
+},
+{
+"para": 77,
+"pre": "so I can’t take more.’",
+"speaker": "Alice"
+},
+{
+"para": 78,
+"pre": "You mean you can’t take ",
+"speaker": "the Hatter"
+},
+{
+"para": 78,
+"pre": "it’s very easy to take M",
+"speaker": "the Hatter"
+},
+{
+"para": 79,
+"pre": "Nobody asked YOUR opinio",
+"speaker": "Alice"
+},
+{
+"para": 80,
+"pre": "Who’s making personal re",
+"speaker": "the Hatter"
+},
+{
+"para": 81,
+"pre": "Why did they live at the",
+"speaker": "Alice"
+},
+{
+"para": 82,
+"pre": "It was a treacle-well.’",
+"speaker": "the Dormouse"
+},
+{
+"para": 83,
+"pre": "There’s no such thing!’",
+"speaker": "Alice"
+},
+{
+"para": 83,
+"pre": "Sh! sh!’",
+"speaker": "*"
+},
+{
+"para": 83,
+"pre": "If you can’t be civil, y",
+"speaker": "the Dormouse"
+},
+{
+"para": 84,
+"pre": "No, please go on!’",
+"speaker": "Alice"
+},
+{
+"para": 84,
+"pre": "I won’t interrupt again.",
+"speaker": "Alice"
+},
+{
+"para": 85,
+"pre": "One, indeed!’",
+"speaker": "the Dormouse"
+},
+{
+"para": 85,
+"pre": "And so these three littl",
+"speaker": "the Dormouse"
+},
+{
+"para": 86,
+"pre": "What did they draw?’",
+"speaker": "Alice"
+},
+{
+"para": 87,
+"pre": "Treacle,’",
+"speaker": "the Dormouse"
+},
+{
+"para": 88,
+"pre": "I want a clean cup,’",
+"speaker": "the Hatter"
+},
+{
+"para": 88,
+"pre": "let’s all move one place",
+"speaker": "the Hatter"
+},
+{
+"para": 90,
+"pre": "But I don’t understand. ",
+"speaker": "Alice"
+},
+{
+"para": 91,
+"pre": "You can draw water out o",
+"speaker": "the Hatter"
+},
+{
+"para": 91,
+"pre": "so I should think you co",
+"speaker": "the Hatter"
+},
+{
+"para": 92,
+"pre": "But they were IN the wel",
+"speaker": "Alice"
+},
+{
+"para": 93,
+"pre": "Of course they were’",
+"speaker": "the Dormouse"
+},
+{
+"para": 93,
+"pre": "—well in.’",
+"speaker": "the Dormouse"
+},
+{
+"para": 95,
+"pre": "They were learning to dr",
+"speaker": "the Dormouse"
+},
+{
+"para": 95,
+"pre": "and they drew all manner",
+"speaker": "the Dormouse"
+},
+{
+"para": 96,
+"pre": "Why with an M?’",
+"speaker": "Alice"
+},
+{
+"para": 97,
+"pre": "Why not?’",
+"speaker": "the March Hare"
+},
+{
+"para": 99,
+"pre": "—that begins with an M, ",
+"speaker": "the Dormouse"
+},
+{
+"para": 100,
+"pre": "Really, now you ask me,’",
+"speaker": "Alice"
+},
+{
+"para": 100,
+"pre": "I don’t think—’",
+"speaker": "Alice"
+},
+{
+"para": 101,
+"pre": "Then you shouldn’t talk,",
+"speaker": "the Hatter"
+},
+{
+"para": 103,
+"pre": "At any rate I’ll never g",
+"speaker": "Alice"
+},
+{
+"para": 103,
+"pre": "It’s the stupidest tea-p",
+"speaker": "Alice"
+},
+{
+"para": 104,
+"pre": "That’s very curious!’",
+"speaker": "Alice"
+},
+{
+"para": 104,
+"pre": "But everything’s curious",
+"speaker": "Alice"
+},
+{
+"para": 105,
+"pre": "Now, I’ll manage better ",
+"speaker": "Alice"
+}
+]
+}

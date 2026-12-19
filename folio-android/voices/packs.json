@@ -1,0 +1,33 @@
+{
+  "comment": "What .github/workflows/bookden-voices.yml tests and publishes on the bookden-voices release. speakers: the model that works out who is speaking (a key of models). publish: the packs to put on the release.",
+  "speakers": "qwen3-1.7b",
+  "publish": ["kokoro-en"],
+  "models": {
+    "qwen3-1.7b": {
+      "family": "qwen3",
+      "file": "qwen3-1.7b-q4_k_m.gguf",
+      "urls": [
+        "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+        "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf",
+        "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf"
+      ]
+    },
+    "qwen2.5-1.5b": {
+      "family": "qwen2",
+      "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "urls": [
+        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
+      ]
+    },
+    "qwen3-4b-2507": {
+      "family": "qwen2",
+      "file": "qwen3-4b-instruct-2507-q4_k_m.gguf",
+      "reference": true,
+      "urls": [
+        "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+      ]
+    }
+  }
+}

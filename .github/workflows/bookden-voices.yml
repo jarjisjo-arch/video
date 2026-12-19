@@ -1,0 +1,103 @@
+# The downloads behind Bookden's natural voice: the Kokoro voice pack and the small model that works out
+# who is speaking (folio-android/voices). Tests how well each model names the speakers in three public-domain
+# novels (folio-android/voices/eval), then puts the packs listed in folio-android/voices/packs.json, with a
+# manifest.json the app reads, on the "bookden-voices" release.
+name: Bookden voices
+
+on:
+  push:
+    paths:
+      - 'folio-android/voices/**'
+      - 'folio-android/native/llm/**'
+      - 'folio/js/reader/speakers*.js'
+      - '.github/workflows/bookden-voices.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bookden-voices
+  cancel-in-progress: true
+
+jobs:
+  voices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the model bridge for this computer
+        run: |
+          curl -fsSL --retry 3 -o /tmp/lcp.tar.gz https://files.pythonhosted.org/packages/source/l/llama-cpp-python/llama_cpp_python-0.3.38.tar.gz
+          echo "0570c9736b5e2a239b651da18687238eeba7fc2369dcdfd8cbb009dc1321e23f  /tmp/lcp.tar.gz" | sha256sum -c -
+          tar xzf /tmp/lcp.tar.gz -C /tmp llama_cpp_python-0.3.38/vendor/llama.cpp
+          cmake -S folio-android/voices/eval -B /tmp/llmbuild -DLLAMA_DIR=/tmp/llama_cpp_python-0.3.38/vendor/llama.cpp -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/llmbuild -j4
+          ls -l /tmp/llmbuild/llm-test
+
+      # the models (a few GB), kept between runs
+      - uses: actions/cache@v4
+        with:
+          path: ~/models
+          key: models-${{ hashFiles('folio-android/voices/packs.json') }}
+          restore-keys: models-
+
+      - name: Get the models
+        run: |
+          mkdir -p ~/models
+          python3 - <<'PY'
+          import json, os, subprocess
+          cfg = json.load(open('folio-android/voices/packs.json'))
+          for key, m in cfg['models'].items():
+              out = os.path.expanduser('~/models/' + m['file'])
+              if os.path.exists(out) and os.path.getsize(out) > 100_000_000:
+                  print(key, 'already here')
+                  continue
+              for url in m['urls']:
+                  r = subprocess.run(['curl', '-fsSL', '--retry', '3', '-o', out, url])
+                  if r.returncode == 0 and os.path.getsize(out) > 100_000_000:
+                      print(key, 'from', url, os.path.getsize(out), 'bytes')
+                      break
+                  print(key, 'not at', url)
+              else:
+                  if os.path.exists(out):
+                      os.remove(out)
+          PY
+          ls -l ~/models
+
+      - name: How well each model names the speakers
+        run: |
+          echo "=== the rules alone"
+          node folio-android/voices/eval/eval-speakers.mjs
+          python3 -c "import json; [print(k, m['file'], m['family']) for k, m in json.load(open('folio-android/voices/packs.json'))['models'].items()]" > /tmp/models.txt
+          while read -r key file family; do
+            if [ ! -f ~/models/$file ]; then echo "=== $key: not downloaded"; continue; fi
+            echo "=== $key"
+            SHOW=1 node folio-android/voices/eval/eval-speakers.mjs /tmp/llmbuild/llm-test ~/models/$file $family
+          done < /tmp/models.txt
+
+      - name: Make the voice pack
+        run: bash folio-android/voices/make-kokoro-pack.sh /tmp/kokoro-en.zip
+
+      - name: Publish to the bookden-voices release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 folio-android/voices/manifest.py "$GH_REPO" /tmp/kokoro-en.zip ~/models /tmp/publish > /tmp/files.txt
+          cat /tmp/publish/manifest.json
+          if ! gh release view bookden-voices >/dev/null 2>&1; then
+            gh release create bookden-voices --title "Bookden voices" --latest=false --target "$GITHUB_SHA" \
+              --notes "Downloads behind Bookden's natural voice, fetched inside the app when a reader turns it on: the Kokoro voice (Apache 2.0) and the small model that works out who is speaking (Qwen, Apache 2.0). manifest.json lists them."
+          fi
+          gh release view bookden-voices --json assets --jq '.assets[] | "\(.name) \(.size)"' > /tmp/have.txt || true
+          while read -r f; do
+            size=$(stat -c %s "/tmp/publish/$f")
+            if [ "$f" != manifest.json ] && grep -qx "$f $size" /tmp/have.txt; then echo "$f is already there"; continue; fi
+            gh release upload bookden-voices "/tmp/publish/$f" --clobber
+          done < /tmp/files.txt

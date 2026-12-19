@@ -2,6 +2,7 @@ package com.bookden.reader;
 
 import android.accounts.Account;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.Intent;
@@ -9,6 +10,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.provider.OpenableColumns;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -67,13 +69,21 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.json.JSONObject;
+import com.bookden.llm.LocalLlm;
 
 /**
  * What Bookden needs from Android that a web page can't do inside an app: read aloud with the
  * phone's voices, save files where the reader chooses, keep the screen on, receive PDFs that
  * other apps open with Bookden or share to it, handle the back button, remind the reader
  * before their reading streak ends, translate passages on the phone, and get the reader's
- * permission to keep Bookden's backup in their Google Drive.
+ * permission to keep Bookden's backup in their Google Drive, and read aloud with the natural
+ * voice (Kokoro, on the phone) with a voice for each character, which a small on-phone model
+ * helps to tell apart (see NaturalVoice, VoicePacks and com.bookden.llm.LocalLlm).
  * Called from folio/js/native.js.
  */
 @CapacitorPlugin(
@@ -284,6 +294,11 @@ public class FolioNativePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        if (voice != null) voice.destroy();
+        if (llm != null) {
+            llm.cancel();
+            llmWork.execute(llm::unload);
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();
@@ -901,5 +916,278 @@ public class FolioNativePlugin extends Plugin {
         };
         if (token == null || token.isEmpty()) revoke.run();
         else clearCachedToken(token, revoke);
+    }
+
+    // ---- natural voice: Kokoro on the phone, and a small model that tells who is speaking -------------
+
+    private NaturalVoice voice;
+    private LocalLlm llm;
+    private String llmPath = "";
+    private final ExecutorService voiceWork = Executors.newCachedThreadPool();
+    // the model works in the background, behind the voice (whose sentences must be ready in time)
+    private final ExecutorService llmWork = Executors.newSingleThreadExecutor((r) -> new Thread(() -> {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+        r.run();
+    }, "bookden-llm"));
+
+    private synchronized NaturalVoice voice() {
+        if (voice == null) {
+            voice = new NaturalVoice(getContext());
+            voice.setOnInterrupted(() -> notifyListeners("voiceInterrupted", new JSObject()));
+        }
+        return voice;
+    }
+
+    private static JSObject toJs(Map<String, Object> m) {
+        JSObject o = new JSObject();
+        for (Map.Entry<String, Object> e : m.entrySet()) o.put(e.getKey(), e.getValue());
+        return o;
+    }
+
+    private static String why(Throwable e) {
+        Throwable c = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+        return c.getMessage() != null ? c.getMessage() : c.toString();
+    }
+
+    /** What this phone can do: { engine, llm, cores, memory (bytes), free (bytes) }. */
+    @PluginMethod
+    public void voiceInfo(PluginCall call) {
+        voiceWork.execute(() -> {
+            JSObject r = new JSObject();
+            r.put("engine", NaturalVoice.available());
+            if (!NaturalVoice.available()) r.put("engineError", NaturalVoice.LIBRARY_ERROR);
+            boolean llmOk = LocalLlm.available();
+            r.put("llm", llmOk);
+            if (!llmOk) r.put("llmError", LocalLlm.error());
+            r.put("cores", Runtime.getRuntime().availableProcessors());
+            r.put("threads", NaturalVoice.defaultThreads());
+            ActivityManager am = (ActivityManager) getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                r.put("memory", mi.totalMem);
+            }
+            try {
+                r.put("free", VoicePacks.freeSpace(getContext()));
+            } catch (Exception ignored) {}
+            call.resolve(r);
+        });
+    }
+
+    /** The list of downloadable packs (a small JSON file on Bookden's GitHub release). */
+    @PluginMethod
+    public void voiceManifest(PluginCall call) {
+        final String url = call.getString("url", "");
+        voiceWork.execute(() -> {
+            try {
+                JSObject r = new JSObject();
+                r.put("text", VoicePacks.fetchText(url));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("Couldn't get the list of voices: " + why(e), "network");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void voicePackDownload(PluginCall call) {
+        try {
+            VoicePacks.download(getContext(), call.getString("pack", ""), call.getString("url", ""), call.getString("version", ""),
+                call.getBoolean("wifiOnly", true), call.getString("title", "Bookden"));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Couldn't start the download: " + why(e));
+        }
+    }
+
+    /** { <pack>: { state, version, done, total, bytes, reason } } for the packs described in `packs`. */
+    @PluginMethod
+    public void voicePackStatus(PluginCall call) {
+        final JSArray defs = call.getArray("packs", new JSArray());
+        voiceWork.execute(() -> {
+            try {
+                JSObject r = new JSObject();
+                for (int i = 0; i < defs.length(); i++) {
+                    JSONObject d = defs.getJSONObject(i);
+                    String pack = d.getString("pack");
+                    r.put(pack, toJs(VoicePacks.status(getContext(), pack, d.optString("version", ""), d.optLong("bytes", 0),
+                        d.optString("sha256", ""), d.optString("kind", "zip"), d.optString("file", ""))));
+                }
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("Couldn't check the downloads: " + why(e));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void voicePackCancel(PluginCall call) {
+        try {
+            String pack = call.getString("pack", "");
+            VoicePacks.cancel(getContext(), pack);
+            VoicePacks.clearFailure(pack);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(why(e));
+        }
+    }
+
+    @PluginMethod
+    public void voicePackDelete(PluginCall call) {
+        final String pack = call.getString("pack", "");
+        final boolean isModel = call.getBoolean("model", false);
+        if (isModel && llm != null) {
+            llm.cancel();
+            llmWork.execute(() -> {
+                llm.unload();
+                llmPath = "";
+            });
+        } else if (!isModel && voice != null) voice.unload();
+        voiceWork.execute(() -> {
+            try {
+                if (isModel) llmWork.submit(() -> {}).get(); // after the model has let go of the file
+                VoicePacks.delete(getContext(), pack);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(why(e));
+            }
+        });
+    }
+
+    /** Loads the natural voice: { pack, accent: "us" | "gb", threads }. Resolves { sampleRate, voices, threads, loadMs }. */
+    @PluginMethod
+    public void voiceLoad(PluginCall call) {
+        if (!NaturalVoice.available()) {
+            call.reject("The natural voice doesn't work on this phone", "unsupported");
+            return;
+        }
+        final java.io.File dir;
+        try {
+            dir = VoicePacks.dir(getContext(), call.getString("pack", "kokoro-en"));
+        } catch (Exception e) {
+            call.reject(why(e));
+            return;
+        }
+        final Future<Map<String, Object>> f = voice().load(dir, call.getString("accent", "us"), call.getInt("threads", 0));
+        voiceWork.execute(() -> {
+            try {
+                call.resolve(toJs(f.get()));
+            } catch (Exception e) {
+                call.reject("Couldn't load the voice: " + why(e), "load");
+            }
+        });
+    }
+
+    /** Starts making sentences into sound ahead of time: { items: [{ id, text, sid, speed }] }. */
+    @PluginMethod
+    public void voicePrepare(PluginCall call) {
+        try {
+            JSArray items = call.getArray("items", new JSArray());
+            List<Object[]> list = new ArrayList<>();
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.getJSONObject(i);
+                list.add(new Object[] { it.getString("id"), it.optString("text", ""), it.optInt("sid", 0), (float) it.optDouble("speed", 1) });
+            }
+            voice().prepare(list);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(why(e));
+        }
+    }
+
+    /** Plays one sentence: { id, text, sid, speed }. Resolves { outcome: done | stopped | failed, makeMs, audioMs }. */
+    @PluginMethod
+    public void voicePlay(PluginCall call) {
+        voice().play(call.getString("id", ""), call.getString("text", ""), call.getInt("sid", 0), call.getFloat("speed", 1f), (outcome, error, makeMs, audioMs) -> {
+            JSObject r = new JSObject();
+            r.put("outcome", outcome);
+            r.put("makeMs", makeMs);
+            r.put("audioMs", audioMs);
+            if (error != null) r.put("error", error);
+            call.resolve(r);
+        });
+    }
+
+    @PluginMethod
+    public void voiceStop(PluginCall call) {
+        if (voice != null) voice.stop(call.getBoolean("clear", false));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void voiceUnload(PluginCall call) {
+        if (voice != null) voice.unload();
+        call.resolve();
+    }
+
+    /** Loads the small model: { pack, file, ctx, threads }. */
+    @PluginMethod
+    public void llmLoad(PluginCall call) {
+        final String pack = call.getString("pack", "");
+        final String file = call.getString("file", "model.gguf");
+        final int ctx = call.getInt("ctx", 4096);
+        final int threads = call.getInt("threads", 2);
+        llmWork.execute(() -> {
+            try {
+                if (!LocalLlm.available()) throw new IllegalStateException("This phone can't run it (" + LocalLlm.error() + ")");
+                synchronized (this) {
+                    if (llm == null) llm = new LocalLlm();
+                }
+                java.io.File f = new java.io.File(VoicePacks.dir(getContext(), pack), new java.io.File(file).getName());
+                if (!f.isFile()) throw new IllegalStateException("It isn't downloaded");
+                long t0 = System.currentTimeMillis();
+                String key = f.getPath() + "|" + ctx + "|" + threads;
+                if (!llm.loaded() || !key.equals(llmPath)) {
+                    llm.load(f.getPath(), ctx, threads);
+                    llmPath = key;
+                }
+                JSObject r = new JSObject();
+                r.put("loadMs", System.currentTimeMillis() - t0);
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject("Couldn't load the model: " + why(e), "load");
+            }
+        });
+    }
+
+    /** Continues a prompt: { prompt, grammar, maxTokens }. Resolves { text, promptTokens, madeTokens, promptMs, madeMs }. */
+    @PluginMethod
+    public void llmRun(PluginCall call) {
+        final String prompt = call.getString("prompt", "");
+        final String grammar = call.getString("grammar", "");
+        final int max = call.getInt("maxTokens", 256);
+        llmWork.execute(() -> {
+            try {
+                if (llm == null || !llm.loaded()) throw new IllegalStateException("The model isn't loaded");
+                long[] st = new long[4];
+                String out = llm.run(prompt, grammar, max, st);
+                JSObject r = new JSObject();
+                r.put("text", out);
+                r.put("promptTokens", st[0]);
+                r.put("madeTokens", st[1]);
+                r.put("promptMs", st[2]);
+                r.put("madeMs", st[3]);
+                call.resolve(r);
+            } catch (Throwable e) {
+                String w = why(e);
+                call.reject(w, "cancelled".equals(w) ? "cancelled" : "failed");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void llmCancel(PluginCall call) {
+        if (llm != null) llm.cancel();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void llmUnload(PluginCall call) {
+        if (llm != null) llm.cancel();
+        llmWork.execute(() -> {
+            if (llm != null) llm.unload();
+            llmPath = "";
+            call.resolve();
+        });
     }
 }

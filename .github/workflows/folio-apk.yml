@@ -9,6 +9,8 @@ on:
     paths:
       - 'folio/**'
       - 'folio-android/**'
+      - '!folio-android/voices/**'
+      - '!folio-android/play/**'
       - '.github/workflows/folio-apk.yml'
   workflow_dispatch:
 

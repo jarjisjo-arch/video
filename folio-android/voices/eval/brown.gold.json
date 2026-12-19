@@ -1,0 +1,649 @@
+{
+"aliases": {
+"Father Brown": [
+"Father Brown",
+"Brown",
+"the Reverend Brown",
+"Mr Brown",
+"Mr. Brown",
+"the priest"
+],
+"Dr. Hood": [
+"Dr. Hood",
+"Hood",
+"Orion Hood",
+"Dr. Orion Hood"
+],
+"Maggie": [
+"Maggie",
+"Miss MacNab",
+"Maggie MacNab"
+],
+"Mrs. MacNab": [
+"Mrs. MacNab",
+"Mrs MacNab"
+]
+},
+"lines": [
+{
+"para": 4,
+"pre": "My name is Brown. Pray e",
+"speaker": "Father Brown"
+},
+{
+"para": 6,
+"pre": "I hardly understand you,",
+"speaker": "Dr. Hood"
+},
+{
+"para": 6,
+"pre": "I fear you have mistaken",
+"speaker": "Dr. Hood"
+},
+{
+"para": 7,
+"pre": "Oh, this is of the great",
+"speaker": "Father Brown"
+},
+{
+"para": 7,
+"pre": "Why, her mother won’t le",
+"speaker": "Father Brown"
+},
+{
+"para": 8,
+"pre": "And still,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 8,
+"pre": "I do not quite understan",
+"speaker": "Dr. Hood"
+},
+{
+"para": 9,
+"pre": "You see, they want to ge",
+"speaker": "Father Brown"
+},
+{
+"para": 9,
+"pre": "Maggie MacNab and young ",
+"speaker": "Father Brown"
+},
+{
+"para": 11,
+"pre": "Mr Brown,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 11,
+"pre": "it is quite fourteen and",
+"speaker": "Dr. Hood"
+},
+{
+"para": 13,
+"pre": "I told you my name was B",
+"speaker": "Father Brown"
+},
+{
+"para": 14,
+"pre": "And the young woman of t",
+"speaker": "Dr. Hood"
+},
+{
+"para": 14,
+"pre": "what does she want?”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 15,
+"pre": "Why, she wants to marry ",
+"speaker": "Father Brown"
+},
+{
+"para": 15,
+"pre": "That is just the awful c",
+"speaker": "Father Brown"
+},
+{
+"para": 16,
+"pre": "It is indeed a hideous e",
+"speaker": "Dr. Hood"
+},
+{
+"para": 17,
+"pre": "This young James Todhunt",
+"speaker": "Father Brown"
+},
+{
+"para": 17,
+"pre": "is a very decent man so ",
+"speaker": "Father Brown"
+},
+{
+"para": 19,
+"pre": "Even in a minute instanc",
+"speaker": "Dr. Hood"
+},
+{
+"para": 21,
+"pre": "I’m sorry to interrupt y",
+"speaker": "Maggie"
+},
+{
+"para": 21,
+"pre": "but I had to follow Fath",
+"speaker": "Maggie"
+},
+{
+"para": 22,
+"pre": "Why, what has happened, ",
+"speaker": "Father Brown"
+},
+{
+"para": 23,
+"pre": "James has been murdered,",
+"speaker": "Maggie"
+},
+{
+"para": 23,
+"pre": "That man Glass has been ",
+"speaker": "Maggie"
+},
+{
+"para": 24,
+"pre": "That man Glass?”",
+"speaker": "Father Brown"
+},
+{
+"para": 25,
+"pre": "I know his name is Glass",
+"speaker": "Maggie"
+},
+{
+"para": 25,
+"pre": "I heard it through the d",
+"speaker": "Maggie"
+},
+{
+"para": 26,
+"pre": "But time for what?”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 26,
+"pre": "What is there about Mr G",
+"speaker": "Dr. Hood"
+},
+{
+"para": 27,
+"pre": "I tried to break down th",
+"speaker": "Maggie"
+},
+{
+"para": 27,
+"pre": "Then I ran to the back-y",
+"speaker": "Maggie"
+},
+{
+"para": 28,
+"pre": "This is very serious,”",
+"speaker": "Father Brown"
+},
+{
+"para": 28,
+"pre": "in point of fact I was j",
+"speaker": "Father Brown"
+},
+{
+"para": 29,
+"pre": "Has been largely altered",
+"speaker": "Dr. Hood"
+},
+{
+"para": 29,
+"pre": "I do not think this youn",
+"speaker": "Dr. Hood"
+},
+{
+"para": 33,
+"pre": "Mr Glass’s hat,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 33,
+"pre": "How to explain the absen",
+"speaker": "Dr. Hood"
+},
+{
+"para": 34,
+"pre": "But, good heavens!”",
+"speaker": "Maggie"
+},
+{
+"para": 34,
+"pre": "aren’t you going to unti",
+"speaker": "Maggie"
+},
+{
+"para": 35,
+"pre": "I say `old’ with intenti",
+"speaker": "Dr. Hood"
+},
+{
+"para": 35,
+"pre": "my reason for it might s",
+"speaker": "Dr. Hood"
+},
+{
+"para": 36,
+"pre": "By the way,”",
+"speaker": "Father Brown"
+},
+{
+"para": 36,
+"pre": "might it not be as well ",
+"speaker": "Father Brown"
+},
+{
+"para": 37,
+"pre": "Our lesson from the drin",
+"speaker": "Dr. Hood"
+},
+{
+"para": 37,
+"pre": "I may say at once that i",
+"speaker": "Dr. Hood"
+},
+{
+"para": 38,
+"pre": "Look here,”",
+"speaker": "Maggie"
+},
+{
+"para": 38,
+"pre": "if you don’t let me pass",
+"speaker": "Maggie"
+},
+{
+"para": 39,
+"pre": "I should not advise you,",
+"speaker": "Dr. Hood"
+},
+{
+"para": 39,
+"pre": "to be in any hurry to fe",
+"speaker": "Dr. Hood"
+},
+{
+"para": 40,
+"pre": "Are you going to take th",
+"speaker": "Maggie"
+},
+{
+"para": 42,
+"pre": "No; I think these ropes ",
+"speaker": "Dr. Hood"
+},
+{
+"para": 43,
+"pre": "What do you mean?”",
+"speaker": "Father Brown"
+},
+{
+"para": 45,
+"pre": "Because you find Mr Todh",
+"speaker": "Dr. Hood"
+},
+{
+"para": 45,
+"pre": "you all jump to the conc",
+"speaker": "Dr. Hood"
+},
+{
+"para": 45,
+"pre": "this is the only exit, a",
+"speaker": "Dr. Hood"
+},
+{
+"para": 46,
+"pre": "But the ropes?”",
+"speaker": "Father Brown"
+},
+{
+"para": 47,
+"pre": "Ah, the ropes,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 47,
+"pre": "Miss MacNab very much wa",
+"speaker": "Dr. Hood"
+},
+{
+"para": 48,
+"pre": "What?”",
+"speaker": "*"
+},
+{
+"para": 49,
+"pre": "I have looked at all the",
+"speaker": "Dr. Hood"
+},
+{
+"para": 49,
+"pre": "I happen to know somethi",
+"speaker": "Dr. Hood"
+},
+{
+"para": 51,
+"pre": "Say it again, please,”",
+"speaker": "Father Brown"
+},
+{
+"para": 51,
+"pre": "do you mean that Todhunt",
+"speaker": "Father Brown"
+},
+{
+"para": 52,
+"pre": "That is what I mean,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 53,
+"pre": "Jerusalem!”",
+"speaker": "Father Brown"
+},
+{
+"para": 53,
+"pre": "I wonder if it could pos",
+"speaker": "Father Brown"
+},
+{
+"para": 54,
+"pre": "Yes, that’s it!”",
+"speaker": "Father Brown"
+},
+{
+"para": 54,
+"pre": "Can’t you see it in the ",
+"speaker": "Father Brown"
+},
+{
+"para": 56,
+"pre": "His eyes do look queer,”",
+"speaker": "Maggie"
+},
+{
+"para": 56,
+"pre": "You brutes; I believe it",
+"speaker": "Maggie"
+},
+{
+"para": 57,
+"pre": "Not that, I think,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 57,
+"pre": "the eyes have certainly ",
+"speaker": "Dr. Hood"
+},
+{
+"para": 58,
+"pre": "Oh, bosh!”",
+"speaker": "Father Brown"
+},
+{
+"para": 58,
+"pre": "can’t you see he’s laugh",
+"speaker": "Father Brown"
+},
+{
+"para": 59,
+"pre": "Laughing!”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 59,
+"pre": "but what on earth can he",
+"speaker": "Dr. Hood"
+},
+{
+"para": 60,
+"pre": "Well,”",
+"speaker": "Father Brown"
+},
+{
+"para": 60,
+"pre": "not to put too fine a po",
+"speaker": "Father Brown"
+},
+{
+"para": 61,
+"pre": "Now you know about what?",
+"speaker": "Dr. Hood"
+},
+{
+"para": 62,
+"pre": "Now I know,”",
+"speaker": "Father Brown"
+},
+{
+"para": 62,
+"pre": "the profession of Mr Tod",
+"speaker": "Father Brown"
+},
+{
+"para": 64,
+"pre": "Dr Hood,”",
+"speaker": "Father Brown"
+},
+{
+"para": 64,
+"pre": "you are a great poet! Yo",
+"speaker": "Father Brown"
+},
+{
+"para": 65,
+"pre": "I have no notion what yo",
+"speaker": "Dr. Hood"
+},
+{
+"para": 65,
+"pre": "my facts are all inevita",
+"speaker": "Dr. Hood"
+},
+{
+"para": 66,
+"pre": "That’s it, that’s it,”",
+"speaker": "Father Brown"
+},
+{
+"para": 66,
+"pre": "that’s the first idea to",
+"speaker": "Father Brown"
+},
+{
+"para": 66,
+"pre": "that there was never any",
+"speaker": "Father Brown"
+},
+{
+"para": 67,
+"pre": "Do you mean he is absent",
+"speaker": "Dr. Hood"
+},
+{
+"para": 68,
+"pre": "I mean he is absent from",
+"speaker": "Father Brown"
+},
+{
+"para": 68,
+"pre": "he is absent from the Na",
+"speaker": "Father Brown"
+},
+{
+"para": 69,
+"pre": "Do you seriously mean,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 69,
+"pre": "that there is no such pe",
+"speaker": "Dr. Hood"
+},
+{
+"para": 70,
+"pre": "It does seem a pity,”",
+"speaker": "Father Brown"
+},
+{
+"para": 71,
+"pre": "Well,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 71,
+"pre": "before we go on to the h",
+"speaker": "Dr. Hood"
+},
+{
+"para": 72,
+"pre": "It is Mr Todhunter’s,”",
+"speaker": "Father Brown"
+},
+{
+"para": 73,
+"pre": "But it doesn’t fit him,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 73,
+"pre": "He couldn’t possibly wea",
+"speaker": "Dr. Hood"
+},
+{
+"para": 74,
+"pre": "I never said he could we",
+"speaker": "Father Brown"
+},
+{
+"para": 74,
+"pre": "I said it was his hat. O",
+"speaker": "Father Brown"
+},
+{
+"para": 75,
+"pre": "And what is the shade of",
+"speaker": "Dr. Hood"
+},
+{
+"para": 76,
+"pre": "My good sir,”",
+"speaker": "Father Brown"
+},
+{
+"para": 76,
+"pre": "if you will walk down th",
+"speaker": "Father Brown"
+},
+{
+"para": 77,
+"pre": "But a hatter,”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 77,
+"pre": "can get money out of his",
+"speaker": "Dr. Hood"
+},
+{
+"para": 78,
+"pre": "Rabbits,”",
+"speaker": "Father Brown"
+},
+{
+"para": 79,
+"pre": "What?”",
+"speaker": "Dr. Hood"
+},
+{
+"para": 80,
+"pre": "Rabbits, ribbons, sweetm",
+"speaker": "Father Brown"
+},
+{
+"para": 80,
+"pre": "Didn’t you see it all wh",
+"speaker": "Father Brown"
+},
+{
+"para": 81,
+"pre": "Do you mean inside Mr To",
+"speaker": "Mrs. MacNab"
+},
+{
+"para": 82,
+"pre": "I do not mean inside Mr ",
+"speaker": "Father Brown"
+},
+{
+"para": 82,
+"pre": "I mean inside Mr Todhunt",
+"speaker": "Father Brown"
+},
+{
+"para": 83,
+"pre": "Well, what in the name o",
+"speaker": "Mrs. MacNab"
+},
+{
+"para": 84,
+"pre": "Mr Todhunter,”",
+"speaker": "Father Brown"
+},
+{
+"para": 84,
+"pre": "is learning to be a prof",
+"speaker": "Father Brown"
+},
+{
+"para": 85,
+"pre": "But What about the two v",
+"speaker": "Maggie"
+},
+{
+"para": 86,
+"pre": "Have you never heard a v",
+"speaker": "Father Brown"
+},
+{
+"para": 86,
+"pre": "Don’t you know they spea",
+"speaker": "Father Brown"
+},
+{
+"para": 87,
+"pre": "You are certainly a very",
+"speaker": "Dr. Hood"
+},
+{
+"para": 87,
+"pre": "it could not have been d",
+"speaker": "Dr. Hood"
+},
+{
+"para": 88,
+"pre": "Well, that,”",
+"speaker": "Father Brown"
+},
+{
+"para": 88,
+"pre": "that’s the silliest part",
+"speaker": "Father Brown"
+}
+]
+}
