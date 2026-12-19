@@ -319,8 +319,9 @@ export const stopPreview = () => nativeVoice?.stop(false);
 
 // ---- who says what, in one book ---------------------------------------------------------------------------------
 
-const MODEL_CTX = 3072; // tokens the model reads at once (its memory grows with this)
-const PASSAGE_CHARS = 5200; // a request's text at most (about 1,500 tokens)
+// tokens the model reads at once: its memory grows with this (Qwen3 1.7B: about 115 KB a token, so 290 MB)
+const MODEL_CTX = 2560;
+const PASSAGE_CHARS = 3600; // a request's passage at most (about 1,000 tokens, with room for the rest)
 const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 // what analyzePage carries from one page to the next (everything but the cast, which is the book's)
@@ -526,7 +527,7 @@ export class BookVoices {
     let cur = [];
     let size = 0;
     for (const s of r.segs) {
-      if (size > PASSAGE_CHARS && cur.length && s.para !== cur[cur.length - 1].para) {
+      if (size + s.text.length > PASSAGE_CHARS && cur.length && s.para !== cur[cur.length - 1].para) {
         parts.push(cur);
         cur = [];
         size = 0;
