@@ -173,9 +173,25 @@ export function releaseModelSoon(ms = 90000) {
 const OTHER_SCRIPT = /(?=\p{L})\P{Script=Latin}/u;
 const HAS_WORD = /[\p{L}\p{N}]/u;
 
-/** The words as the voice should get them: no quotation marks, emoji or underscores for italics. */
+const ROMAN = { I: 1, V: 5, X: 10, L: 50, C: 100 };
+function roman(r) {
+  let n = 0;
+  for (let i = 0; i < r.length; i++) {
+    const v = ROMAN[r[i]];
+    n += v < (ROMAN[r[i + 1]] || 0) ? -v : v;
+  }
+  return n;
+}
+
+/**
+ * The words as the voice should get them: no quotation marks, emoji or underscores for italics; words in
+ * capitals for emphasis ("PLENTY of room", "It IS") as words, not spelled out (short ones like FBI stay
+ * capitals); "Chapter VII" as "Chapter 7".
+ */
 export function sayable(text) {
   return String(text || '')
+    .replace(/\b(chapter|book|part|volume|act|scene|letter)\s+([IVXLC]{1,7})\b/gi, (m, w, r) => `${w} ${roman(r.toUpperCase())}`)
+    .replace(/\b[A-Z][A-Z'’]*[A-Z]\b/g, (w) => (w.length >= 4 && /[AEIOUY]/.test(w)) || EN_WORDS.has(w.toLowerCase()) ? w.toLowerCase() : w)
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
     .replace(/[“”„«»"_*]/g, '')
     .replace(/(^|[^\p{L}\p{N}])‘/gu, '$1')
