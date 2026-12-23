@@ -68,6 +68,7 @@ jobs:
 
   # an emulated phone, without the speaker model (see folio-android/test/emulator.sh)
   phone:
+    if: false # an emulated Android 16 freezes when a book is added: android16-trial.yml looks for a way
     needs: build
     strategy:
       fail-fast: false
@@ -125,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        android: ['14.0.0', '15.0.0', '16.0.0']
+        android: ['14.0.0', '15.0.0'] # (16.0.0 doesn't start there yet: android16-trial.yml)
         part: [listen, prepare, charge]
         cpus: ['4']
         include:

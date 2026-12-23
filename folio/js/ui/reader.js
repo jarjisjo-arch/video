@@ -139,7 +139,7 @@ export function Reader({ bookId }) {
     const rec = { ...place, by, ms: Date.now() };
     stopRef.current = rec;
     setStop(rec);
-    setProgress(bookRef.current.id, { stop: rec });
+    setProgress(bookRef.current.id, { stop: rec }, { now: by === 'voice' }); // Bookden may be swiped away at any moment
   };
   function clearStop() {
     const was = stopRef.current;
@@ -925,6 +925,7 @@ export function Reader({ bookId }) {
           setTts(st.status === 'stopped' ? null : st);
           tellPlayer(st);
           if (st.status !== 'stopped') return;
+          voicesRef.current?.rest();
           releaseModelSoon();
           tellChapters(st);
           if (st.reason === 'failed') toast(t('Read aloud didn’t work. Your device may not have a voice installed for this language.'), { kind: 'error', duration: 8000 });

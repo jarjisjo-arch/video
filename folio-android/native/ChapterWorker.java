@@ -339,8 +339,7 @@ final class ChapterWorker {
     }
 
     private void work() {
-        boolean more = true;
-        while (more) {
+        while (true) {
             for (JSONObject it; !stopping && (it = next()) != null; ) {
                 try {
                     prepare(it);
@@ -353,15 +352,19 @@ final class ChapterWorker {
                 }
             }
             now = null;
-            SpeakerModel.get(context).unload();
-            if (!FolioNativePlugin.readerOpen) NaturalVoice.get(context).unload();
             synchronized (this) {
-                more = again;
+                if (!again) {
+                    thread = null;
+                    break;
+                }
                 again = false;
-                if (!more) thread = null;
             }
         }
+        // the notification goes at once; only then the memory, which may have to wait for a question of the page's own
+        // (someone is listening to this book)
         tell(true, true);
+        if (!running()) SpeakerModel.get(context).unload();
+        if (!running() && !FolioNativePlugin.readerOpen) NaturalVoice.get(context).unload();
     }
 
     // a chapter that can't be prepared doesn't hold up the rest

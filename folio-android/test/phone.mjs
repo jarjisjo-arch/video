@@ -125,6 +125,13 @@ export function sounding() {
   return sh('dumpsys audio').split('\n').some((l) => l.includes(`u/pid:${uid}/`) && /state:started/.test(l));
 }
 
+/** What keeps the phone's processor busy, over the next two seconds: the busiest threads, in percent of one core. */
+export function busy(n = 9) {
+  const all = sh(`top -H -b -n 2 -d 2 -m ${n} -s 1 -o %CPU,CMD,NAME`).split('\n');
+  return all.slice(all.findLastIndex((l) => /%CPU/.test(l)) + 1).map((l) => l.trim().split(/\s+/)).filter((l) => l.length > 2)
+    .map(([cpu, ...rest]) => `${cpu}% ${rest.slice(0, -1).join(' ')} (${rest.at(-1).split('/').pop()})`).join(', ');
+}
+
 /** How much of one processor Bookden takes, its page included, in percent. */
 export async function processor(seconds = 15) {
   const ticks = () => {
@@ -263,8 +270,21 @@ export class App {
     }
     this.recording = true;
     await this.run(RECORD);
+    await this.carryOn();
     log('  Bookden is up');
     return this;
+  }
+
+  /** Taps Continue where Bookden celebrates the day's reading (it may, half a second after it is opened). */
+  async carryOn() {
+    for (let i = 0; i < 8; i++) {
+      if (await this.run(() => { const b = document.querySelector('.cel-go'); b?.click(); return !!b; })) {
+        log('  (a day more in the streak: Continue)');
+        await sleep(900);
+        return;
+      }
+      await sleep(250);
+    }
   }
 
   /** Downloads voice packs the way Settings does. */
@@ -349,7 +369,7 @@ const RECORD = () => {
     } else if (/^(voiceLoad|llm|chapterPut|voiceStop)/.test(method)) {
       const r = { method, call: Date.now() };
       rec.calls.push(r);
-      p.then(() => { r.end = Date.now(); }, (e) => { r.end = Date.now(); r.error = String(e?.message || e); });
+      p.then((x) => { r.end = Date.now(); r.loadMs = x?.loadMs; }, (e) => { r.end = Date.now(); r.error = String(e?.message || e); });
     }
     return p;
   };
@@ -358,6 +378,9 @@ const RECORD = () => {
     if (r && !r.start) r.start = Date.now();
   });
 };
+
+/** Text with every apostrophe alike (the page has ’, a line that is read has '). */
+export const plain = (s) => String(s || '').replace(/[’‘]/g, "'");
 
 /** The silences between lines, as heard: { lines, longest, over1s, all } in ms. */
 export function silences(plays) {
@@ -401,8 +424,9 @@ export async function test(name, fn) {
   for (const line of l.mine) log('  log:', line.slice(0, 220));
   expect(!l.bad.length, `no crash and nothing hanging${l.bad.length ? ': ' + l.bad.join(' | ').slice(0, 1500) : ''}`);
   if (l.bad.length) console.log(fs.readFileSync(path.join(OUT, 'logcat.txt'), 'utf8').split('\n').filter((x) => /AndroidRuntime|DEBUG|libc/.test(x)).slice(0, 80).join('\n'));
-  // (the second is Capacitor's own: it tries before there is a page, and again when there is one)
-  const errors = app.errors.filter((e) => !/net::ERR|favicon|Error injecting safe area CSS/.test(e));
+  // (the last two: Capacitor tries before there is a page, and again when there is one; and these phones have no voice of
+  // their own, which Bookden is told when it asks for the voices)
+  const errors = app.errors.filter((e) => !/net::ERR|favicon|Error injecting safe area CSS|No text-to-speech engine on this phone/.test(e));
   expect(!errors.length, `no errors inside the app${errors.length ? ': ' + errors.slice(0, 6).join(' | ').slice(0, 1500) : ''}`);
   log(problems.length ? `PROBLEMS (${problems.length}):\n- ${problems.join('\n- ')}` : 'ALL GOOD');
   process.exit(problems.length ? 1 : 0);

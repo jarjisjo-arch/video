@@ -84,7 +84,8 @@ public class ChapterService extends Service implements ChapterWorker.Watcher {
                 else if (Build.VERSION.SDK_INT >= 29) startForeground(WORKING, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
                 else startForeground(WORKING, note());
             } catch (IllegalStateException | SecurityException e) {
-                Log.w(TAG, "couldn't start", e); // no time left today: it goes on as a job, while the phone charges
+                // no time left today, or the phone has just started: it goes on as a job, while the phone charges
+                Log.i(TAG, "no notification service now: " + e.getMessage());
                 blockedUntil = System.currentTimeMillis() + 6 * 3600000L;
                 stopSelf(startId);
                 ChapterJob.carryOn(this);

@@ -1,0 +1,67 @@
+# For a moment: which way of starting Android 16 in the cloud can run Bookden? Removed when that is known.
+name: Android 16 trial
+on:
+  push:
+    paths: ['.github/workflows/android16-trial.yml', 'folio-android/test/trial*']
+permissions:
+  contents: read
+jobs:
+  emulated:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: swangle, gpu: swangle_indirect }
+          - { name: guest, gpu: guest }
+          - { name: lavapipe, gpu: lavapipe }
+          - { name: no-vulkan, gpu: swiftshader_indirect, more: '-feature -Vulkan' }
+          - { name: no-directmem, gpu: swiftshader_indirect, more: '-feature -GLDirectMem' }
+          - { name: webview-cpu, gpu: swiftshader_indirect, flags: '--disable-gpu-rasterization --disable-accelerated-2d-canvas' }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # any build of the app will do
+      - uses: actions/cache/restore@v4
+        with:
+          path: folio-android/Bookden-test.apk
+          key: bookden-test-apk-x86_64-none
+          restore-keys: bookden-test-apk-x86_64-
+      - name: Start an emulated phone
+        working-directory: folio-android/test
+        timeout-minutes: 14
+        env:
+          EMU_GPU: ${{ matrix.gpu }}
+          EMU_MORE: ${{ matrix.more }}
+        run: |
+          ls -la ../Bookden-test.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ./emulator.sh 36 host
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -version | head -2 || true
+          "$ANDROID_HOME/emulator/emulator" -help-gpu || true
+      - name: Try it
+        working-directory: folio-android/test
+        env:
+          WEBVIEW_FLAGS: ${{ matrix.flags }}
+        run: node trial.mjs
+      - name: Pictures
+        if: always()
+        working-directory: folio-android/test
+        run: |
+          pip install -q --break-system-packages pillow
+          python3 print-shots.py
+      - if: failure()
+        working-directory: folio-android/test
+        run: grep -iE "gpu|vulkan|gles|swiftshader|error|warn|fail" emulator.log | head -40 || true
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: folio-android/test/trial-arm16.sh

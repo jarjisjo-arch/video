@@ -2,7 +2,7 @@
 // with the phone locked for longer than seven minutes and nobody watching, the player on the lock screen, and the exact
 // word it stops at: kept when Bookden is closed or swiped away in the middle of a sentence, and where the reading starts
 // from the next time.
-import { App, PACKS, PKG, test, expect, log, sleep, sh, shot, screenOff, screenOn, swipeAway, unplugged, notes, player, service, silences, sounding, wakefulness } from './phone.mjs';
+import { App, PACKS, PKG, test, expect, log, sleep, sh, shot, screenOff, screenOn, swipeAway, unplugged, notes, player, service, silences, sounding, wakefulness, busy, plain } from './phone.mjs';
 import { charAt, partAt, startIn } from '../../folio/js/reader/place.js';
 
 const LOCKED = Number(process.env.LOCKED_MS || 7.5 * 60000); // past the five minutes after which browsers freeze a hidden page (newer ones: one)
@@ -19,10 +19,10 @@ await test('Listening', async (app) => {
   log(`reading aloud, for the first time in this book${await app.run(() => matchMedia('(prefers-reduced-motion: reduce)').matches) ? '' : ', with moving signs on the screen'}`);
   const asked = await app.run(() => window.__rec.asked = Date.now());
   await app.more('Read aloud');
-  console.log(sh('top -b -n 2 -d 2 -m 6 -o %CPU,ARGS | tail -7').split('\n').map((l) => '           ' + l.slice(0, 90)).join('\n'));
+  log('  meanwhile the processor is busy with', busy());
   const first = await app.until('the first sound', () => window.__rec.plays.find((p) => p.start), { timeout: 90000, every: 100 });
   const load = await app.run(() => window.__rec.calls.find((c) => c.method === 'voiceLoad'));
-  expect(!load.error, `the voice was called for after ${load.call - asked} ms and loaded in ${load.end - load.call} ms${load.error ? ': ' + load.error : ''}`);
+  expect(!load.error, `the voice was called for after ${load.call - asked} ms and there in ${load.end - load.call} ms (${load.loadMs} ms to load it)${load.error ? ': ' + load.error : ''}`);
   expect(first.start - asked < 9000, `the first sound came ${first.start - asked} ms after asking (the line was asked for after ${first.call - asked} ms)`);
   await sleep(35000);
   shot('reading');
@@ -54,7 +54,7 @@ await test('Listening', async (app) => {
   const again = (await app.plays())[plays.length];
   // on from the word it was at, or the pause just before it; a short line from its beginning
   const back = startIn(cut.text, charAt(cut.text, cut.part || 0));
-  expect(again && again.id === cut.id && again.kept !== false && Math.abs(again.from - (back ? partAt(cut.text, back) : 0)) < 0.01,
+  expect(again && again.id === cut.id && again.start - again.call < 400 && Math.abs(again.from - (back ? partAt(cut.text, back) : 0)) < 0.01,
     `it goes on in the line it was in: “${cut.text}” stopped at ${cut.part?.toFixed(2)}, went on from “${cut.text.slice(back, back + 24)}” (${again?.from?.toFixed(2)}), heard after ${again?.start - again?.call} ms`);
   sh('cmd media_session dispatch next');
   await sleep(2500);
@@ -93,7 +93,7 @@ await test('Listening', async (app) => {
   await sleep(3000);
   const m1 = await stop();
   let last = (await app.plays()).at(-1);
-  expect(!service('ListenService')?.foreground && last.end && m1?.word && last.text.includes(m1.word), `at “${m1?.word}”, after ${Math.round((last.part || 0) * 100)}% of “${last.text}”`);
+  expect(!service('ListenService')?.foreground && last.end && m1?.word && plain(last.text).includes(plain(m1.word)), `at “${m1?.word}”, after ${Math.round((last.part || 0) * 100)}% of “${last.text}”`);
   expect(await app.run(() => document.hidden), 'and the page may rest now');
   await screenOn({ unlock: false });
   shot('lock-screen');
@@ -111,7 +111,7 @@ await test('Listening', async (app) => {
   last = (await app.plays()).at(-1);
   const mark = await stop();
   log(`  “${last.text}”: stopped after ${Math.round((last.part || 0) * 100)}% of it, marked at “${mark?.word}”, page ${mark?.page}`);
-  expect(mark?.word && mark.page === 4 && last.text.includes(mark.word), 'the word is marked');
+  expect(mark?.word && mark.page === 4 && plain(last.text).includes(plain(mark.word)), 'the word is marked');
   shot('stopped');
   await sleep(2500);
 
@@ -124,20 +124,22 @@ await test('Listening', async (app) => {
   await app.openBook(id);
   await app.until('the mark', () => !!document.querySelector('.stop-mark'), { timeout: 15000 });
   await sleep(1200);
-  const seenMark = await app.run(() => { const r = document.querySelector('.stop-mark').getBoundingClientRect(); return r.top > 40 && r.bottom < innerHeight; });
-  expect(seenMark, 'it opens with the marked word on the screen');
+  const seenMark = () => app.run(() => { const m = document.querySelector('.stop-mark')?.getBoundingClientRect(); return !!m && m.top > 40 && m.bottom < innerHeight; });
+  expect(await seenMark(), 'it opens with the marked word on the screen');
   expect((await stop())?.word === mark.word, 'the same word');
   shot('reopened');
   const early = await app.until('the voice, which loads by itself for a book that was listened to', () => window.__rec.calls.find((c) => c.method === 'voiceLoad' && c.end), { timeout: 60000 });
   log(`  the voice loaded by itself in ${early.end - early.call} ms`);
   const t2 = await app.run(() => Date.now());
   await app.more('Read aloud');
+  log('  meanwhile the processor is busy with', busy());
   const from = await app.until('the reading to start', () => window.__rec.plays.find((p) => p.start), { timeout: 90000, every: 100 });
-  log(`  it reads on with “${from.text.slice(0, 60)}”, ${from.start - t2} ms after opening the menu (${from.start - from.call} ms after the line was asked for)`);
-  expect(from.start - t2 < 6000, 'soon');
+  expect(from.start - t2 < 6000, `it reads on soon, with “${from.text.slice(0, 60)}”: ${from.start - t2} ms after opening the menu (${from.start - from.call} ms after the line was asked for)`);
   await sleep(4000);
-  const said = (await app.plays()).map((p) => p.text).join(' '); // (a long line is made in two parts, so that it starts sooner)
-  const at = said.indexOf(mark.word);
+  const one = (await app.plays()).find((p) => p.start && p.end);
+  if (one) log(`  that line took ${one.makeMs} ms to make, for ${one.audioMs} ms of speech`);
+  const said = plain((await app.plays()).map((p) => p.text).join(' ')); // (a long line is made in two parts, so that it starts sooner)
+  const at = said.indexOf(plain(mark.word));
   expect(from.from === 0 && at >= 0 && at <= 26 && !last.text.startsWith(from.text), 'from the marked word, not from the beginning of the sentence');
   shot('reading-on');
   await app.tap('.ttsbar button', 'Stop');
@@ -163,7 +165,10 @@ await test('Listening', async (app) => {
   await app.openBook(id);
   const m2 = await stop();
   const far = (n) => `${Math.round(100 * (n - line.from) / line.text.length)}%`;
-  expect(m2?.page === 11 && m2.n >= line.from + 16 && m2.n < line.from + line.text.length && line.text.includes(m2.word),
+  expect(m2?.page === 11 && m2.n >= Math.max(line.at, line.from + 16) && m2.n < line.from + line.text.length && plain(line.text).includes(plain(m2.word)),
     `${line.ms} ms into “${line.text}”: marked at “${m2?.word}”, ${far(m2?.n)} of the way (a moment before it was at ${far(line.at)})`);
+  await app.until('the mark', () => !!document.querySelector('.stop-mark'), { timeout: 15000 });
+  await sleep(1200);
+  expect(await seenMark(), 'and it opens with that word on the screen');
   shot('after-swiping');
 });

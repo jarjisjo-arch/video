@@ -815,8 +815,10 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 @keyframes rise { from { transform: translateY(10px); opacity: 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes breathe { 50% { transform: scale(0.94); opacity: 0.8; } }
+/* No transitions at all, not even very short ones: with a duration every change of size would be a transition (they apply
+   to all properties), and a place measured right after it would be the old one. The book then opened pages too far down. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
 
 /* ==== PDF.js viewer essentials =============================================================

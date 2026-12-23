@@ -295,7 +295,8 @@ export function updateBook(id, patch) {
 }
 
 const progressWriters = new Map();
-export function setProgress(id, progress) {
+/** Where the reader is in a book. Written a moment later, as it changes all the time; at once with now. */
+export function setProgress(id, progress, { now: atOnce = false } = {}) {
   const b = state.books.get(id);
   if (!b) return;
   const now = Date.now();
@@ -309,6 +310,7 @@ export function setProgress(id, progress) {
     progressWriters.set(id, w);
   }
   w();
+  if (atOnce) w.flush();
 }
 
 export function flushAll() {

@@ -403,6 +403,7 @@ export class NaturalEngine {
 
   stop(clear = false) {
     if (clear) { this.cleared++; this.kept = null; }
+    lineStarted = null;
     nativeVoice?.stop(clear);
   }
 }
@@ -678,21 +679,24 @@ export class BookVoices {
     this.pump();
   }
 
+  /** Reading aloud stopped: no more questions until it goes on. What is left to ask is kept. */
+  rest() { this.begun = false; }
+
   async pump() {
     if (this.busy || !this.begun) return;
     this.busy = true;
     try {
-      while (this.queue.length && !this.closed) {
-        const page = this.queue.shift();
-        const r = this.pages.get(page);
-        if (!r || !r.english) continue;
+      while (this.queue.length && this.begun && !this.closed) {
+        const r = this.pages.get(this.queue[0]);
+        let over = true;
         try {
-          await this.ask(r);
+          if (r?.english) over = await this.ask(r);
         } catch (e) {
           if (e?.code === 'cancelled' || this.closed) break;
           console.warn('speaker model', e);
           if (e?.code === 'load') { this.model = null; break; } // it won't run here
         }
+        if (over) this.queue.shift();
       }
     } finally {
       this.busy = false;
@@ -721,26 +725,27 @@ export class BookVoices {
     return parts.map((part, i) => ({ part, before: i ? parts[i - 1].slice(-6) : prev ? prev.segs.slice(-6) : [] }));
   }
 
+  /** Asks about a page, passage by passage. Resolves whether that is all of it (not when reading stopped meanwhile). */
   async ask(r) {
     const parts = this.passages(r);
-    let named = 0;
-    for (let i = 0; i < parts.length && !this.closed; i++) {
-      const { before, part } = parts[i];
+    for (r.asked ||= 0; r.asked < parts.length; r.asked++) {
+      if (!this.begun || this.closed) return false;
+      const { before, part } = parts[r.asked];
       const req = buildRequest([...before, ...part], this.cast, { model: this.model, askFrom: before.length });
       if (!req) continue;
       await loadModel();
-      if (this.closed) return;
+      if (!this.begun || this.closed) return false;
       const out = await nativeVoice.llmRun({ prompt: req.prompt, grammar: req.grammar, maxTokens: req.maxTokens });
-      named += applyAnswer(req, out.text, this.cast);
-    }
-    if (named) {
-      for (const s of r.segs) {
-        if (s.how === 'model' && s.speaker && !this.cast[s.speaker]) this.cast[s.speaker] = { g: genderOf(s.speaker), n: 0 };
-        if (s.how === 'model' && this.cast[s.speaker]) this.cast[s.speaker].n = (this.cast[s.speaker].n || 0) + 1;
+      if (!applyAnswer(req, out.text, this.cast)) continue;
+      for (const s of part) {
+        if (s.how !== 'model' || !s.speaker) continue;
+        const c = this.cast[s.speaker] ||= { g: genderOf(s.speaker), n: 0 };
+        c.n = (c.n || 0) + 1;
       }
       castVoices(this.cast, this.narrator);
       this.changed();
     }
+    return true;
   }
 
   close() {

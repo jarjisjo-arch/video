@@ -98,11 +98,15 @@ await test('While the phone charges', async (app) => {
   logcat();
   await restart();
   await sleep(5000);
-  unplugged(84);
-  await sleep(5000);
-  charging(85);
-  const s4 = await until('the work goes on without opening Bookden', () => more(k4, kept()), 6 * 60000);
-  if (s4) log(`  ok  the work goes on without opening Bookden, ${s4} s after plugging in: ${say(kept())}`);
+  unplugged(84); // (it may have begun already: the phone was charging when it was switched off)
+  await sleep(9000);
+  const k5 = kept();
+  if (more(k4, k5)) log(`  ok  the work went on as soon as the phone was up: ${say(k5)}`);
+  if (k5.ready < planned) {
+    charging(85);
+    const s4 = await until('the work goes on without opening Bookden', () => more(k5, kept()), 6 * 60000);
+    if (s4) log(`  ok  the work goes on without opening Bookden, ${s4} s after plugging in: ${say(kept())}`);
+  } else expect(more(k4, k5), 'the work went on without opening Bookden, to its end');
   history();
 
   log('what Bookden says');
