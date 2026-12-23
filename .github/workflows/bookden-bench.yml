@@ -24,26 +24,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Voice
         run: |
-          pip install -q --break-system-packages "sherpa-onnx==1.12.40" onnx numpy sympy "onnxruntime==1.32.0"
+          pip install -q --break-system-packages "sherpa-onnx==1.12.40" numpy
           mkdir -p /tmp/m && cd /tmp/m
-          for m in kokoro-multi-lang-v1_0 kokoro-int8-multi-lang-v1_0; do
-            curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$m.tar.bz2" | tar xj &
-          done
+          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2 | tar xj &
           curl -fsSL --retry 3 https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-aarch64-1.32.0.tgz | tar xz &
           wait
-          B=$GITHUB_WORKSPACE/folio-android/voices
-          python3 $B/bench/bench-ops.py kokoro-multi-lang-v1_0 kokoro-int8-multi-lang-v1_0/model.int8.onnx work 4 2>&1 | grep -v -i warn
-          python3 $B/bench/bench-ops.py kokoro-multi-lang-v1_0 kokoro-int8-multi-lang-v1_0/model.int8.onnx work 2 2>&1 | grep -v -i warn
-          python3 $B/shrink-model.py kokoro-multi-lang-v1_0/model.onnx small.onnx
-          python3 $B/bench/bench-voice.py kokoro-multi-lang-v1_0 small.onnx 4 2>&1 | grep threads
-          # the voice engine on a newer ONNX Runtime
+          B=$GITHUB_WORKSPACE/folio-android
+          M=kokoro-int8-multi-lang-v1_0
+          # hides the instructions phones from before 2022 don't have (i8mm, SVE)
+          cat > older.c <<'C'
+          #define _GNU_SOURCE
+          #include <dlfcn.h>
+          unsigned long getauxval(unsigned long type) {
+            static unsigned long (*real)(unsigned long);
+            if (!real) real = (unsigned long (*)(unsigned long)) dlsym(RTLD_NEXT, "getauxval");
+            unsigned long v = real(type);
+            return type == 26 ? 0 : type == 16 ? v & ~(1UL << 22) : v;
+          }
+          C
+          gcc -shared -fPIC -O2 -o older.so older.c -ldl
+          run() { for t in 4 2; do python3 $B/voices/bench/bench-voice.py $M $M/model.int8.onnx $t 2>&1 | grep -E "threads|rror" | tail -3; done; }
+          echo "== the engine in Bookden 2.29"; run
           L=$(python3 -c "import sherpa_onnx, os; print(os.path.join(os.path.dirname(sherpa_onnx.__file__), 'lib'))")
-          ls -l $L onnxruntime-linux-aarch64-1.32.0/lib
-          cp onnxruntime-linux-aarch64-1.32.0/lib/libonnxruntime.so.1.32.0 /tmp/newer.so && sudo cp /tmp/newer.so $L/libonnxruntime.so || cp /tmp/newer.so $L/libonnxruntime.so
-          echo "with ONNX Runtime 1.32:"
-          python3 $B/bench/bench-voice.py kokoro-multi-lang-v1_0 small.onnx 4 2>&1 | grep threads
-          python3 $B/bench/bench-voice.py kokoro-multi-lang-v1_0 work/snake.onnx 4 2>&1 | grep threads
-          python3 $B/bench/bench-voice.py kokoro-multi-lang-v1_0 work/half.onnx 4 2>&1 | grep threads || true
+          for f in $(grep -l VERS_1 $L/*.so | grep -v libonnxruntime); do python3 $B/voices/bench/rebind-ort.py $f onnxruntime-linux-aarch64-1.32.0/lib/libonnxruntime.so.1.32.0; done
+          cp onnxruntime-linux-aarch64-1.32.0/lib/libonnxruntime.so.1.32.0 $L/libonnxruntime.so
+          echo "== the newer engine"; run
+          echo "== the newer engine, as a phone from before 2022 sees it"
+          export LD_PRELOAD=$PWD/older.so; run
 
   speakers:
     if: github.event_name == 'workflow_dispatch'
