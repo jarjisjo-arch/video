@@ -4,12 +4,17 @@ import android.accounts.Account;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
 import android.provider.OpenableColumns;
 import android.speech.tts.TextToSpeech;
@@ -22,6 +27,7 @@ import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.IntentCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -96,6 +102,7 @@ public class FolioNativePlugin extends Plugin {
 
     @Override
     public void load() {
+        ContextCompat.registerReceiver(getContext(), plugged, new IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED);
         // Google's account and permission screens for the Drive backup (see googleAuth)
         authLauncher = getBridge().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), this::onAuthResult);
         // Back: Bookden closes whatever is open, or goes back a screen; at the library it asks to leave.
@@ -302,6 +309,7 @@ public class FolioNativePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        getContext().unregisterReceiver(plugged);
         readerOpen = false;
         ListenService.buttons = null;
         ListenService.hide();
@@ -935,6 +943,15 @@ public class FolioNativePlugin extends Plugin {
     /** Bookden is on the screen. */
     static volatile boolean onScreen;
 
+    // Plugged in while Bookden is on the screen or reading aloud: on with the chapters now. (With Bookden closed Android
+    // starts ChapterJob, which can be a quarter of an hour later: it waits until the battery has really gained.)
+    private final BroadcastReceiver plugged = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (!onScreen && !ListenService.isRunning()) return;
+            new Handler(Looper.getMainLooper()).postDelayed(() -> voiceWork.execute(() -> chaptersGo(ChapterWorker.get(c))), 2000);
+        }
+    };
     private boolean listening; // to the voice, the chapters and the player
     private final ExecutorService voiceWork = Executors.newCachedThreadPool();
     // the model works in the background, behind the voice (whose sentences must be ready in time)
@@ -1004,7 +1021,7 @@ public class FolioNativePlugin extends Plugin {
             r.put("cores", Runtime.getRuntime().availableProcessors());
             r.put("threads", Phone.workThreads());
             r.put("work", Phone.voiceWork(getContext()));
-            ActivityManager am = (ActivityManager) getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
+            ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
             if (am != null) {
                 ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
                 am.getMemoryInfo(mi);
@@ -1348,7 +1365,7 @@ public class FolioNativePlugin extends Plugin {
     /** Whether Android lets Bookden work freely in the background: { free }. */
     @PluginMethod
     public void batteryState(PluginCall call) {
-        android.os.PowerManager pm = (android.os.PowerManager) getContext().getSystemService(android.content.Context.POWER_SERVICE);
+        android.os.PowerManager pm = (android.os.PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
         JSObject r = new JSObject();
         r.put("free", pm == null || pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
         r.put("maker", Build.MANUFACTURER);

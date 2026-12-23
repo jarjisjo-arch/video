@@ -21,8 +21,9 @@ static void fail(JNIEnv * env, const std::string & why) {
     if (c) env->ThrowNew(c, why.c_str());
 }
 
+// warnings and errors only (the rest of a line, GGML_LOG_LEVEL_CONT, is mostly the dots of a progress bar)
 static void log_to_android(enum ggml_log_level level, const char * text, void *) {
-    if (level >= GGML_LOG_LEVEL_WARN) __android_log_print(level == GGML_LOG_LEVEL_ERROR ? ANDROID_LOG_ERROR : ANDROID_LOG_WARN, "BookdenLlm", "%s", text);
+    if (level == GGML_LOG_LEVEL_WARN || level == GGML_LOG_LEVEL_ERROR) __android_log_print(level == GGML_LOG_LEVEL_ERROR ? ANDROID_LOG_ERROR : ANDROID_LOG_WARN, "BookdenLlm", "%s", text);
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_bookden_llm_LocalLlm_nativeLoad(JNIEnv * env, jclass, jbyteArray path, jint n_ctx, jint n_threads) {

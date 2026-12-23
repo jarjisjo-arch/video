@@ -161,7 +161,7 @@ public class ChapterService extends Service implements ChapterWorker.Watcher {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (open != null) b.setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-        return b.setSmallIcon(R.drawable.ic_stat_folio).setColor(0xFF1F6B5A).setShowWhen(false);
+        return b.setSmallIcon(R.drawable.ic_stat_listen).setColor(0xFF1F6B5A).setShowWhen(false);
     }
 
     private Notification note() {

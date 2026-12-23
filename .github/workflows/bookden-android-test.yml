@@ -1,6 +1,7 @@
-# Tries Bookden on emulated Android phones: reading aloud with the phone locked, chapters prepared in the background,
-# and the next chapters while the phone charges (folio-android/test). Nothing is published from here.
-name: Bookden on an emulated phone
+# Tries Bookden on Android 14, 15 and 16, in the emulator and on ARM processors: reading aloud with the phone locked,
+# chapters prepared in the background, and the next chapters while the phone charges (folio-android/test). Nothing is
+# published from here.
+name: Bookden on test phones
 
 on:
   push:
@@ -65,16 +66,19 @@ jobs:
           path: folio-android/Bookden-test.apk
           retention-days: 3
 
+  # an emulated phone: slower than a real one, and without the speaker model (see folio-android/test/emulator.sh)
   phone:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        android: [36, 34]
+        android: [36]
         part: [listen, prepare, charge]
-    name: ${{ matrix.part }}, API ${{ matrix.android }}
+        include:
+          - { android: 34, part: listen }
+    name: ${{ matrix.part }}, emulated, API ${{ matrix.android }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -86,6 +90,7 @@ jobs:
           path: folio-android
       - name: Start an emulated phone
         working-directory: folio-android/test
+        timeout-minutes: 14
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -101,6 +106,9 @@ jobs:
         run: |
           pip install -q --break-system-packages pillow
           python3 print-shots.py
+      - if: failure()
+        working-directory: folio-android/test
+        run: tail -n 40 emulator.log || true
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -110,16 +118,22 @@ jobs:
             folio-android/test/emulator.log
           retention-days: 7
 
-  # the ARM build on a real ARM processor, as phones have (Android in a container: no emulator needed)
+  # the ARM build on a real ARM processor, as phones have, with the speaker model (Android in a container: no emulator)
   arm:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        part: [listen, prepare]
-    name: ${{ matrix.part }}, on ARM
+        android: ['14.0.0', '15.0.0', '16.0.0']
+        part: [listen, prepare, charge]
+        cpus: ['4']
+        include:
+          - { android: '15.0.0', part: listen, cpus: '2' } # a phone half as fast
+    name: ${{ matrix.part }}, ARM, Android ${{ matrix.android }}${{ matrix.cpus == '2' && ', half the speed' || '' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 50
+    env:
+      PHONE_CONTAINER: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -131,7 +145,8 @@ jobs:
           path: folio-android
       - name: Start Android
         working-directory: folio-android/test
-        run: ./container.sh 15.0.0
+        timeout-minutes: 8
+        run: ./container.sh ${{ matrix.android }} ${{ matrix.cpus }}
       - name: Try Bookden on it
         working-directory: folio-android/test
         run: node ${{ matrix.part }}.mjs
@@ -141,3 +156,5 @@ jobs:
         run: |
           pip install -q --break-system-packages pillow
           python3 print-shots.py
+      - if: failure()
+        run: docker logs phone 2>&1 | tail -n 20; sudo dmesg | grep -iE "oom|killed|segfault|binder:.*fail" | tail -n 20 || true

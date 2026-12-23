@@ -9,7 +9,7 @@
 # and keep the library. The version name is 2.<VERSION_CODE>: builds 1.1 to 1.10 were named
 # 1.<VERSION_CODE>, and some phone installers and updaters read a version name as a decimal
 # number, which makes 1.10 (= 1.1) look older than 1.9. Every 2.x name is above every 1.x one.
-# TEST_ABI=x86_64 builds Bookden-test.apk instead, for the test on an emulated phone (test/): a debug
+# TEST_ABI=x86_64 builds Bookden-test.apk instead, for the test on a test phone (test/): a debug
 # app for that processor, never published.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -36,7 +36,7 @@ for f in MainActivity FolioNativePlugin ReminderReceiver NaturalVoice VoicePacks
 done
 # the streak reminder's notification icon
 mkdir -p android/app/src/main/res/drawable
-cp native/res/drawable/ic_stat_folio.xml android/app/src/main/res/drawable/
+cp native/res/drawable/ic_stat_folio.xml native/res/drawable/ic_stat_listen.xml android/app/src/main/res/drawable/
 
 # "Open with Bookden" for PDFs in file managers, browsers and chat apps, and "Share to Bookden"
 python3 - <<'PY'
@@ -204,6 +204,7 @@ test -f android/app/src/main/cpp/llama.cpp/include/llama.h
 # every class of Bookden's own is in (one left out of the list above would only fail when it is first used)
 for f in native/*.java; do test -f "$PKG_DIR/$(basename "$f")" || { echo "::error::$f isn't copied into the app"; exit 1; }; done
 test -f android/app/src/main/res/drawable/ic_stat_folio.xml
+test -f android/app/src/main/res/drawable/ic_stat_listen.xml
 
 [ "${SKIP_GRADLE:-}" = 1 ] && { echo "Android project ready (Gradle skipped)"; exit 0; }
 

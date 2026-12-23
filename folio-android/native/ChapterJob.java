@@ -24,6 +24,10 @@ public class ChapterJob extends JobService implements ChapterWorker.Watcher {
     private final Handler main = new Handler(Looper.getMainLooper());
     private JobParameters params;
 
+    static boolean isRunning() {
+        return live != null;
+    }
+
     /** Asks Android to start this when the phone charges, if there is anything to do then; otherwise takes it back. */
     static void schedule(Context c) {
         if (live != null) return; // it looks again when it ends
@@ -53,9 +57,12 @@ public class ChapterJob extends JobService implements ChapterWorker.Watcher {
     @Override
     public boolean onStartJob(JobParameters p) {
         ChapterWorker worker = ChapterWorker.get(this);
-        if (!worker.hasWork()) return false;
         live = this;
         params = p;
+        if (!worker.hasWork()) {
+            done();
+            return false;
+        }
         worker.watch(this);
         // with a notification when Android allows it (it can take its time then); else quietly, as a job
         if (!ChapterService.start(this)) worker.start();

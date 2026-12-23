@@ -1,7 +1,7 @@
-// A chapter prepared in the background on an emulated phone: asked for in the reader, then Bookden is swiped away, the
+// A chapter prepared in the background on a test phone: asked for in the reader, then Bookden is swiped away, the
 // screen goes off and Android puts the phone to sleep. The notification shows how far it is and says when it is
 // ready; the chapter then plays from its kept sound. Also what happens when Android's daily time for such work is up.
-import { App, API, PKG, test, expect, log, sleep, sh, shot, screenOff, screenOn, home, swipeAway, running, unplugged, notes, service, silences } from './phone.mjs';
+import { App, API, PACKS, PKG, test, expect, log, sleep, sh, shot, screenOff, screenOn, home, swipeAway, running, unplugged, notes, service, silences } from './phone.mjs';
 
 const WORKING = 7301;
 const READY = 7302;
@@ -10,7 +10,7 @@ await test('Preparing a chapter', async (app) => {
   sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
   unplugged();
   await app.start();
-  await app.download('kokoro-en', 'speakers');
+  await app.download(...PACKS);
   const id = await app.addBook();
   await app.goPage(5);
 
@@ -50,7 +50,7 @@ await test('Preparing a chapter', async (app) => {
   expect(swipeAway(), 'swiped away from the recent apps');
   screenOff();
   await sleep(1500);
-  sh('dumpsys deviceidle force-idle deep');
+  sh('dumpsys deviceidle enable deep; dumpsys deviceidle force-idle deep');
   log('  the phone is in', sh('dumpsys deviceidle get deep'), '| screen', /mWakefulness=(\w+)/.exec(sh('dumpsys power'))?.[1]);
   let was = '';
   for (;;) {
@@ -86,7 +86,7 @@ await test('Preparing a chapter', async (app) => {
   expect(ch?.state === 'ready' && ch.made === ch.count, 'the whole chapter is there: ' + JSON.stringify(ch));
   log(`  ${Math.round(ch.audioMs / 1000)} s of speech, ${(ch.bytes / 1e6).toFixed(1)} MB (${(ch.bytes / 1e6 / (ch.audioMs / 60000)).toFixed(2)} MB a minute); ${c.work?.toFixed(2)} s of work for a second of speech; a question to the model takes ${Math.round(c.askMs / 1000 * 10) / 10} s for 1000 letters and ${Math.round(c.lineMs)} ms a line`);
   expect(ch.bytes / (ch.audioMs / 60000) < 0.9e6, 'kept small (AAC)');
-  expect(ch.settled, 'the speaker model has settled who speaks');
+  if (PACKS.includes('speakers')) expect(ch.settled, 'the speaker model has settled who speaks');
   const read = await app.run(async (b) => { const r = await window.Capacitor.nativePromise('FolioNative', 'chapterRead', { book: b, chapter: 'p4-6' }); return { lines: r.lines, plan: { lines: r.plan.lines?.length, asks: r.plan.asks?.length, model: r.plan.model } }; }, id);
   log('  who speaks:', JSON.stringify(read).slice(0, 700));
   await app.goPage(4);

@@ -1066,6 +1066,7 @@ export const AR = {
   'While the phone charges': 'أثناء شحن الهاتف',
   'At any time': 'في أي وقت',
   'Only when I ask': 'عندما أطلب فقط',
+  'It starts when you plug the phone in. With Bookden closed, Android waits about 15 minutes first.': 'يبدأ عند توصيل الهاتف بالشاحن. وإذا كان Bookden مغلقًا، ينتظر Android نحو 15 دقيقة أولًا.',
   'On this phone, an hour of listening takes about {time} to prepare.': 'على هذا الهاتف، يستغرق تجهيز ساعة من الاستماع نحو {time}.',
   'Your phone may stop Bookden soon after the screen turns off. To let it finish, open its settings, tap Battery and choose Unrestricted.': 'قد يوقف هاتفك Bookden بعد انطفاء الشاشة بقليل. ليُكمل عمله، افتح إعداداته واضغط «البطارية» ثم اختر «غير مقيَّد».',
   'Open Bookden’s settings': 'فتح إعدادات Bookden',

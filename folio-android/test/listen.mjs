@@ -1,7 +1,7 @@
-// Reading aloud in the natural voice on an emulated phone: how soon it starts, the silences between the lines, going
+// Reading aloud in the natural voice on a test phone: how soon it starts, the silences between the lines, going
 // on with the phone locked for longer than seven minutes and nobody watching, the player on the lock screen, and the
 // exact word it stops at: kept when Bookden is closed, and where the reading starts from the next time.
-import { App, PKG, test, expect, log, sleep, sh, shot, screenOff, screenOn, unplugged, notes, player, service, silences } from './phone.mjs';
+import { App, PACKS, PKG, test, expect, log, sleep, sh, shot, screenOff, screenOn, unplugged, notes, player, service, silences } from './phone.mjs';
 
 const LOCKED = Number(process.env.LOCKED_MS || 7.5 * 60000); // past the five minutes after which browsers slow a hidden page down
 
@@ -9,7 +9,7 @@ await test('Listening', async (app) => {
   unplugged(); // and no permission for notifications: the player on the lock screen doesn't need it
   await app.start();
   shot('library');
-  await app.download('kokoro-en');
+  await app.download(...PACKS); // with the speaker model working on the page ahead at the same time
   const id = await app.addBook();
   await app.goPage(2);
 

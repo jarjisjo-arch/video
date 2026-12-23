@@ -221,10 +221,16 @@ final class ChapterWorker {
         }
     }
 
+    // Plugged in; or Android says so, by having started the job that waits for it (its own notion of charging comes a
+    // little before or after the battery's, and a job that finds nothing to do isn't started again).
+    private boolean charging() {
+        return ChapterJob.isRunning() || Phone.charging(context);
+    }
+
     /** The next chapter that may be prepared now, or null. */
     private JSONObject next() {
         if (VoicePacks.installedVersion(context, NaturalVoice.PACK) == null) return null;
-        boolean charging = Phone.charging(context);
+        boolean charging = charging();
         int level = Phone.batteryLevel(context);
         for (JSONObject it : list()) {
             if (why(it, charging, level) == null) return it;
@@ -374,7 +380,7 @@ final class ChapterWorker {
     private void pause(JSONObject it, Status s) throws Stopped {
         while (true) {
             if (stopping) throw new Stopped(stopWhy);
-            String why = why(it, Phone.charging(context), Phone.batteryLevel(context));
+            String why = why(it, charging(), Phone.batteryLevel(context));
             if (why != null) throw new Stopped(why); // unplugged, or the battery is low
             if (!Phone.hot(context)) {
                 s.wait = "";
@@ -588,7 +594,7 @@ final class ChapterWorker {
                     .put("made", store.count()).put("audioMs", store.audioMs()).put("settled", new File(ch, "lines.json").isFile())
                     .put("place", place).put("auto", place >= 0 && waiting.get(place).optBoolean("auto"));
                 if (place >= 0 && !current) {
-                    String why = why(waiting.get(place), Phone.charging(context), Phone.batteryLevel(context));
+                    String why = why(waiting.get(place), charging(), Phone.batteryLevel(context));
                     if (why != null) o.put("why", why);
                 }
                 if ("failed".equals(state)) o.put("why", store.read("failed.json") == null ? "" : store.read("failed.json").optString("why"));

@@ -67,6 +67,10 @@ public class ListenService extends Service {
         }
     }
 
+    static boolean isRunning() {
+        return live != null;
+    }
+
     static void hide() {
         playing = false;
         ListenService s = live;
@@ -207,7 +211,7 @@ public class ListenService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (open != null) b.setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-        return b.setSmallIcon(R.drawable.ic_stat_folio).setColor(0xFF1F6B5A).setShowWhen(false).setOngoing(playing)
+        return b.setSmallIcon(R.drawable.ic_stat_listen).setColor(0xFF1F6B5A).setShowWhen(false).setOngoing(playing)
             .setVisibility(Notification.VISIBILITY_PUBLIC).setContentTitle(title).setContentText(text)
             .addAction(button(android.R.drawable.ic_media_previous, "back", "previous", 11))
             .addAction(playing ? button(android.R.drawable.ic_media_pause, "pause", "pause", 12) : button(android.R.drawable.ic_media_play, "play", "play", 13))

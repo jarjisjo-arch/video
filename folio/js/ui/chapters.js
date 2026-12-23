@@ -200,6 +200,7 @@ export function ChapterSettings({ onMode = null, inSheet = false, model = false 
           <option value="tap">${t('Only when I ask')}</option>
         </select>
       </div>
+      ${chapterMode() === 'charging' ? html`<p class="set-text set-hint">${t('It starts when you plug the phone in. With Bookden closed, Android waits about 15 minutes first.')}</p>` : null}
       ${now && !inSheet ? html`
         <div class="ch-card">
           <h4 class="ch-name"><bdi>${now.name}</bdi></h4>

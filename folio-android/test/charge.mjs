@@ -1,7 +1,7 @@
-// The next chapters prepared by themselves while the phone charges, on an emulated phone: planned while listening, begun
+// The next chapters prepared by themselves while the phone charges, on a test phone: planned while listening, begun
 // by Android once the phone is plugged in with Bookden closed, stopped when it is unplugged, carried on from the last
 // line, and carried on after a restart of the phone too.
-import { App, PKG, test, expect, log, sleep, sh, adb, shot, screenOff, screenOn, home, swipeAway, running, unplugged, charging, service, logcat } from './phone.mjs';
+import { App, PACKS, PKG, test, expect, log, sleep, sh, restart, shot, screenOff, screenOn, home, swipeAway, running, unplugged, charging, service, logcat } from './phone.mjs';
 
 // how many lines are kept, counted from outside Bookden
 const kept = () => Number(sh(`run-as ${PKG} sh -c 'cat files/chapters/*/*/index.tsv 2>/dev/null | wc -l'`)) || 0;
@@ -13,7 +13,7 @@ await test('While the phone charges', async (app) => {
   sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
   unplugged(80);
   await app.start();
-  await app.download('kokoro-en', 'speakers');
+  await app.download(...PACKS);
   const id = await app.addBook();
   await app.goPage(2);
 
@@ -35,6 +35,20 @@ await test('While the phone charges', async (app) => {
   await app.until('the sheet', () => !!document.querySelector('.ch-card'));
   await sleep(800);
   shot('waiting');
+
+  log('plugged in with Bookden open');
+  charging(81);
+  const t1 = Date.now();
+  await app.until('the work to start', async () => (await window.Capacitor.nativePromise('FolioNative', 'chapterList', { book: '' })).now, { timeout: 60000 });
+  expect(Date.now() - t1 < 15000 && service('ChapterService')?.foreground, `it starts at once, ${Math.round((Date.now() - t1) / 1000)} s after plugging in, with a notification`);
+  await sleep(2500);
+  shot('charging');
+  unplugged(81);
+  await app.until('the work to stop', async () => !(await window.Capacitor.nativePromise('FolioNative', 'chapterList', { book: '' })).now, { timeout: 150000 });
+  await sleep(1500);
+  expect(!service('ChapterService')?.foreground, 'and stops when unplugged');
+
+  log('Bookden closed');
   app.disconnect();
   home();
   await sleep(1000);
@@ -47,13 +61,13 @@ await test('While the phone charges', async (app) => {
   const k0 = kept();
 
   log('plugged in');
-  charging(81);
+  charging(82);
   const s1 = await until('Android begins the work by itself', () => /ChapterJob/.test(job()) && running() && kept() > k0 + 3, 6 * 60000);
   if (s1) log(`  ${kept() - k0} lines made ${s1} s after plugging in, ${service('ChapterService')?.foreground ? 'with a notification' : 'quietly, as a job'}`);
   else log('  Android says:', job().split('\n').filter((l) => /ChapterJob|constraints|Ready|Standby|satisfied|running/i.test(l)).slice(0, 30).join('\n   '));
 
   log('unplugged');
-  unplugged(82);
+  unplugged(83);
   await sleep(9000);
   const k1 = kept();
   await sleep(12000);
@@ -61,7 +75,7 @@ await test('While the phone charges', async (app) => {
 
   log('plugged in again');
   await sleep(2000);
-  charging(83);
+  charging(84);
   const s2 = await until('it goes on', () => kept() > k1 + 2, 6 * 60000);
   if (s2) log(`  after ${s2} s, from line ${k1} on`);
   const s3 = await until('the first chapter is ready', () => done().length > 0, 15 * 60000, 5000);
@@ -70,14 +84,11 @@ await test('While the phone charges', async (app) => {
   log('the phone is restarted');
   const k2 = kept();
   logcat();
-  adb(['reboot']);
-  await sleep(8000);
-  adb(['wait-for-device'], { timeout: 180000 });
-  for (let i = 0; i < 120 && sh('getprop sys.boot_completed') !== '1'; i++) await sleep(1500);
+  await restart();
   await sleep(5000);
-  unplugged(83);
+  unplugged(84);
   await sleep(5000);
-  charging(84);
+  charging(85);
   const s4 = await until('the work goes on without opening Bookden', () => kept() > k2 + 2, 6 * 60000);
   if (s4) log(`  after ${s4} s`);
 

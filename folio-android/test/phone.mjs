@@ -27,6 +27,8 @@ export function sh(cmd, o) {
   }
 }
 export const API = Number(sh('getprop ro.build.version.sdk'));
+/** The speaker model is tried on ARM only: on the emulator's processor it takes minutes for a page. */
+export const PACKS = /aarch64/.test(sh('uname -m')) ? ['kokoro-en', 'speakers'] : ['kokoro-en'];
 
 let shots = 0;
 export function shot(name) {
@@ -41,9 +43,30 @@ export const screenOff = () => sh('input keyevent KEYCODE_SLEEP');
 export const screenOn = async ({ unlock = true } = {}) => { sh('input keyevent KEYCODE_WAKEUP'); await sleep(1200); if (unlock) { sh('wm dismiss-keyguard'); await sleep(1200); } };
 export const home = () => sh('input keyevent KEYCODE_HOME');
 export const unplugged = (level = 80) => sh(`dumpsys battery unplug; dumpsys battery set status 3; dumpsys battery set level ${level}`);
-/** Plugged in, and a percent fuller: that is when Android calls a phone charging. */
-export const charging = (level = 81) => sh(`dumpsys battery set ac 1; dumpsys battery set status 2; dumpsys battery set level ${level}`);
+/**
+ * Plugged in, and a percent fuller. Android then waits a quarter of an hour before it calls the phone charging (unless
+ * it is 90% full), so as not to start everyone's work at once: here, five seconds.
+ */
+export const charging = (level = 81) => sh(`settings put global battery_charging_state_update_delay 5000; dumpsys battery set ac 1; dumpsys battery set status 2; dumpsys battery set level ${level}`);
 export const running = () => sh(`pidof ${PKG}`);
+/** The phone is switched off and on again; resolves when it is up. */
+export async function restart() {
+  if (process.env.PHONE_CONTAINER) { // Android in a container (container.sh)
+    execFileSync('docker', ['restart', 'phone'], { stdio: 'ignore', timeout: 90000 });
+    await sleep(3000);
+  } else {
+    adb(['reboot']);
+    await sleep(8000);
+  }
+  for (let i = 0; i < 180; i++) {
+    try {
+      if (process.env.PHONE_CONTAINER) { execFileSync('adb', ['disconnect'], { stdio: 'ignore', timeout: 10000 }); execFileSync('adb', ['connect', '127.0.0.1:6555'], { stdio: 'ignore', timeout: 10000 }); }
+      if (sh('getprop sys.boot_completed', { timeout: 10000 }) === '1') return;
+    } catch { /* not up yet */ }
+    await sleep(1500);
+  }
+  throw new Error('the phone did not come back');
+}
 /** Swiped away from the recent apps. */
 export function swipeAway() {
   const task = /taskId=(\d+): com\.bookden\.reader\//.exec(sh('am stack list'))?.[1];
@@ -310,7 +333,7 @@ export function silences(plays) {
 
 export async function test(name, fn) {
   log(`${name}, on Android ${sh('getprop ro.build.version.release')} (API ${API}), ${sh('getprop ro.product.cpu.abilist')}`);
-  log('processor:', sh('grep -m1 "model name" /proc/cpuinfo'), '| avx2:', sh('grep -c avx2 /proc/cpuinfo'), '| memory:', sh('grep MemTotal /proc/meminfo'));
+  log('processor:', sh('grep -m1 -E "model name|CPU part" /proc/cpuinfo'), '| cores:', sh('grep -c ^processor /proc/cpuinfo'), '| features:', (sh('grep -m1 -E "^(flags|Features)" /proc/cpuinfo').match(/\b(asimddp|i8mm|avx2|sse4_2)\b/g) || []).join(' '), '| memory:', sh('grep MemTotal /proc/meminfo'));
   log('browser:', sh('dumpsys webviewupdate | grep -m1 "Current WebView package"'));
   const app = new App();
   sh('logcat -G 8M; logcat -c');
