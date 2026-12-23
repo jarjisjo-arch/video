@@ -17,6 +17,7 @@ import {
   NARRATOR, newContext, analyzePage, castVoices, unknownVoice, voiceById, VOICES, genderOf, learnGenders, voiceGender,
 } from './speakers.js';
 import { buildRequest, applyAnswer } from './speakers-llm.js';
+import { spoken, finder, charAt, partAt } from './place.js';
 
 export const MANIFEST_URL = 'https://github.com/jarjisjo-arch/video/releases/download/bookden-voices/manifest.json';
 export const VOICE_PACK = 'kokoro-en';
@@ -35,6 +36,18 @@ let packs = null; // { info, manifest, status: { pack: { state, done, total, byt
 const subs = new Set();
 let pollTimer = 0;
 let pending = null;
+
+// The list of packs online, as it was the last time it was read: reading aloud never waits for the internet.
+const MANIFEST_KEY = 'bookden-voice-packs';
+function savedManifest() {
+  try { return JSON.parse(localStorage.getItem(MANIFEST_KEY)) || null; } catch { return null; }
+}
+async function onlineManifest(was) {
+  const man = await nativeVoice.manifest(MANIFEST_URL).catch(() => null);
+  if (!man?.packs) return was;
+  try { localStorage.setItem(MANIFEST_KEY, JSON.stringify(man)); } catch { /* storage blocked */ }
+  return man;
+}
 
 /** What is known about the natural voice on this phone, or null before the first check. */
 export const naturalState = () => packs;
@@ -55,19 +68,21 @@ function defsOf(man) {
 }
 
 /**
- * Checks the packs (and, with fresh: true, the phone and the list of packs online). Keeps checking while one
- * downloads. force: a new check even when one is under way (after starting, cancelling or removing a pack).
+ * Checks the packs on the phone, which takes a moment. fresh: also the phone, and the list of packs online (told
+ * about when it comes, or waited for when there is no list yet). Keeps checking while a pack downloads. force: a
+ * new check even when one is under way (after starting, cancelling or removing a pack).
  */
 export function refreshNatural({ fresh = false, force = false } = {}) {
   if (!nativeVoice) return Promise.resolve(null);
   if (pending && !fresh && !force) return pending;
   const run = (async () => {
     const info = !packs?.info || fresh ? await nativeVoice.info().catch(() => packs?.info || { engine: false, llm: false }) : packs.info;
-    let man = packs?.manifest || null;
-    if (!man || fresh) man = await nativeVoice.manifest(MANIFEST_URL).catch(() => man);
+    let man = packs?.manifest || savedManifest();
+    if (fresh && !man) man = await onlineManifest(null);
     const status = await nativeVoice.status(defsOf(man)).catch(() => packs?.status || {});
     packs = { info, manifest: man, status };
     publish();
+    if (fresh) lookOnline(man);
     clearTimeout(pollTimer);
     const busy = Object.values(status).filter(isActive);
     if (busy.length) {
@@ -79,6 +94,18 @@ export function refreshNatural({ fresh = false, force = false } = {}) {
   pending = run;
   run.finally(() => { if (pending === run) pending = null; }).catch(() => {});
   return run;
+}
+
+// a newer list of packs, when there is one: the packs are looked at again with it
+let looking = false;
+async function lookOnline(was) {
+  if (looking) return;
+  looking = true;
+  const man = await onlineManifest(was).catch(() => was);
+  looking = false;
+  if (!man || JSON.stringify(man) === JSON.stringify(was)) return;
+  if (packs) packs = { ...packs, manifest: man };
+  refreshNatural({ force: true }).catch(() => {});
 }
 
 export const packInfo = (pack) => packs?.manifest?.packs?.[pack] || null;
@@ -128,7 +155,7 @@ let voiceLoad = null; // { accent, promise, ready }
 function loadVoice(accent) {
   if (voiceLoad?.accent === accent) return voiceLoad.promise;
   const entry = { accent, ready: false };
-  const promise = nativeVoice.load({ pack: VOICE_PACK, accent }).then((r) => {
+  const promise = nativeVoice.load({ accent }).then((r) => {
     entry.ready = true;
     return r;
   }, (e) => {
@@ -140,11 +167,13 @@ function loadVoice(accent) {
   return promise;
 }
 
-/** Frees the voice's memory (when leaving a book). */
-export function releaseVoice() {
-  if (!voiceLoad || !nativeVoice) return;
-  voiceLoad = null;
-  nativeVoice.unload();
+/** Loads the voice before it is needed (it takes a few seconds), so reading aloud starts at once. */
+export const warmVoice = (narrator = DEFAULT_NARRATOR) => loadVoice(voiceById(narrator).accent).catch(() => {});
+
+/** A book was opened in the reader (its voice stays loaded), or closed (the voice's memory is given back). */
+export function readerOpen(open) {
+  if (!open) voiceLoad = null;
+  nativeVoice?.reader(open);
 }
 
 let modelLoad = null;
@@ -152,7 +181,7 @@ let modelIdle = 0;
 function loadModel() {
   clearTimeout(modelIdle);
   if (!modelLoad) {
-    modelLoad = nativeVoice.llmLoad({ pack: SPEAKERS_PACK, file: 'model.gguf', ctx: MODEL_CTX, threads: 2 }).catch((e) => {
+    modelLoad = nativeVoice.llmLoad().catch((e) => {
       modelLoad = null;
       throw e;
     });
@@ -226,15 +255,23 @@ export function looksEnglish(text) {
   return hits / words.length >= 0.16;
 }
 
-function hash(s) {
+export function hash(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0).toString(36);
 }
 
+/** The name of a line's sound: the same words in the same voice, whoever makes it (here or a prepared chapter). */
+export const clipBase = (say) => `${hash(say)}.${say.length}`;
+export const clipId = (say, sid) => `${clipBase(say)}.${sid}`;
+
+// Silence after a line, in milliseconds, on top of the little the voice leaves: none inside a sentence ("Yes,"
+// said she), some between sentences, more between paragraphs.
+export const GAPS = { part: 0, sentence: 130, para: 380, title: 650 };
+
 /**
  * Plays lines for the read-aloud Speaker. Lines are strings (read by the narrator) or the items of
- * BookVoices.pageItems() (read by whoever says them).
+ * BookVoices.pageItems() (read by whoever says them; from a prepared chapter when there is one).
  */
 export class NaturalEngine {
   constructor({ narrator = DEFAULT_NARRATOR, voices = null } = {}) {
@@ -243,6 +280,8 @@ export class NaturalEngine {
     this.made = []; // [made ms, heard ms] for the last lines, to notice a phone too slow for the voice
     this.slowTold = false;
     this.onSlow = null;
+    this.kept = null; // the line that was stopped part-way: the phone still has its sound
+    this.cleared = 0;
   }
 
   get accent() { return voiceById(this.narrator).accent; }
@@ -253,23 +292,29 @@ export class NaturalEngine {
     return speakable(sayable(item));
   }
 
+  // A line's voice is settled when it is first made: a later idea of who says it doesn't make it again.
   sid(item) {
-    return item && typeof item === 'object' && this.voices ? this.voices.voiceFor(item) : this.narrator;
+    if (!item || typeof item !== 'object') return this.narrator;
+    if (item.sid == null) item.sid = this.voices ? this.voices.voiceFor(item) : this.narrator;
+    return item.sid;
   }
 
   /** The character saying this line, for showing their name ('' for the narrator or someone unknown). */
   who(item) {
-    const seg = item && typeof item === 'object' ? item.seg : null;
-    if (!seg || seg.kind !== 'q' || !this.voices?.characters) return '';
-    const name = seg.speaker || '';
+    if (!item || typeof item !== 'object' || !this.voices?.characters) return '';
+    if (item.who != null) return item.who;
+    const seg = item.seg;
+    const name = (seg?.kind === 'q' && seg.speaker) || '';
     return name && !name.startsWith('#') ? name : '';
   }
 
   clip(item, rate) {
     const say = typeof item === 'object' ? item.say : sayable(item);
     const sid = this.sid(item);
-    const speed = Math.round((rate || 1) * 100) / 100;
-    return { id: `${hash(say)}.${say.length}.${sid}.${speed}`, text: say, sid, speed };
+    return {
+      id: clipId(say, sid), text: say, sid, speed: Math.round((rate || 1) * 100) / 100, gap: item?.gap ?? GAPS.sentence, accent: this.accent,
+      ...(item?.chapter ? { book: item.chapter.book, chapter: item.chapter.key } : {}),
+    };
   }
 
   /** The voice ready to play (it takes a few seconds the first time). */
@@ -278,21 +323,63 @@ export class NaturalEngine {
   /** Whether the voice is loaded, so a line can start at once. */
   get warm() { return !!(voiceLoad?.ready && voiceLoad.accent === this.accent); }
 
-  prepare(items, rate) {
-    const list = items.filter((it) => this.handles(it)).map((it) => this.clip(it, rate));
-    if (list.length) this.ready().then(() => nativeVoice.prepare(list), () => {});
+  /** Whether the line is already made and kept (a prepared chapter). */
+  stored(item) { return !!item?.made; }
+
+  /** Whether the line's sound is at hand, so it can be played from any word in it. */
+  keeps(item) { return this.stored(item) || (!!item && this.kept === item); }
+
+  /** A line cut in two at a character. */
+  cut(item, at) {
+    const a = item.text.slice(0, at).trimEnd();
+    const b = item.text.slice(at);
+    const { made, chapter, ...rest } = item; // neither part has a sound kept
+    return [{ ...rest, text: a, say: sayable(a), gap: GAPS.part }, { ...rest, text: b, say: sayable(b), at: (item.at || 0) + at }];
   }
 
-  /** Resolves { outcome: done | stopped | failed, error } once the line has been heard (or cut off). */
-  async speak(item, rate) {
-    try {
-      await this.ready();
-    } catch (e) {
-      return { outcome: 'failed', error: String(e?.message || e) };
+  /** A long first line, cut in two so its start is made (and heard) sooner; null when it is fine as it is. */
+  quickParts(item) {
+    if (!item || typeof item !== 'object' || this.keeps(item) || !this.handles(item) || item.say.length < 100) return null;
+    const m = /^.{24,}?(?:[,;:—–]|[,;:]?[”’"])\s/su.exec(item.text) || /^.{60,}?\s/su.exec(item.text);
+    const cut = m ? m[0].length : 0;
+    return cut < 20 || cut > item.text.length - 20 ? null : this.cut(item, cut);
+  }
+
+  /** Has the next lines made (or, from a prepared chapter, unpacked) while this one is heard. */
+  prepare(items, rate) {
+    const list = items.filter((it) => this.handles(it)).map((it) => this.clip(it, rate));
+    if (list.length) nativeVoice.prepare(list);
+  }
+
+  /**
+   * Resolves { outcome: done | stopped | failed, char, error } once the line has been heard (or cut off: char is
+   * the character it had come to). onStart: its sound began (the first line waits for the voice to load). from: the
+   * character to start at, for a line whose sound is kept.
+   */
+  async speak(item, rate, onStart = null, from = 0) {
+    const text = typeof item === 'object' ? item.text : item;
+    const clip = this.clip(item, rate);
+    if (from > 0) clip.from = partAt(text, from);
+    const { cleared } = this;
+    if (!this.stored(item)) this.ready().catch(() => {}); // noted as loaded; the line itself waits for it on the phone
+    lineStarted = (id) => {
+      if (id !== clip.id) return;
+      this.voices?.begin();
+      onStart?.();
+    };
+    const r = await nativeVoice.play(clip).catch((e) => ({ outcome: 'failed', error: String(e?.message || e) })) || { outcome: 'failed' };
+    if (r.outcome === 'done' && !r.stored && r.audioMs > 400) this.noteSpeed(r.makeMs, r.audioMs);
+    if (r.outcome === 'failed' && this.stored(item)) {
+      // the kept sound can't be played: made afresh
+      item.made = false;
+      delete item.chapter;
+      return this.speak(item, rate, onStart, from);
     }
-    const r = await nativeVoice.play(this.clip(item, rate)).catch((e) => ({ outcome: 'failed', error: String(e?.message || e) }));
-    if (r?.outcome === 'done' && r.audioMs > 400) this.noteSpeed(r.makeMs, r.audioMs);
-    return r || { outcome: 'failed' };
+    if (r.outcome === 'stopped') {
+      if (r.part != null) r.char = charAt(text, r.part);
+      if (r.kept && cleared === this.cleared) this.kept = item;
+    }
+    return r;
   }
 
   // Lines are made a few ahead, so a phone can keep up if it makes speech about as fast as it is heard.
@@ -302,14 +389,20 @@ export class NaturalEngine {
     if (this.slowTold || this.made.length < 8) return;
     const made = this.made.reduce((n, x) => n + x[0], 0);
     const heard = this.made.reduce((n, x) => n + x[1], 0);
-    if (made > heard * 1.15) {
+    if (made > heard * 1.1) {
       this.slowTold = true;
       this.onSlow?.();
     }
   }
 
-  stop(clear = false) { nativeVoice?.stop(clear); }
+  stop(clear = false) {
+    if (clear) { this.cleared++; this.kept = null; }
+    nativeVoice?.stop(clear);
+  }
 }
+
+let lineStarted = null;
+nativeVoice?.onLine((d) => lineStarted?.(d?.id));
 
 const interruptSubs = new Set();
 let interruptListening = false;
@@ -329,16 +422,15 @@ export async function previewVoice(sid, { rate = 1, text = SAMPLE } = {}) {
   const v = voiceById(sid);
   await loadVoice(v.accent);
   nativeVoice.stop(false);
-  return nativeVoice.play({ id: `preview.${sid}.${rate}.${hash(text)}`, text: sayable(text), sid, speed: rate });
+  return nativeVoice.play({ id: `preview.${sid}.${hash(text)}`, text: sayable(text), sid, speed: rate, gap: 0, accent: v.accent });
 }
 export const stopPreview = () => nativeVoice?.stop(false);
 
 // ---- who says what, in one book ---------------------------------------------------------------------------------
 
-// tokens the model reads at once: its memory grows with this (Qwen3 1.7B: about 115 KB a token, so 290 MB)
-const MODEL_CTX = 2560;
-const PASSAGE_CHARS = 3600; // a request's passage at most (about 1,000 tokens, with room for the rest)
-const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+// a request's passage at most: about 1,000 tokens, which leaves room for the rest in the 2,560 the model reads at
+// once (SpeakerModel.java)
+const PASSAGE_CHARS = 3600;
 
 // what analyzePage carries from one page to the next (everything but the cast, which is the book's)
 const snapshot = (ctx) => ({
@@ -359,12 +451,15 @@ export class BookVoices {
     this.narrator = narrator;
     this.characters = characters;
     this.model = model;
+    this.extras = { ...book.voices?.extras }; // names the model may yet give a line to, and the voice they would have
+    this.prepared = null; // the book's prepared chapters (chapters.js)
     this.pages = new Map(); // page -> { page, segs, items, after, english }
     this.loading = new Map();
     this.quotes = { s: 0, d: 0 }; // paragraphs opening with ‘single’ and “double” quotation marks
     this.asked = new Set();
     this.queue = [];
     this.busy = false;
+    this.begun = false; // the first line can be heard: the speaker model may start
     this.closed = false;
     this.onCast = null;
     this.dirty = false;
@@ -381,7 +476,7 @@ export class BookVoices {
       for (const k of ['v', 'lg', 'vm', 'vf', 'fixed']) if (c[k] != null && c[k] !== 0 && c[k] !== false) keep[k] = c[k];
       cast[name] = keep;
     }
-    if (state.books.has(this.bookId)) setBookLocal(this.bookId, { voices: { cast } });
+    if (state.books.has(this.bookId)) setBookLocal(this.bookId, { voices: { cast, extras: this.extras } });
   }
 
   // saved within a few seconds of a change (changes keep coming while reading, so the wait doesn't restart)
@@ -398,8 +493,13 @@ export class BookVoices {
 
   /** The lines of a page, in order: { text (as on the page), say, seg, page, english }. */
   async pageItems(page) {
+    // from a chapter prepared on the phone: who says each line is settled, and its sound is kept
+    const kept = await this.prepared?.pageItems(page, this).catch((e) => { console.warn('prepared chapter', e); return null; });
+    if (kept) return kept;
     const r = await this.analyze(page);
     this.refine(page);
+    // and the page after, so its answers are there before its first lines are made
+    this.analyze(page + 1).then(() => this.refine(page + 1), () => {});
     return r.items;
   }
 
@@ -410,7 +510,13 @@ export class BookVoices {
       // the page before sets the scene: a quotation still open, who was talking
       let prev = this.pages.get(page - 1) || (this.loading.has(page - 1) ? await this.loading.get(page - 1) : null);
       if (!prev && lookBack && page > 1) prev = await this.analyze(page - 1, { lookBack: false }).catch(() => null);
-      const paras = (await this.paragraphs(page)).map(norm).filter(Boolean);
+      // the page's paragraphs as they are spoken, and which paragraph on the page each one is
+      const sources = [];
+      (await this.paragraphs(page)).forEach((raw, para) => {
+        const src = spoken(raw);
+        if (src.text) sources.push({ src, para });
+      });
+      const paras = sources.map((x) => x.src.text);
       const ctx = newContext();
       if (prev) Object.assign(ctx, structuredClone(prev.after));
       ctx.cast = this.cast;
@@ -420,10 +526,11 @@ export class BookVoices {
       }
       ctx.singles = this.quotes.s > this.quotes.d * 2 && this.quotes.s >= 3;
       const before = Object.keys(this.cast).length;
+      const first = ctx.paraIndex;
       const segs = analyzePage(paras, ctx);
       for (const s of segs) s.page = page;
       const english = looksEnglish(paras.join(' '));
-      const r = { page, segs, items: this.itemsOf(paras, segs, page, english), after: snapshot(ctx), english };
+      const r = { page, segs, items: this.itemsOf(sources, segs, first, page, english), after: snapshot(ctx), english };
       this.pages.set(page, r);
       this.learnGenders();
       if (Object.keys(this.cast).length !== before) this.changed();
@@ -446,18 +553,33 @@ export class BookVoices {
     this.changed();
   }
 
-  itemsOf(paras, segs, page, english) {
+  // sources: [{ src, para }], the page's paragraphs; segs count paragraphs from `first`
+  itemsOf(sources, segs, first, page, english) {
     const items = [];
-    const add = (text, seg) => {
+    const finders = sources.map((x) => finder(x.src.text));
+    const add = (text, seg, k) => {
+      const { src, para } = sources[k];
       for (const piece of chunkForSpeech(splitSentences(text))) {
+        const at = finders[k](piece);
         const say = sayable(piece);
-        if (HAS_WORD.test(say)) items.push({ text: piece, say, seg, page, english });
+        if (HAS_WORD.test(say)) items.push({ text: piece, say, seg, page, english, para, at, src });
       }
     };
     // without character voices, whole paragraphs read best (a sentence's quotation and its "she said" together)
-    if (!this.characters) for (const p of paras) add(p, null);
-    else for (const seg of segs) add(seg.text, seg);
+    if (!this.characters) sources.forEach((x, k) => add(x.src.text, null, k));
+    else for (const seg of segs) add(seg.text, seg, seg.para - first);
+    items.forEach((it, i) => {
+      const next = items[i + 1];
+      const last = !next || next.para !== it.para;
+      const ends = /[.!?…][”’"'»)\]]*$/.test(it.text);
+      it.gap = !last ? (ends ? GAPS.sentence : GAPS.part) : ends || it.src.text.length > 90 ? GAPS.para : GAPS.title;
+    });
     return items;
+  }
+
+  /** Lines not heard yet take the voices as they are now (after the reader changed one). */
+  resettle() {
+    for (const r of this.pages.values()) for (const it of r.items) delete it.sid;
   }
 
   /** The voice for a line. */
@@ -478,6 +600,30 @@ export class BookVoices {
     return c.v;
   }
 
+  /** The voice a name has, or would have if a line turned out to be theirs. */
+  voiceOfName(name) {
+    if (this.cast[name]) return this.voiceFor({ seg: { kind: 'q', speaker: name } });
+    if (this.extras[name] == null || this.extras[name] === this.narrator) {
+      const all = { ...this.cast };
+      for (const [n, v] of Object.entries(this.extras)) if (v !== this.narrator) all[n] ||= { g: genderOf(n), n: 0, v };
+      const c = all[name] = { g: genderOf(name), n: 0 };
+      castVoices(all, this.narrator);
+      this.extras[name] = c.v;
+      this.changed();
+    }
+    return this.extras[name];
+  }
+
+  /** Someone a prepared chapter found speaking: one of the book's characters from now on, with that voice. */
+  adopt(name, v, lines = 1) {
+    if (!name || name.startsWith('#')) return;
+    const c = this.cast[name];
+    if (c && (c.v === v || c.fixed)) return;
+    this.cast[name] = { ...(c || { g: genderOf(name), n: lines }), v };
+    delete this.extras[name];
+    this.changed();
+  }
+
   /** The characters met so far, the ones who speak most first: [{ name, g, n, v }]. */
   characterList() {
     castVoices(this.cast, this.narrator);
@@ -493,6 +639,7 @@ export class BookVoices {
     if (!c) return;
     c.v = v;
     c.fixed = true;
+    this.resettle();
     this.changed();
   }
 
@@ -501,6 +648,7 @@ export class BookVoices {
     // a character with the narrator's new voice gets another one
     for (const c of Object.values(this.cast)) if (c.v === v) delete c.v;
     castVoices(this.cast, v);
+    this.resettle();
     this.changed();
   }
 
@@ -509,13 +657,21 @@ export class BookVoices {
   /** Asks the model about the page's lines the words don't settle (in the background, a page at a time). */
   refine(page) {
     if (!this.model || this.asked.has(page) || this.closed) return;
+    if (this.prepared?.working(page)) return; // the phone is asking about the whole chapter
     this.asked.add(page);
     this.queue.push(page);
     this.pump();
   }
 
+  /** A line is being heard: from now on the model may work too (it would hold up the first line). */
+  begin() {
+    if (this.begun) return;
+    this.begun = true;
+    this.pump();
+  }
+
   async pump() {
-    if (this.busy) return;
+    if (this.busy || !this.begun) return;
     this.busy = true;
     try {
       while (this.queue.length && !this.closed) {
@@ -535,10 +691,12 @@ export class BookVoices {
     }
   }
 
-  async ask(r) {
+  /**
+   * A page cut into passages short enough for the model (whole paragraphs, up to PASSAGE_CHARS), each with the end
+   * of what came before it: [{ before: [segment], part: [segment] }].
+   */
+  passages(r) {
     const prev = this.pages.get(r.page - 1);
-    const context = prev ? prev.segs.slice(-6) : [];
-    // passages short enough for the model: whole paragraphs, up to PASSAGE_CHARS
     const parts = [];
     let cur = [];
     let size = 0;
@@ -552,10 +710,15 @@ export class BookVoices {
       size += s.text.length;
     }
     if (cur.length) parts.push(cur);
+    return parts.map((part, i) => ({ part, before: i ? parts[i - 1].slice(-6) : prev ? prev.segs.slice(-6) : [] }));
+  }
+
+  async ask(r) {
+    const parts = this.passages(r);
     let named = 0;
     for (let i = 0; i < parts.length && !this.closed; i++) {
-      const before = i === 0 ? context : parts[i - 1].slice(-6);
-      const req = buildRequest([...before, ...parts[i]], this.cast, { model: this.model, askFrom: before.length });
+      const { before, part } = parts[i];
+      const req = buildRequest([...before, ...part], this.cast, { model: this.model, askFrom: before.length });
       if (!req) continue;
       await loadModel();
       if (this.closed) return;

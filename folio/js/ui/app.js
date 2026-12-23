@@ -10,6 +10,7 @@ import { Settings } from './settings.js';
 import { StreakHost } from './streak.js';
 import { refreshReminders } from '../streak.js';
 import { t, applyLang, getLang } from '../i18n.js';
+import { setNativeWords } from '../native.js';
 
 // ---- routing (plain #names so links survive every host) -------------------
 
@@ -74,10 +75,16 @@ export function leaveReader() {
   if (openedFromApp) {
     openedFromApp = false;
     const from = location.hash;
+    let left = false; // going back worked (the same book may have been opened again since)
+    const gone = () => { left = true; };
+    addEventListener('hashchange', gone);
     history.back();
     // Some hosts ignore history.back(); make sure we land somewhere, but only
     // if we're still on the book we were leaving.
-    setTimeout(() => { if (location.hash === from) { location.replace('#library'); setRoute(); } }, 350);
+    setTimeout(() => {
+      removeEventListener('hashchange', gone);
+      if (!left && location.hash === from) { location.replace('#library'); setRoute(); }
+    }, 350);
   } else {
     location.replace('#library');
     setRoute();
@@ -118,6 +125,7 @@ export function App() {
   applyLang(s.settings.language);
   const lang = getLang();
   useAppTheme(s.settings.theme);
+  useEffect(() => { setNativeWords(lang); }, [lang]); // Bookden's own notifications, in the same language
   // Reminders already scheduled are worded in the old language: write them again.
   const shownLang = useRef(lang);
   useEffect(() => {

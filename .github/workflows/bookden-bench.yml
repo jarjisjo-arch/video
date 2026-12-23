@@ -46,7 +46,7 @@ jobs:
           run() { for t in 4 2; do python3 $B/voices/bench/bench-voice.py $M $M/model.int8.onnx $t 2>&1 | grep -E "threads|rror" | tail -3; done; }
           echo "== the engine in Bookden 2.29"; run
           L=$(python3 -c "import sherpa_onnx, os; print(os.path.join(os.path.dirname(sherpa_onnx.__file__), 'lib'))")
-          for f in $(grep -l VERS_1 $L/*.so | grep -v libonnxruntime); do python3 $B/voices/bench/rebind-ort.py $f onnxruntime-linux-aarch64-1.32.0/lib/libonnxruntime.so.1.32.0; done
+          for f in $(grep -l VERS_1 $L/*.so | grep -v libonnxruntime); do python3 $B/native/rebind-ort.py $f onnxruntime-linux-aarch64-1.32.0/lib/libonnxruntime.so.1.32.0; done
           cp onnxruntime-linux-aarch64-1.32.0/lib/libonnxruntime.so.1.32.0 $L/libonnxruntime.so
           echo "== the newer engine"; run
           echo "== the newer engine, as a phone from before 2022 sees it"

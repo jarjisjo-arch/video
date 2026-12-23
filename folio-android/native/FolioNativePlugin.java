@@ -166,6 +166,14 @@ public class FolioNativePlugin extends Plugin {
         public void onStart(String id) {}
 
         @Override
+        public void onRangeStart(String id, int start, int end, int frame) {
+            JSObject r = new JSObject();
+            r.put("start", start);
+            r.put("end", end);
+            notifyListeners("speechWord", r);
+        }
+
+        @Override
         public void onDone(String id) {
             finishUtterance(id, false);
         }
@@ -294,11 +302,13 @@ public class FolioNativePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
-        if (voice != null) voice.destroy();
-        if (llm != null) {
-            llm.cancel();
-            llmWork.execute(llm::unload);
-        }
+        readerOpen = false;
+        ListenService.buttons = null;
+        ListenService.hide();
+        boolean working = ChapterWorker.get(getContext()).running();
+        NaturalVoice v = NaturalVoice.ifMade();
+        if (v != null) v.quiet(working);
+        if (!working) llmWork.execute(() -> SpeakerModel.get(getContext()).unload());
         if (tts != null) {
             tts.stop();
             tts.shutdown();
@@ -920,9 +930,12 @@ public class FolioNativePlugin extends Plugin {
 
     // ---- natural voice: Kokoro on the phone, and a small model that tells who is speaking -------------
 
-    private NaturalVoice voice;
-    private LocalLlm llm;
-    private String llmPath = "";
+    /** A book is open in the reader: the voice stays loaded. */
+    static volatile boolean readerOpen;
+    /** Bookden is on the screen. */
+    static volatile boolean onScreen;
+
+    private boolean listening; // to the voice, the chapters and the player
     private final ExecutorService voiceWork = Executors.newCachedThreadPool();
     // the model works in the background, behind the voice (whose sentences must be ready in time)
     private final ExecutorService llmWork = Executors.newSingleThreadExecutor((r) -> new Thread(() -> {
@@ -930,12 +943,41 @@ public class FolioNativePlugin extends Plugin {
         r.run();
     }, "bookden-llm"));
 
-    private synchronized NaturalVoice voice() {
-        if (voice == null) {
-            voice = new NaturalVoice(getContext());
-            voice.setOnInterrupted(() -> notifyListeners("voiceInterrupted", new JSObject()));
-        }
-        return voice;
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        onScreen = true;
+        ChapterService.unblock();
+        // chapters left half-way (Bookden was closed, the phone restarted): on with them, if now is a good time
+        voiceWork.execute(() -> chaptersGo(ChapterWorker.get(getContext())));
+    }
+
+    @Override
+    protected void handleOnPause() {
+        super.handleOnPause();
+        onScreen = false;
+    }
+
+    private NaturalVoice voice() {
+        NaturalVoice v = NaturalVoice.get(getContext());
+        listen();
+        return v;
+    }
+
+    private synchronized void listen() {
+        if (listening) return;
+        listening = true;
+        NaturalVoice.get(getContext()).setOnInterrupted(() -> notifyListeners("voiceInterrupted", new JSObject()));
+        ChapterWorker.get(getContext()).watch((idle) -> {
+            JSObject r = new JSObject();
+            r.put("idle", idle);
+            notifyListeners("chapters", r);
+        });
+        ListenService.buttons = (what) -> {
+            JSObject r = new JSObject();
+            r.put("what", what);
+            notifyListeners("listenButton", r);
+        };
     }
 
     private static JSObject toJs(Map<String, Object> m) {
@@ -960,7 +1002,8 @@ public class FolioNativePlugin extends Plugin {
             r.put("llm", llmOk);
             if (!llmOk) r.put("llmError", LocalLlm.error());
             r.put("cores", Runtime.getRuntime().availableProcessors());
-            r.put("threads", NaturalVoice.defaultThreads());
+            r.put("threads", Phone.workThreads());
+            r.put("work", Phone.voiceWork(getContext()));
             ActivityManager am = (ActivityManager) getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
             if (am != null) {
                 ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
@@ -1036,16 +1079,14 @@ public class FolioNativePlugin extends Plugin {
     public void voicePackDelete(PluginCall call) {
         final String pack = call.getString("pack", "");
         final boolean isModel = call.getBoolean("model", false);
-        if (isModel && llm != null) {
-            llm.cancel();
-            llmWork.execute(() -> {
-                llm.unload();
-                llmPath = "";
-            });
-        } else if (!isModel && voice != null) voice.unload();
+        ChapterWorker.get(getContext()).stop("removed");
+        if (isModel) SpeakerModel.get(getContext()).cancel();
+        else voice().stop(true);
         voiceWork.execute(() -> {
             try {
-                if (isModel) llmWork.submit(() -> {}).get(); // after the model has let go of the file
+                // after the model or the voice has let go of its file
+                if (isModel) SpeakerModel.get(getContext()).unload();
+                else voice().unload();
                 VoicePacks.delete(getContext(), pack);
                 call.resolve();
             } catch (Exception e) {
@@ -1054,21 +1095,14 @@ public class FolioNativePlugin extends Plugin {
         });
     }
 
-    /** Loads the natural voice: { pack, accent: "us" | "gb", threads }. Resolves { sampleRate, voices, threads, loadMs }. */
+    /** Loads the natural voice: { accent: "us" | "gb" }. Resolves { sampleRate, voices, threads, loadMs }. */
     @PluginMethod
     public void voiceLoad(PluginCall call) {
         if (!NaturalVoice.available()) {
             call.reject("The natural voice doesn't work on this phone", "unsupported");
             return;
         }
-        final java.io.File dir;
-        try {
-            dir = VoicePacks.dir(getContext(), call.getString("pack", "kokoro-en"));
-        } catch (Exception e) {
-            call.reject(why(e));
-            return;
-        }
-        final Future<Map<String, Object>> f = voice().load(dir, call.getString("accent", "us"), call.getInt("threads", 0));
+        final Future<Map<String, Object>> f = voice().load(call.getString("accent", "us"));
         voiceWork.execute(() -> {
             try {
                 call.resolve(toJs(f.get()));
@@ -1078,16 +1112,18 @@ public class FolioNativePlugin extends Plugin {
         });
     }
 
-    /** Starts making sentences into sound ahead of time: { items: [{ id, text, sid, speed }] }. */
+    private static NaturalVoice.Line line(JSONObject o) {
+        return new NaturalVoice.Line(o.optString("id"), o.optString("text"), o.optInt("sid", 0), (float) o.optDouble("speed", 1), o.optInt("gap", 0),
+            o.optString("accent", "us"), o.optString("book"), o.optString("chapter"));
+    }
+
+    /** Starts making lines into sound ahead of time: { items: [{ id, text, sid, speed, accent, book, chapter }] }. */
     @PluginMethod
     public void voicePrepare(PluginCall call) {
         try {
             JSArray items = call.getArray("items", new JSArray());
-            List<Object[]> list = new ArrayList<>();
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject it = items.getJSONObject(i);
-                list.add(new Object[] { it.getString("id"), it.optString("text", ""), it.optInt("sid", 0), (float) it.optDouble("speed", 1) });
-            }
+            List<NaturalVoice.Line> list = new ArrayList<>();
+            for (int i = 0; i < items.length(); i++) list.add(line(items.getJSONObject(i)));
             voice().prepare(list);
             call.resolve();
         } catch (Exception e) {
@@ -1095,14 +1131,25 @@ public class FolioNativePlugin extends Plugin {
         }
     }
 
-    /** Plays one sentence: { id, text, sid, speed }. Resolves { outcome: done | stopped | failed, makeMs, audioMs }. */
+    /**
+     * Plays one line: { id, text, sid, speed, gap, accent, book, chapter, from }; from: how far through its words to
+     * start (0 to 1). The event voiceLine { id } tells when its sound starts. Resolves { outcome: done | stopped |
+     * failed, makeMs, audioMs, part, stored, kept, error }.
+     */
     @PluginMethod
     public void voicePlay(PluginCall call) {
-        voice().play(call.getString("id", ""), call.getString("text", ""), call.getInt("sid", 0), call.getFloat("speed", 1f), (outcome, error, makeMs, audioMs) -> {
+        voice().play(line(call.getData()), call.getData().optDouble("from", 0), (id) -> {
+            JSObject r = new JSObject();
+            r.put("id", id);
+            notifyListeners("voiceLine", r);
+        }, (outcome, error, makeMs, audioMs, part, stored, kept) -> {
             JSObject r = new JSObject();
             r.put("outcome", outcome);
             r.put("makeMs", makeMs);
             r.put("audioMs", audioMs);
+            r.put("part", part);
+            r.put("stored", stored);
+            r.put("kept", kept);
             if (error != null) r.put("error", error);
             call.resolve(r);
         });
@@ -1110,37 +1157,32 @@ public class FolioNativePlugin extends Plugin {
 
     @PluginMethod
     public void voiceStop(PluginCall call) {
-        if (voice != null) voice.stop(call.getBoolean("clear", false));
+        NaturalVoice v = NaturalVoice.ifMade();
+        if (v != null) v.stop(call.getBoolean("clear", false));
         call.resolve();
     }
 
+    /** A book was opened in the reader or closed: { open }. The voice's memory is given back when it closes. */
     @PluginMethod
-    public void voiceUnload(PluginCall call) {
-        if (voice != null) voice.unload();
+    public void voiceReader(PluginCall call) {
+        readerOpen = call.getBoolean("open", false);
+        if (!readerOpen) {
+            NaturalVoice v = NaturalVoice.ifMade();
+            if (v != null) {
+                v.stop(true);
+                if (!ChapterWorker.get(getContext()).running()) v.unload();
+            }
+        }
         call.resolve();
     }
 
-    /** Loads the small model: { pack, file, ctx, threads }. */
+    /** Loads the speaker model. */
     @PluginMethod
     public void llmLoad(PluginCall call) {
-        final String pack = call.getString("pack", "");
-        final String file = call.getString("file", "model.gguf");
-        final int ctx = call.getInt("ctx", 4096);
-        final int threads = call.getInt("threads", 2);
         llmWork.execute(() -> {
             try {
-                if (!LocalLlm.available()) throw new IllegalStateException("This phone can't run it (" + LocalLlm.error() + ")");
-                synchronized (this) {
-                    if (llm == null) llm = new LocalLlm();
-                }
-                java.io.File f = new java.io.File(VoicePacks.dir(getContext(), pack), new java.io.File(file).getName());
-                if (!f.isFile()) throw new IllegalStateException("It isn't downloaded");
                 long t0 = System.currentTimeMillis();
-                String key = f.getPath() + "|" + ctx + "|" + threads;
-                if (!llm.loaded() || !key.equals(llmPath)) {
-                    llm.load(f.getPath(), ctx, threads);
-                    llmPath = key;
-                }
+                SpeakerModel.get(getContext()).load();
                 JSObject r = new JSObject();
                 r.put("loadMs", System.currentTimeMillis() - t0);
                 call.resolve(r);
@@ -1158,15 +1200,13 @@ public class FolioNativePlugin extends Plugin {
         final int max = call.getInt("maxTokens", 256);
         llmWork.execute(() -> {
             try {
-                if (llm == null || !llm.loaded()) throw new IllegalStateException("The model isn't loaded");
-                long[] st = new long[4];
-                String out = llm.run(prompt, grammar, max, st);
+                SpeakerModel.Answer a = SpeakerModel.get(getContext()).run(prompt, grammar, max, 2, null);
                 JSObject r = new JSObject();
-                r.put("text", out);
-                r.put("promptTokens", st[0]);
-                r.put("madeTokens", st[1]);
-                r.put("promptMs", st[2]);
-                r.put("madeMs", st[3]);
+                r.put("text", a.text);
+                r.put("promptTokens", a.promptTokens);
+                r.put("madeTokens", a.madeTokens);
+                r.put("promptMs", a.promptMs);
+                r.put("madeMs", a.madeMs);
                 call.resolve(r);
             } catch (Throwable e) {
                 String w = why(e);
@@ -1177,17 +1217,152 @@ public class FolioNativePlugin extends Plugin {
 
     @PluginMethod
     public void llmCancel(PluginCall call) {
-        if (llm != null) llm.cancel();
+        if (!ChapterWorker.get(getContext()).running()) SpeakerModel.get(getContext()).cancel();
         call.resolve();
     }
 
     @PluginMethod
     public void llmUnload(PluginCall call) {
-        if (llm != null) llm.cancel();
         llmWork.execute(() -> {
-            if (llm != null) llm.unload();
-            llmPath = "";
+            if (!ChapterWorker.get(getContext()).running()) SpeakerModel.get(getContext()).unload();
             call.resolve();
         });
+    }
+
+    // ---- chapters prepared to listen to ------------------------------------------------------------------
+
+    /** Work that touches the chapters' files, off the bridge's thread; what it returns goes back. */
+    private interface ChapterTask {
+        JSObject run(ChapterWorker w) throws Exception;
+    }
+
+    private void chapters(PluginCall call, ChapterTask task) {
+        listen();
+        voiceWork.execute(() -> {
+            try {
+                JSObject r = task.run(ChapterWorker.get(getContext()));
+                if (r == null) call.resolve();
+                else call.resolve(r);
+            } catch (Exception e) {
+                call.reject(why(e));
+            }
+        });
+    }
+
+    // works through the list now if it may, and has Android go on with the rest when the phone charges
+    private void chaptersGo(ChapterWorker w) {
+        if (w.hasWork() && NaturalVoice.available() && !ChapterService.start(getContext())) w.start();
+        ChapterJob.schedule(getContext());
+    }
+
+    /** Puts a chapter on the list: { book, chapter, plan, asked }. asked: the reader asked for it (it starts now). */
+    @PluginMethod
+    public void chapterPut(PluginCall call) {
+        chapters(call, (w) -> {
+            w.put(call.getString("book", ""), call.getString("chapter", ""), call.getObject("plan"), call.getBoolean("asked", false));
+            chaptersGo(w);
+            return null;
+        });
+    }
+
+    /** What is prepared, waiting and being done: { book } (or all of it, without). See ChapterWorker.describe. */
+    @PluginMethod
+    public void chapterList(PluginCall call) {
+        chapters(call, (w) -> JSObject.fromJSONObject(w.describe(call.getString("book", ""))));
+    }
+
+    /** A prepared chapter: { book, chapter, brief } -> { made: [ids], plan, lines }; brief: only the sounds there are. */
+    @PluginMethod
+    public void chapterRead(PluginCall call) {
+        chapters(call, (w) -> {
+            ChapterStore st = ChapterStore.get(getContext(), call.getString("book", ""), call.getString("chapter", ""));
+            JSObject r = new JSObject();
+            r.put("made", new org.json.JSONArray(st.ids()));
+            if (call.getBoolean("brief", false)) return r;
+            JSONObject plan = st.read("plan.json");
+            JSONObject lines = st.read("lines.json");
+            if (plan != null && lines != null) {
+                plan.remove("asks"); // long, and no use to the reader
+                r.put("plan", plan);
+                r.put("lines", lines);
+            }
+            return r;
+        });
+    }
+
+    @PluginMethod
+    public void chapterRemove(PluginCall call) {
+        chapters(call, (w) -> {
+            String chapter = call.getString("chapter", "");
+            if (chapter == null || chapter.isEmpty()) w.removeAll(call.getString("book", ""));
+            else w.remove(call.getString("book", ""), chapter);
+            chaptersGo(w); // on with the others
+            return null;
+        });
+    }
+
+    /** Stops preparing. What is made stays; chapters go on another day, or when the reader asks. */
+    @PluginMethod
+    public void chapterStop(PluginCall call) {
+        chapters(call, (w) -> {
+            w.snooze();
+            w.stop("tapped");
+            ChapterJob.schedule(getContext());
+            return null;
+        });
+    }
+
+    /** When to prepare chapters by itself: { mode: "charging" | "any" | "tap" }. */
+    @PluginMethod
+    public void chapterMode(PluginCall call) {
+        chapters(call, (w) -> {
+            w.setMode(call.getString("mode", "charging"));
+            chaptersGo(w);
+            return null;
+        });
+    }
+
+    // ---- the player in the notifications and on the lock screen --------------------------------------------
+
+    /** { title, text, playing } */
+    @PluginMethod
+    public void listenShow(PluginCall call) {
+        listen();
+        ListenService.show(getContext(), call.getString("title", ""), call.getString("text", ""), call.getBoolean("playing", false));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void listenHide(PluginCall call) {
+        ListenService.hide();
+        call.resolve();
+    }
+
+    /** The language of Bookden's notifications: { lang: "en" | "ar" }. */
+    @PluginMethod
+    public void setWords(PluginCall call) {
+        Words.setLanguage(getContext(), call.getString("lang", "en"));
+        call.resolve();
+    }
+
+    /** Whether Android lets Bookden work freely in the background: { free }. */
+    @PluginMethod
+    public void batteryState(PluginCall call) {
+        android.os.PowerManager pm = (android.os.PowerManager) getContext().getSystemService(android.content.Context.POWER_SERVICE);
+        JSObject r = new JSObject();
+        r.put("free", pm == null || pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        r.put("maker", Build.MANUFACTURER);
+        call.resolve(r);
+    }
+
+    /** Opens Bookden's page in Android's settings (Battery is there). */
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        try {
+            getActivity().startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null)));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(why(e));
+        }
     }
 }

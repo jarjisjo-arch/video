@@ -39,6 +39,7 @@ public final class LocalLlm {
     }
 
     static boolean cpuSupported() {
+        if (Build.SUPPORTED_ABIS.length > 0 && "x86_64".equals(Build.SUPPORTED_ABIS[0])) return true; // an emulator, in tests
         if (!Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a")) return false;
         boolean dot = false;
         boolean half = false;
@@ -77,14 +78,39 @@ public final class LocalLlm {
 
     /** Stops a run in progress (from any thread). */
     public void cancel() {
-        long h = handle;
-        if (h != 0) nativeCancel(h);
+        synchronized (use) {
+            if (handle != 0) nativeCancel(handle);
+        }
+    }
+
+    /** Forgets an earlier cancel(); one that comes after this stops the next run, even before it has begun. */
+    public void arm() {
+        synchronized (use) {
+            if (handle != 0) nativeArm(handle);
+        }
+    }
+
+    // freeing waits for these: they may come from another thread
+    private final Object use = new Object();
+
+    /** Makes a run wait between its steps (or go on), from any thread. */
+    public void hold(boolean on) {
+        synchronized (use) {
+            if (handle != 0) nativeHold(handle, on);
+        }
+    }
+
+    /** How many of the phone's cores the next run uses. */
+    public synchronized void threads(int n) {
+        if (handle != 0) nativeThreads(handle, n);
     }
 
     public synchronized void unload() {
-        long h = handle;
-        handle = 0;
-        if (h != 0) nativeFree(h);
+        synchronized (use) {
+            long h = handle;
+            handle = 0;
+            if (h != 0) nativeFree(h);
+        }
     }
 
     private static native long nativeLoad(byte[] path, int nCtx, int nThreads);
@@ -92,6 +118,12 @@ public final class LocalLlm {
     private static native byte[] nativeRun(long handle, byte[] prompt, byte[] grammar, int maxTokens, long[] stats);
 
     private static native void nativeCancel(long handle);
+
+    private static native void nativeArm(long handle);
+
+    private static native void nativeHold(long handle, boolean on);
+
+    private static native void nativeThreads(long handle, int n);
 
     private static native void nativeFree(long handle);
 }

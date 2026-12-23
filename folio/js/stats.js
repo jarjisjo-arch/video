@@ -71,9 +71,10 @@ export function bookTime(byDay, bookId) {
  * counted unless something is reading to you or scrolling for you.
  */
 export class ReadingTracker {
-  constructor(bookId, { isBusy = () => false } = {}) {
+  constructor(bookId, { isBusy = () => false, isListening = () => false } = {}) {
     this.bookId = bookId;
     this.isBusy = isBusy;
+    this.isListening = isListening; // being read to: that counts with the phone locked too
     this.lastTick = Date.now();
     this.lastActivity = Date.now();
     this.pendingMs = 0;
@@ -85,8 +86,11 @@ export class ReadingTracker {
     this.tickTimer = setInterval(() => this.tick(), 5000);
     this.flushTimer = setInterval(() => this.flush(), 45000);
     this.onVis = () => {
-      if (document.visibilityState === 'hidden') this.flush();
-      else { this.lastTick = Date.now(); this.lastActivity = Date.now(); this.pageSince = Date.now(); }
+      if (document.visibilityState === 'hidden') { this.flush(); return; }
+      if (this.isListening()) this.tick(); // heard while the phone was locked
+      this.lastTick = Date.now();
+      this.lastActivity = Date.now();
+      this.pageSince = Date.now();
     };
     document.addEventListener('visibilitychange', this.onVis);
   }
@@ -94,7 +98,7 @@ export class ReadingTracker {
   activity() { this.lastActivity = Date.now(); }
 
   engaged(now = Date.now()) {
-    return document.visibilityState === 'visible' && (now - this.lastActivity < 150_000 || this.isBusy());
+    return this.isListening() || (document.visibilityState === 'visible' && (now - this.lastActivity < 150_000 || this.isBusy()));
   }
 
   setPage(n) {
@@ -106,7 +110,8 @@ export class ReadingTracker {
 
   tick() {
     const now = Date.now();
-    const dt = Math.min(now - this.lastTick, 15_000);
+    // (with the phone locked, timers come only once a minute)
+    const dt = Math.min(now - this.lastTick, this.isListening() ? 90_000 : 15_000);
     this.lastTick = now;
     if (this.engaged(now)) {
       this.pendingMs += dt;

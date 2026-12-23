@@ -1,0 +1,107 @@
+# Tries Bookden on emulated Android phones: reading aloud with the phone locked, chapters prepared in the background,
+# and the next chapters while the phone charges (folio-android/test). Nothing is published from here.
+name: Bookden on an emulated phone
+
+on:
+  push:
+    paths:
+      - 'folio/**'
+      - 'folio-android/**'
+      - '!folio-android/voices/**'
+      - '!folio-android/play/**'
+      - '.github/workflows/bookden-android-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bookden-android-test
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      # the same app isn't built twice (when only the test has changed)
+      - id: apk
+        uses: actions/cache@v4
+        with:
+          path: folio-android/Bookden-test.apk
+          key: bookden-test-apk-${{ hashFiles('folio/**', 'folio-android/native/**', 'folio-android/assets/**', 'folio-android/*.sh', 'folio-android/*.json') }}
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-test-${{ github.run_id }}
+          restore-keys: gradle-${{ runner.os }}-
+      - if: steps.apk.outputs.cache-hit != 'true'
+        name: Build the app for the emulated phone's processor
+        working-directory: folio-android
+        env:
+          TEST_ABI: x86_64
+          VERSION_CODE: ${{ github.run_number }}
+        run: ./build-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bookden-test-apk
+          path: folio-android/Bookden-test.apk
+          retention-days: 3
+
+  phone:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        android: [36, 34]
+        part: [listen, prepare, charge]
+    name: ${{ matrix.part }}, API ${{ matrix.android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: Bookden-test-apk
+          path: folio-android
+      - name: Start an emulated phone
+        working-directory: folio-android/test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          df -h / | tail -1
+          ./emulator.sh ${{ matrix.android }}
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Try Bookden on it
+        working-directory: folio-android/test
+        run: node ${{ matrix.part }}.mjs
+      - name: Pictures
+        if: always()
+        working-directory: folio-android/test
+        run: |
+          pip install -q --break-system-packages pillow
+          python3 print-shots.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-${{ matrix.part }}-${{ matrix.android }}
+          path: |
+            folio-android/test/out
+            folio-android/test/emulator.log
+          retention-days: 7

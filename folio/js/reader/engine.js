@@ -67,14 +67,14 @@ export function cleanSelectedText(s) {
 // ---- engine -------------------------------------------------------------------------------
 
 export class ReaderEngine {
-  constructor({ container, viewerEl, onPage, onLocation, onScale, onTap, onHighlightTap, onReady, onFind, onUserScroll, onPagesLoaded }) {
+  constructor({ container, viewerEl, onPage, onLocation, onScale, onTap, onHighlightTap, onStopTap, onReady, onFind, onUserScroll, onPagesLoaded }) {
     const V = globalThis.pdfjsViewer;
     const lib = globalThis.pdfjsLib;
     this.V = V;
     this.lib = lib;
     this.container = container;
     this.viewerEl = viewerEl;
-    this.cb = { onPage, onLocation, onScale, onTap, onHighlightTap, onReady, onFind, onUserScroll, onPagesLoaded };
+    this.cb = { onPage, onLocation, onScale, onTap, onHighlightTap, onStopTap, onReady, onFind, onUserScroll, onPagesLoaded };
     container.__readerEngine = this; // for tests and debugging
     this.highlights = new Map(); // page -> [{ id, color, note, rects: [[x,y,w,h]] }]
     this.bookmarks = new Set();
@@ -511,6 +511,8 @@ export class ReaderEngine {
     if (e.target.closest('a, button, input, textarea, select, .annotationLayer section')) return;
     const sel = document.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+    const mark = this.stopMarkAt(e.clientX, e.clientY);
+    if (mark) { this.cb.onStopTap?.(mark); return; }
     const hit = this.highlightAt(e.clientX, e.clientY);
     if (hit) { this.cb.onHighlightTap?.(hit, e); return; }
     const rect = this.container.getBoundingClientRect();
@@ -682,6 +684,23 @@ export class ReaderEngine {
     this.redecorate();
   }
 
+  /** The word reading stopped at: { page, rects: [[page, x, y, w, h]] }, or null. */
+  setStop(stop) {
+    const pages = new Set([this.stopMark?.page, stop?.page].filter(Boolean));
+    this.stopMark = stop;
+    for (const n of pages) {
+      if (this.viewer?.getPageView(n - 1)?.div?.querySelector('.canvasWrapper, canvas')) this.decoratePage(n);
+    }
+  }
+
+  stopMarkAt(cx, cy) {
+    const el = [...this.container.querySelectorAll('.stop-mark')].find((x) => {
+      const r = x.getBoundingClientRect();
+      return cx >= r.left - 8 && cx <= r.right + 8 && cy >= r.top - 14 && cy <= r.bottom + 6;
+    });
+    return el || null;
+  }
+
   setBookmarks(pages) {
     this.bookmarks = new Set(pages);
     this.redecorate();
@@ -726,6 +745,18 @@ export class ReaderEngine {
           dot.style.top = `calc(${y * 100}% - 5px)`;
           frag.append(dot);
         }
+      });
+    }
+    if (this.stopMark?.page === n) {
+      this.stopMark.rects.forEach((q, i) => {
+        const [x, y, w, h] = rotateRect(q.slice(1), rot);
+        const el = document.createElement('div');
+        el.className = 'stop-mark' + (i ? ' stop-mark-more' : '');
+        el.style.left = `${x * 100}%`;
+        el.style.top = `${y * 100}%`;
+        el.style.width = `${w * 100}%`;
+        el.style.height = `${h * 100}%`;
+        frag.append(el);
       });
     }
     if (this.bookmarks.has(n)) {

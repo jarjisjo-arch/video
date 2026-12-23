@@ -77,6 +77,18 @@ extern "C" JNIEXPORT void JNICALL Java_com_bookden_llm_LocalLlm_nativeCancel(JNI
     bookden_llm_cancel(reinterpret_cast<BookdenLlm *>(handle));
 }
 
+extern "C" JNIEXPORT void JNICALL Java_com_bookden_llm_LocalLlm_nativeArm(JNIEnv *, jclass, jlong handle) {
+    bookden_llm_arm(reinterpret_cast<BookdenLlm *>(handle));
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_bookden_llm_LocalLlm_nativeHold(JNIEnv *, jclass, jlong handle, jboolean on) {
+    bookden_llm_hold(reinterpret_cast<BookdenLlm *>(handle), on == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_bookden_llm_LocalLlm_nativeThreads(JNIEnv *, jclass, jlong handle, jint n) {
+    bookden_llm_threads(reinterpret_cast<BookdenLlm *>(handle), n);
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_bookden_llm_LocalLlm_nativeFree(JNIEnv *, jclass, jlong handle) {
     bookden_llm_free(reinterpret_cast<BookdenLlm *>(handle));
 }

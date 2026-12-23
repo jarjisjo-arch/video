@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.media.PlaybackParams;
 import android.os.Build;
 import android.os.Process;
 import com.k2fsa.sherpa.onnx.GeneratedAudio;
@@ -19,25 +20,29 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Bookden's natural voice: Kokoro, an open-source voice model (Apache 2.0), run on the phone by
- * sherpa-onnx. Nothing leaves the phone and it works offline. Bookden's JavaScript decides what to say
- * next, as it does with the phone's own voice: it asks for the next few sentences to be made ahead of
- * time (prepare), then plays them one by one (play), each with the voice of whoever is speaking.
- *
- * Sentences are made into sound on one background thread and played on another through an AudioTrack.
- * The engine crashes the whole app on some input (an unknown pronunciation language, text thousands of
- * characters long), so only the two tested accents are accepted and long text is cut into pieces here too.
+ * Bookden's natural voice: Kokoro (an open-source voice model) run on the phone by sherpa-onnx. There is one for
+ * the whole app, shared by reading aloud and by the worker that prepares chapters (ChapterWorker). Lines are made
+ * into sound on one thread, a few ahead of the one being heard, and played on another through a single audio
+ * track, so they follow each other without a gap. A line from a prepared chapter is read from storage instead,
+ * without the voice being loaded at all.
  */
 final class NaturalVoice {
 
+    static final String PACK = "kokoro-en";
+    /** Why the voice's code can't run on this phone, or null. */
     static final String LIBRARY_ERROR;
 
     static {
@@ -54,103 +59,203 @@ final class NaturalVoice {
         return LIBRARY_ERROR == null;
     }
 
-    /** What happened to one played sentence. */
-    interface Done {
-        void done(String outcome, String error, long makeMs, long audioMs);
+    private static NaturalVoice shared;
+
+    static synchronized NaturalVoice get(Context c) {
+        if (shared == null) shared = new NaturalVoice(c);
+        return shared;
     }
 
-    private static final int KEEP_READY = 16; // made-ahead sentences kept at most
-    private static final int MAX_PIECE = 300; // characters the engine is given at once
+    /** The voice if anything has used it yet, or null. */
+    static synchronized NaturalVoice ifMade() {
+        return shared;
+    }
 
-    private static final class Clip {
-        final float[] samples;
-        final long makeMs;
+    /** Something to say. id names its sound (the words and the voice, see clipId in natural.js). */
+    static final class Line {
+        final String id;
+        final String text;
+        final int sid;
+        final float speed;
+        final int gapMs; // silence after it
+        final String accent; // "us" | "gb"
+        final String book; // the prepared chapter it may be in, or ""
+        final String chapter;
 
-        Clip(float[] samples, long makeMs) {
-            this.samples = samples;
-            this.makeMs = makeMs;
+        Line(String id, String text, int sid, float speed, int gapMs, String accent, String book, String chapter) {
+            this.id = id;
+            this.text = text;
+            this.sid = sid;
+            this.speed = speed;
+            this.gapMs = gapMs;
+            this.accent = accent;
+            this.book = book;
+            this.chapter = chapter;
+        }
+
+        String key() {
+            return id + "@" + speed;
         }
     }
 
+    interface Done {
+        /**
+         * outcome: "done", "stopped" (part: how far through its words it was, 0 to 1) or "failed" (error). kept: its
+         * sound is still at hand, so it can go on from there at once.
+         */
+        void done(String outcome, String error, long makeMs, long audioMs, double part, boolean stored, boolean kept);
+    }
+
+    interface Started {
+        void started(String id);
+    }
+
+    /** A line's sound. from and to: where its words start and end, without the silence around them. */
+    static final class Clip {
+        final float[] samples;
+        final int from;
+        final int to;
+        final long makeMs;
+        final boolean stored;
+
+        Clip(float[] samples, int from, int to, long makeMs, boolean stored) {
+            this.samples = samples;
+            this.from = from;
+            this.to = to;
+            this.makeMs = makeMs;
+            this.stored = stored;
+        }
+
+        static Clip of(float[] samples, long makeMs) {
+            int a = 0;
+            int b = samples.length;
+            while (a < b && Math.abs(samples[a]) < 0.012f) a++;
+            while (b > a && Math.abs(samples[b - 1]) < 0.012f) b--;
+            return a < b ? new Clip(samples, a, b, makeMs, false) : new Clip(samples, 0, samples.length, makeMs, false);
+        }
+
+        /**
+         * The sample to start at to be heard from a word this far (0 to 1) through the words. Its place is an estimate,
+         * good to a quarter of a second or so, so it starts at the quietest moment just before. Measured over 810 places
+         * in 52 lines: 97% start before the word is said, nine in ten of them by half a second at most.
+         */
+        int startAt(double part) {
+            int at = from + (int) (Math.max(0, Math.min(1, part)) * (to - from));
+            if (at - from < RATE / 4) return 0;
+            int win = RATE / 40; // 25 ms
+            int hop = RATE / 200;
+            int best = at;
+            double least = Double.MAX_VALUE;
+            for (int i = Math.max(from, at - RATE * 45 / 100); i <= Math.min(to - win, at - RATE / 10); i += hop) {
+                double sum = 0;
+                for (int k = i; k < i + win; k++) sum += samples[k] * samples[k];
+                if (sum < least) {
+                    least = sum;
+                    best = i;
+                }
+            }
+            return best;
+        }
+    }
+
+    static final int RATE = 24000;
+    private static final int KEEP_READY = 24; // made-ahead sentences kept at most
+    private static final int MAX_PIECE = 300; // characters the engine is given at once
+
     private final Context context;
-    private final ExecutorService maker = Executors.newSingleThreadExecutor((r) -> new Thread(r, "bookden-voice-make"));
+    // makes lines into sound, one at a time; while it has any to make, the speaker model waits (SpeakerModel.hold)
+    private final ThreadPoolExecutor maker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), (r) -> new Thread(r, "bookden-voice-make")) {
+        @Override
+        protected void beforeExecute(Thread t, Runnable r) {
+            SpeakerModel.hold(true);
+        }
+
+        @Override
+        protected void afterExecute(Runnable r, Throwable t) {
+            if (getQueue().isEmpty()) SpeakerModel.hold(false);
+        }
+    };
+    private final ExecutorService reader = Executors.newSingleThreadExecutor((r) -> new Thread(r, "bookden-voice-read"));
     private final ExecutorService player = Executors.newSingleThreadExecutor((r) -> new Thread(() -> {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         r.run();
     }, "bookden-voice-play"));
     private final Map<String, Future<Clip>> ready = new LinkedHashMap<>();
+    private String keptKey; // the line that was stopped part-way, to go on from there (guarded by ready)
+    private Clip kept;
     private final AtomicInteger playToken = new AtomicInteger();
 
     private volatile OfflineTts tts;
     private volatile String loadedKey = "";
-    private volatile int sampleRate = 24000;
     private volatile int speakers = 0;
     private volatile long loadMs = 0;
 
+    private final Object trackLock = new Object(); // the track and the counts below
     private AudioTrack track;
+    private float trackSpeed = 1f;
     private long framesQueued; // since the track last started from empty
+    private long clipStart; // where the line being played starts in them
+    private Clip clipPlaying;
+    private volatile double stoppedPart;
     private Object focusRequest;
-    private volatile Done playing;
-    private volatile String playingId;
+    private volatile String playingKey;
 
-    NaturalVoice(Context context) {
+    private NaturalVoice(Context context) {
         this.context = context.getApplicationContext();
     }
 
     // ---- loading -------------------------------------------------------------------------------
 
-    /**
-     * Loads the voice from an installed pack. accent: "gb" for British pronunciation, anything else
-     * for American. Runs on the maker thread, so it waits for sentences being made. Returns facts for JS.
-     */
-    Future<Map<String, Object>> load(File dir, String accent, int threads) {
+    /** Loads the voice (accent: "gb" for British pronunciation, anything else for American). Facts for JavaScript. */
+    Future<Map<String, Object>> load(String accent) {
         return maker.submit(() -> {
-            boolean gb = "gb".equals(accent);
-            int n = threads > 0 ? threads : defaultThreads();
-            String key = dir.getAbsolutePath() + "|" + (gb ? "gb" : "us") + "|" + n;
-            if (tts == null || !key.equals(loadedKey)) {
-                release();
-                File model = new File(dir, "model.int8.onnx");
-                if (!model.isFile()) throw new IllegalStateException("The voice isn't downloaded");
-                long t0 = System.nanoTime();
-                OfflineTtsKokoroModelConfig kokoro = OfflineTtsKokoroModelConfig.builder()
-                    .setModel(model.getAbsolutePath())
-                    .setVoices(new File(dir, "voices.bin").getAbsolutePath())
-                    .setTokens(new File(dir, "tokens.txt").getAbsolutePath())
-                    .setDataDir(new File(dir, "espeak-ng-data").getAbsolutePath())
-                    .setLexicon(new File(dir, gb ? "lexicon-gb-en.txt" : "lexicon-us-en.txt").getAbsolutePath())
-                    // eSpeak's names: "en" is British English, "en-us" American (an unknown name crashes the app)
-                    .setLang(gb ? "en" : "en-us")
-                    .build();
-                OfflineTtsModelConfig model2 = OfflineTtsModelConfig.builder().setKokoro(kokoro).setNumThreads(n).setDebug(false).setProvider("cpu").build();
-                OfflineTts made = new OfflineTts(OfflineTtsConfig.builder().setModel(model2).setMaxNumSentences(1).build());
-                tts = made;
-                sampleRate = made.getSampleRate();
-                speakers = made.getNumSpeakers();
-                loadedKey = key;
-                loadMs = (System.nanoTime() - t0) / 1000000;
-            }
+            ensureLoaded(accent);
             Map<String, Object> r = new LinkedHashMap<>();
-            r.put("sampleRate", sampleRate);
+            r.put("sampleRate", RATE);
             r.put("voices", speakers);
-            r.put("threads", n);
+            r.put("threads", threads());
             r.put("loadMs", loadMs);
             return r;
         });
     }
 
-    static int defaultThreads() {
-        int cores = Runtime.getRuntime().availableProcessors();
-        return Math.max(1, Math.min(4, cores <= 4 ? cores - 1 : cores / 2));
+    // on the maker thread
+    private void ensureLoaded(String accent) {
+        boolean gb = "gb".equals(accent);
+        File dir = VoicePacks.dir(context, PACK);
+        String key = dir.getAbsolutePath() + "|" + VoicePacks.installedVersion(context, PACK) + "|" + (gb ? "gb" : "us");
+        if (tts != null && key.equals(loadedKey)) return;
+        release();
+        File model = new File(dir, "model.int8.onnx");
+        if (!model.isFile()) throw new IllegalStateException("The voice isn't downloaded");
+        long t0 = System.nanoTime();
+        OfflineTtsKokoroModelConfig kokoro = OfflineTtsKokoroModelConfig.builder()
+            .setModel(model.getAbsolutePath())
+            .setVoices(new File(dir, "voices.bin").getAbsolutePath())
+            .setTokens(new File(dir, "tokens.txt").getAbsolutePath())
+            .setDataDir(new File(dir, "espeak-ng-data").getAbsolutePath())
+            .setLexicon(new File(dir, gb ? "lexicon-gb-en.txt" : "lexicon-us-en.txt").getAbsolutePath())
+            // eSpeak's names: "en" is British English, "en-us" American (an unknown name crashes the app)
+            .setLang(gb ? "en" : "en-us")
+            .build();
+        OfflineTtsModelConfig config = OfflineTtsModelConfig.builder().setKokoro(kokoro).setNumThreads(threads()).setDebug(false).setProvider("cpu").build();
+        OfflineTts made = new OfflineTts(OfflineTtsConfig.builder().setModel(config).setMaxNumSentences(1).build());
+        tts = made;
+        speakers = made.getNumSpeakers();
+        loadedKey = key;
+        loadMs = (System.nanoTime() - t0) / 1000000;
+    }
+
+    static int threads() {
+        return Phone.workThreads();
     }
 
     boolean loaded() {
         return tts != null;
     }
 
-    /** Frees the voice (a few hundred MB of memory). */
+    /** Frees the voice (a few hundred MB of memory), unless the reader is hearing it. */
     void unload() {
-        stop(true);
         maker.submit(this::release);
     }
 
@@ -163,39 +268,64 @@ final class NaturalVoice {
 
     // ---- making sentences into sound ------------------------------------------------------------
 
-    /** Starts making these sentences ahead of time (each { id, text, sid, speed }). */
-    void prepare(List<Object[]> items) {
+    /** Starts making these lines ahead of time. */
+    void prepare(List<Line> lines) {
         synchronized (ready) {
-            for (Object[] it : items) {
-                String id = (String) it[0];
-                if (ready.containsKey(id)) continue;
-                ready.put(id, maker.submit(() -> make((String) it[1], (Integer) it[2], (Float) it[3])));
+            int soon = 0;
+            for (Line l : lines) {
+                String key = l.key();
+                if (ready.containsKey(key)) continue;
+                ChapterStore.Sound s = ChapterStore.find(context, l.book, l.chapter, l.id);
+                if (s == null) ready.put(key, maker.submit(() -> make(l.text, l.sid, l.speed, l.accent)));
+                else if (soon++ < 3) ready.put(key, reader.submit((Callable<Clip>) s::load)); // unpacking is quick
             }
             // keep the newest few; older ones that haven't started are cancelled
             Iterator<Map.Entry<String, Future<Clip>>> i = ready.entrySet().iterator();
             while (ready.size() > KEEP_READY && i.hasNext()) {
                 Map.Entry<String, Future<Clip>> e = i.next();
-                if (e.getKey().equals(playingId)) continue;
+                if (e.getKey().equals(playingKey)) continue;
                 e.getValue().cancel(false);
                 i.remove();
             }
         }
     }
 
-    private Future<Clip> take(String id, String text, int sid, float speed) {
+    private Future<Clip> take(Line l) {
         synchronized (ready) {
-            Future<Clip> f = ready.remove(id);
+            Future<Clip> f = ready.remove(l.key());
             if (f != null && !f.isCancelled()) return f;
+            if (l.key().equals(keptKey)) {
+                Clip k = kept;
+                FutureTask<Clip> now = new FutureTask<>(() -> k);
+                now.run();
+                return now;
+            }
         }
-        return maker.submit(() -> make(text, sid, speed));
+        ChapterStore.Sound s = ChapterStore.find(context, l.book, l.chapter, l.id);
+        if (s != null) return reader.submit((Callable<Clip>) s::load);
+        return maker.submit(() -> make(l.text, l.sid, l.speed, l.accent));
     }
 
-    private Clip make(String text, int sid, float speed) {
-        OfflineTts t = tts;
-        if (t == null) throw new IllegalStateException("The voice isn't loaded");
-        long t0 = System.nanoTime();
+    /** Makes one line for a chapter being prepared, after any the reader is waiting for. Blocks until it is made. */
+    Clip makeForChapter(String text, int sid, String accent) throws Exception {
+        try {
+            return maker.submit(() -> make(text, sid, 1f, accent)).get();
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+        }
+    }
+
+    /** Whether lines are waiting to be made (the reader is listening to a chapter that isn't prepared). */
+    boolean busy() {
+        return maker.getActiveCount() > 0 || !maker.getQueue().isEmpty();
+    }
+
+    private Clip make(String text, int sid, float speed, String accent) {
         String clean = text == null ? "" : text.trim();
-        if (clean.isEmpty() || !hasLetterOrDigit(clean)) return new Clip(new float[0], 0);
+        if (clean.isEmpty() || !hasLetterOrDigit(clean)) return new Clip(new float[0], 0, 0, 0, false);
+        ensureLoaded(accent);
+        OfflineTts t = tts;
+        long t0 = System.nanoTime();
         int voice = Math.max(0, Math.min(speakers > 0 ? speakers - 1 : 0, sid));
         float rate = Math.max(0.5f, Math.min(2.0f, speed));
         List<float[]> parts = new ArrayList<>();
@@ -213,7 +343,9 @@ final class NaturalVoice {
             System.arraycopy(s, 0, out, at, s.length);
             at += s.length;
         }
-        return new Clip(out, (System.nanoTime() - t0) / 1000000);
+        long ms = (System.nanoTime() - t0) / 1000000;
+        Phone.noteVoice(context, ms, total * 1000L / RATE);
+        return Clip.of(out, ms);
     }
 
     private static boolean hasLetterOrDigit(String s) {
@@ -234,8 +366,9 @@ final class NaturalVoice {
                     break;
                 }
             }
-            if (cut <= 0) cut = MAX_PIECE;
-            out.add(rest.substring(0, cut).trim());
+            if (cut < 0) cut = MAX_PIECE;
+            String piece = rest.substring(0, cut).trim();
+            if (!piece.isEmpty()) out.add(piece);
             rest = rest.substring(cut).trim();
         }
         if (!rest.isEmpty()) out.add(rest);
@@ -244,96 +377,128 @@ final class NaturalVoice {
 
     // ---- playing --------------------------------------------------------------------------------
 
-    /** Plays one sentence (made ahead or now). done() is called once: "done", "stopped" or "failed". */
-    void play(String id, String text, int sid, float speed, Done done) {
+    /** Plays one line (prepared, made ahead, or made now), from this far (0 to 1) through its words. done() is called once. */
+    void play(Line l, double from, Started started, Done done) {
         final int token = playToken.incrementAndGet();
-        final Future<Clip> f = take(id, text, sid, speed);
-        playingId = id;
-        playing = done;
+        final Future<Clip> f = take(l);
+        playingKey = l.key();
         player.execute(() -> {
             Clip clip;
             try {
                 clip = f.get();
-            } catch (CancellationException e) {
-                finish(token, done, "stopped", null, 0, 0);
+            } catch (CancellationException | InterruptedException e) {
+                done.done("stopped", null, 0, 0, from, false, false);
                 return;
             } catch (ExecutionException e) {
                 Throwable c = e.getCause() != null ? e.getCause() : e;
-                finish(token, done, "failed", String.valueOf(c.getMessage() != null ? c.getMessage() : c), 0, 0);
-                return;
-            } catch (InterruptedException e) {
-                finish(token, done, "stopped", null, 0, 0);
+                done.done("failed", String.valueOf(c.getMessage() != null ? c.getMessage() : c), 0, 0, 0, false, false);
                 return;
             }
+            long audioMs = clip.samples.length * 1000L / RATE;
             if (token != playToken.get()) {
-                finish(token, done, "stopped", null, clip.makeMs, 0);
+                keep(l, clip);
+                done.done("stopped", null, clip.makeMs, audioMs, from, clip.stored, true);
                 return;
             }
-            long audioMs = clip.samples.length * 1000L / Math.max(1, sampleRate);
             try {
-                boolean whole = write(token, clip.samples);
-                finish(token, done, whole ? "done" : "stopped", null, clip.makeMs, audioMs);
+                started.started(l.id);
+                // a prepared line was made at its natural speed: the track plays it faster or slower
+                boolean whole = write(token, clip, from, clip.stored ? l.speed : 1f, l.gapMs);
+                if (!whole) keep(l, clip);
+                done.done(whole ? "done" : "stopped", null, clip.makeMs, audioMs, whole ? 1 : stoppedPart, clip.stored, !whole);
             } catch (Exception e) {
-                finish(token, done, "failed", String.valueOf(e.getMessage()), clip.makeMs, audioMs);
+                done.done("failed", String.valueOf(e.getMessage()), clip.makeMs, audioMs, 0, clip.stored, false);
             }
         });
     }
 
-    private void finish(int token, Done done, String outcome, String error, long makeMs, long audioMs) {
-        if (playing == done) {
-            playing = null;
-            playingId = null;
+    private void keep(Line l, Clip clip) {
+        synchronized (ready) {
+            keptKey = l.key();
+            kept = clip;
         }
-        done.done(token == playToken.get() || !"done".equals(outcome) ? outcome : "stopped", error, makeMs, audioMs);
     }
 
-    /** Writes the sound to the track and waits until it has been heard. False when stopped part-way. */
-    private boolean write(int token, float[] samples) throws InterruptedException {
-        AudioTrack t = track(token);
-        if (t == null) return false;
-        final int step = Math.max(1, sampleRate / 10); // 100 ms at a time, so stop() is quick
-        for (int at = 0; at < samples.length; at += step) {
+    /** Writes the sound to the track and waits until it has (all but) been heard. False when stopped part-way. */
+    private boolean write(int token, Clip clip, double from, float speed, int gapMs) throws InterruptedException {
+        final int step = RATE / 16; // about 60 ms at a time, so stop() is quick
+        final int start = from > 0 ? clip.startAt(from) : 0;
+        final float[] silence = new float[Math.max(0, Math.round(gapMs * RATE / 1000f / Math.max(1f, speed)))];
+        AudioTrack t;
+        synchronized (trackLock) {
+            stoppedPart = from;
             if (token != playToken.get()) return false;
-            int n = Math.min(step, samples.length - at);
-            int w = t.write(samples, at, n, AudioTrack.WRITE_BLOCKING);
-            if (w < 0) throw new IllegalStateException("audio output error " + w);
-            synchronized (this) {
-                framesQueued += w;
+            t = track();
+            setSpeed(t, speed);
+            clipStart = framesQueued - start;
+            clipPlaying = clip;
+        }
+        for (float[] part : new float[][] {clip.samples, silence}) {
+            for (int at = part == clip.samples ? start : 0; at < part.length; at += step) {
+                // looked at before the lock is taken again, so that stop() gets it
+                if (token != playToken.get()) return cutOff();
+                synchronized (trackLock) {
+                    if (token != playToken.get()) return cutOff();
+                    int n = Math.min(step, part.length - at);
+                    int w = t.write(part, at, n, AudioTrack.WRITE_BLOCKING);
+                    if (w < 0) throw new IllegalStateException("audio output error " + w);
+                    framesQueued += w;
+                }
             }
         }
-        long target;
-        synchronized (this) {
-            target = framesQueued;
-        }
-        // wait for the last of it to be heard (with a margin, in case the position stops moving)
-        long deadline = System.currentTimeMillis() + samples.length * 1000L / Math.max(1, sampleRate) + 3000;
+        // wait for the last of it to be heard, all but the final moments (silence), so the next line follows closely;
+        // with a margin, in case the position stops moving
+        long target = framesQueued - RATE / 20;
+        long deadline = System.currentTimeMillis() + (long) ((clip.samples.length - start + silence.length) * 1000.0 / RATE / speed) + 2000;
         while (token == playToken.get()) {
             long head = t.getPlaybackHeadPosition() & 0xffffffffL;
             if (head >= target || System.currentTimeMillis() > deadline) return true;
-            Thread.sleep(15);
+            Thread.sleep(8);
+        }
+        return cutOff();
+    }
+
+    // the line was stopped: how far it had got (stop() may have seen to that already, before it cleared the track)
+    private boolean cutOff() {
+        synchronized (trackLock) {
+            notePlace();
         }
         return false;
     }
 
-    private synchronized AudioTrack track(int token) {
-        if (token != playToken.get()) return null;
-        if (track != null && track.getSampleRate() != sampleRate) {
-            track.release();
-            track = null;
-        }
+    // with trackLock held: how far through its words the line being played is
+    private void notePlace() {
+        if (track == null || clipPlaying == null) return;
+        long heard = (track.getPlaybackHeadPosition() & 0xffffffffL) - clipStart;
+        int words = Math.max(1, clipPlaying.to - clipPlaying.from);
+        stoppedPart = Math.max(0, Math.min(1, (heard - clipPlaying.from) / (double) words));
+        clipPlaying = null;
+    }
+
+    private void setSpeed(AudioTrack t, float speed) {
+        if (speed == trackSpeed) return;
+        try {
+            t.setPlaybackParams(new PlaybackParams().setSpeed(speed).setPitch(1f).setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT));
+            trackSpeed = speed;
+        } catch (Exception ignored) {} // this phone can't: the line plays at its natural speed
+    }
+
+    // with trackLock held
+    private AudioTrack track() {
         if (track == null) {
-            int min = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT);
+            int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT);
             AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build();
             AudioFormat fmt = new AudioFormat.Builder()
-                .setSampleRate(sampleRate)
+                .setSampleRate(RATE)
                 .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build();
-            track = new AudioTrack(attrs, fmt, Math.max(min, sampleRate / 2 * 4), AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
+            track = new AudioTrack(attrs, fmt, Math.max(min, RATE / 2 * 4), AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
             framesQueued = 0;
+            trackSpeed = 1f;
         }
         if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
             requestFocus();
@@ -342,10 +507,11 @@ final class NaturalVoice {
         return track;
     }
 
-    /** Stops the sentence being played. clear: also forget the sentences made ahead. */
+    /** Stops the line being played. clear: also forget the lines made ahead. */
     void stop(boolean clear) {
-        playToken.incrementAndGet();
-        synchronized (this) {
+        playToken.incrementAndGet(); // first: the thread writing the sound lets go of the lock when it sees it
+        synchronized (trackLock) {
+            notePlace();
             if (track != null) {
                 try {
                     track.pause();
@@ -360,6 +526,8 @@ final class NaturalVoice {
             synchronized (ready) {
                 for (Future<Clip> f : ready.values()) f.cancel(false);
                 ready.clear();
+                keptKey = null;
+                kept = null;
             }
         }
     }
@@ -385,7 +553,7 @@ final class NaturalVoice {
     };
 
     @SuppressWarnings("deprecation")
-    private void requestFocus() {
+    private synchronized void requestFocus() {
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         if (am == null || focusRequest != null) return;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -414,17 +582,16 @@ final class NaturalVoice {
         else am.abandonAudioFocus(focusListener);
     }
 
-    /** Frees everything (the app is closing). */
-    void destroy() {
+    /** The app's screen is closing: silence, and the memory back unless a chapter is being prepared. */
+    void quiet(boolean keepLoaded) {
         stop(true);
-        synchronized (this) {
+        synchronized (trackLock) {
             if (track != null) {
                 track.release();
                 track = null;
+                trackSpeed = 1f;
             }
         }
-        maker.submit(this::release);
-        maker.shutdown();
-        player.shutdown();
+        if (!keepLoaded) unload();
     }
 }

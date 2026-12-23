@@ -38,7 +38,7 @@ export function chapterAt(outline, page) {
 
 // ---- contents: chapters, pages, bookmarks, highlights ---------------------------------------
 
-export function ContentsPanel({ doc, outline, notes, page, pages, onClose, onGoPage, onGoItem, onEditNote, onDeleteNote, tab: initialTab }) {
+export function ContentsPanel({ doc, outline, notes, page, pages, stop = null, onClose, onGoPage, onGoItem, onGoStop, onClearStop, onEditNote, onDeleteNote, tab: initialTab }) {
   const bookmarks = notes.filter((n) => n.kind === 'bookmark').sort((a, b) => a.page - b.page);
   const highlights = notes.filter((n) => n.kind === 'highlight')
     .sort((a, b) => a.page - b.page || (a.rects?.[0]?.[2] ?? 0) - (b.rects?.[0]?.[2] ?? 0));
@@ -54,6 +54,16 @@ export function ContentsPanel({ doc, outline, notes, page, pages, onClose, onGoP
       <div class="contents-tabs"><${Segmented} label=${t('Show')} value=${tab} options=${tabs} onChange=${setTab} size="full" /></div>
       ${tab === 'toc' ? html`<${TocList} outline=${outline} page=${page} onGo=${(it) => { onGoItem(it); onClose(); }} />` : null}
       ${tab === 'pages' ? html`<${Thumbs} doc=${doc} pages=${pages} page=${page} onGo=${(p) => { onGoPage(p); onClose(); }} />` : null}
+      ${tab === 'marks' && stop ? html`
+        <ul class="plain-list">
+          <li class="mark-item mark-stop">
+            <button class="mark-main" type="button" onClick=${() => { onGoStop(); onClose(); }}>
+              <span class="mark-page"><${Icon} name="bookmark-fill" />${t('Where you stopped: page {page}', { page: stop.page })}</span>
+              <span class="mark-label" dir="auto">“${stop.word}”</span>
+            </button>
+            <button class="icon-btn sm" type="button" aria-label=${t('Remove the mark')} onClick=${onClearStop}><${Icon} name="trash" /></button>
+          </li>
+        </ul>` : null}
       ${tab === 'marks' ? (bookmarks.length ? html`
         <ul class="plain-list">
           ${bookmarks.map((b) => html`
@@ -64,7 +74,7 @@ export function ContentsPanel({ doc, outline, notes, page, pages, onClose, onGoP
               </button>
               <button class="icon-btn sm" type="button" aria-label=${t('Remove bookmark on page {page}', { page: b.page })} onClick=${() => onDeleteNote(b)}><${Icon} name="trash" /></button>
             </li>`)}
-        </ul>` : html`<p class="panel-empty">${t('No bookmarks yet. Tap the ribbon at the top of the reader to bookmark a page.')}</p>`) : null}
+        </ul>` : stop ? null : html`<p class="panel-empty">${t('No bookmarks yet. Tap the ribbon at the top of the reader to bookmark a page.')}</p>`) : null}
       ${tab === 'notes' ? (highlights.length ? html`
         <ul class="plain-list">
           ${highlights.map((h) => html`
@@ -403,11 +413,12 @@ function Floating({ anchor, children, cls }) {
   return html`<div ref=${ref} class=${'floating ' + cls} style=${pos ? `left:${pos.left}px;top:${pos.top}px` : 'left:-9999px;top:0'}>${children}</div>`;
 }
 
-export function SelectionBar({ sel, onColor, onNote, onCopy, onTranslate, onLookup, onSearch, onSpeak, onAsk }) {
+export function SelectionBar({ sel, onColor, onNote, onCopy, onTranslate, onLookup, onSearch, onSpeak, onStopHere, onAsk }) {
   const body = html`
     <div class="selbar-colors" role="group" aria-label=${t('Highlight')}>
       ${HL_COLORS.map((c) => html`<button key=${c.id} type="button" class=${'dot dot-' + c.id} aria-label=${t(c.action)}
         onMouseDown=${(e) => e.preventDefault()} onClick=${() => onColor(c.id)}></button>`)}
+      ${onStopHere ? html`<button type="button" class="selbar-btn selbar-stop" onMouseDown=${(e) => e.preventDefault()} onClick=${onStopHere}><${Icon} name="bookmark-fill" /><span>${t('Stop here')}</span></button>` : null}
     </div>
     <div class="selbar-actions">
       <button type="button" class="selbar-btn" onMouseDown=${(e) => e.preventDefault()} onClick=${onNote}><${Icon} name="note" /><span>${t('Note')}</span></button>

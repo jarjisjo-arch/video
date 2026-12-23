@@ -205,8 +205,8 @@ function OcrCard({ doc, page, onDone, onShowOriginal }) {
 }
 
 export function TextMode({
-  doc, pages, typo, start, jump, tts, highlights = [], findQuery = '',
-  onPosition, onSize, onTap, onHighlightTap, onUserScroll, onShowOriginal,
+  doc, pages, typo, start, jump, tts, stop = null, highlights = [], findQuery = '',
+  onPosition, onSize, onTap, onHighlightTap, onStopTap, onUserScroll, onShowOriginal,
 }) {
   const ref = useRef(null);
   const [blocks, setBlocks] = useState([]);
@@ -216,6 +216,7 @@ export function TextMode({
   const anchor = useRef(null); // { page, para, frac }: your place
   const pending = useRef(null); // place to restore after the next render
   const pendingFind = useRef(null);
+  const pendingStop = useRef(false); // bring the word reading stopped at onto the screen
   const lastReport = useRef('');
   const lastInput = useRef(0);
   const lastTop = useRef(0);
@@ -223,7 +224,7 @@ export function TextMode({
   const typoRef = useRef(typo);
   typoRef.current = typo;
   const cb = useRef({});
-  cb.current = { onPosition, onSize, onTap, onHighlightTap, onUserScroll };
+  cb.current = { onPosition, onSize, onTap, onHighlightTap, onStopTap, onUserScroll };
 
   useEffect(() => { if (typo.font === 'legible') ensureLegibleFont(); }, [typo.font]);
 
@@ -347,6 +348,7 @@ export function TextMode({
   useEffect(() => {
     const target = jump || start || { page: 1, para: 0, frac: 0 };
     pendingFind.current = jump?.find ? target.page : null;
+    pendingStop.current = !!target.stop;
     restart(target);
   }, [doc, jump?.seq]);
 
@@ -375,6 +377,16 @@ export function TextMode({
       const a = pending.current;
       pending.current = null;
       restoreAnchor(a);
+      if (pendingStop.current) {
+        // a third of the way down, with the lines before it to pick up the thread
+        const m = ref.current?.querySelector('.tm-stop');
+        if (m) {
+          pendingStop.current = false;
+          programmatic.current = Date.now();
+          ref.current.scrollTop += m.getBoundingClientRect().top - ref.current.getBoundingClientRect().top - ref.current.clientHeight * 0.34;
+          captureAnchor();
+        }
+      }
       report();
     }
   }, [blocks]);
@@ -473,6 +485,8 @@ export function TextMode({
     const sel = document.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().trim()) return;
     if (e.target.closest('button, a')) return;
+    const at = e.target.closest('mark.tm-stop');
+    if (at) { cb.current.onStopTap?.(at); return; }
     const mark = e.target.closest('mark[data-id]');
     if (mark) { cb.current.onHighlightTap?.(mark.dataset.id, e); return; }
     cb.current.onTap?.(e);
@@ -526,6 +540,7 @@ export function TextMode({
       const i = s.text.indexOf(tts.sentence);
       if (i !== -1) rs.push({ a: i, b: i + tts.sentence.length, cls: 'tts-mark' });
     }
+    if (stop && stop.page === s.page && stop.para === s.para) rs.push({ a: stop.a, b: stop.b, cls: 'tm-stop' });
     for (const [a, b] of occurrences(s.text, findQuery)) rs.push({ a, b, cls: 'tm-find' });
     return rs;
   };

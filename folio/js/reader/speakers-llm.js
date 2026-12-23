@@ -3,7 +3,7 @@
 // with those lines numbered and says who speaks each one. Its answer is held to a grammar, so it can only
 // be a name from the book (the characters met so far and names in the passage) or "unknown".
 
-import { NARRATOR, normalizeName, personLike } from './speakers.js';
+import { NARRATOR, normalizeName, personLike, voiceGender } from './speakers.js';
 
 // lines the rules are sure of: a name right next to them, or the same speaker going on
 const SURE = new Set(['after', 'before', 'split', 'continued', 'first-person']);
@@ -68,8 +68,13 @@ Who says each numbered line [1] to [${ask.length}]? Answer with the speaker's na
   const choice = [...names, 'unknown'].map((n) => `"\\"${esc(n)}\\""`).join(' | ');
   const keys = ask.map((_, k) => `"\\"${k + 1}\\": " name`).join(' ", " ');
   const grammar = `root ::= "{" ${keys} "}"\nname ::= ${choice}\n`;
-  return { prompt, grammar, ask, maxTokens: ask.length * 12 + 16 };
+  return { prompt, grammar, ask, names, maxTokens: ask.length * 12 + 16 };
 }
+
+/** A line given by turn-taking: the rules' answer stands (see applyAnswer). */
+export const byTurns = (s) => s.how === 'turn' && !!s.speaker && !s.speaker.startsWith('#');
+/** Whether the words say a line is a man's or a woman's ("he said"): 'm', 'f' or ''. */
+export const genderAsked = (s) => (s.speaker === '#he' ? 'm' : s.speaker === '#she' ? 'f' : '');
 
 /**
  * Puts the model's answer into the segments it was asked about. Returns how many it named. Lines the rules
@@ -87,10 +92,11 @@ export function applyAnswer(req, text, cast) {
   req.ask.forEach((s, k) => {
     const name = got[String(k + 1)];
     if (!name || name === 'unknown') return;
-    if (s.how === 'turn' && s.speaker && !s.speaker.startsWith('#')) return;
+    if (byTurns(s)) return;
     // keep a gender the rules were sure of ("he said") unless the model names someone of that gender
-    const g = s.speaker === '#he' ? 'm' : s.speaker === '#she' ? 'f' : null;
-    if (g && cast[name]?.g && cast[name].g !== g) return;
+    const g = genderAsked(s);
+    const is = voiceGender(cast[name]);
+    if (g && is && is !== g) return;
     s.speaker = name;
     s.how = 'model';
     n++;

@@ -5,3 +5,5 @@ Bookden.apk
 # private signing keys never go in the repository (only the encrypted folio-upload.jks.enc does)
 *.jks
 Bookden.aab
+Bookden-test.apk
+test/out/

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 #include "llama.h"
@@ -15,6 +16,11 @@ static std::once_flag backend_once;
 
 static double ms_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+// Between two steps no thread is working, so waiting here costs nothing.
+static void wait_while_held(BookdenLlm * h) {
+    while (h->hold && !h->cancel) std::this_thread::sleep_for(std::chrono::milliseconds(12));
 }
 
 BookdenLlm * bookden_llm_load(const char * path, int n_ctx, int n_threads, std::string & err) {
@@ -52,7 +58,6 @@ BookdenLlm * bookden_llm_load(const char * path, int n_ctx, int n_threads, std::
 bool bookden_llm_run(BookdenLlm * h, const std::string & prompt, const std::string & grammar, int max_tokens,
                      std::string & out, std::string & err, BookdenLlmStats * stats) {
     out.clear();
-    h->cancel = false;
     llama_memory_clear(llama_get_memory(h->ctx), true);
 
     // the prompt carries the chat format's special tokens (<|im_start|> ...), so they are parsed as such
@@ -71,8 +76,13 @@ bool bookden_llm_run(BookdenLlm * h, const std::string & prompt, const std::stri
         return false;
     }
     auto t0 = std::chrono::steady_clock::now();
-    for (int i = 0; i < n; i += h->n_batch) {
-        int m = std::min(h->n_batch, n - i);
+    for (int i = 0; i < n; i += h->n_step) {
+        wait_while_held(h);
+        if (h->cancel) {
+            err = "cancelled";
+            return false;
+        }
+        int m = std::min(h->n_step, n - i);
         int rc = llama_decode(h->ctx, llama_batch_get_one(toks.data() + i, m));
         if (rc != 0) {
             err = h->cancel ? "cancelled" : "couldn't read the prompt (" + std::to_string(rc) + ")";
@@ -102,6 +112,7 @@ bool bookden_llm_run(BookdenLlm * h, const std::string & prompt, const std::stri
     int made = 0;
     bool ok = true;
     for (; made < max_tokens; made++) {
+        wait_while_held(h);
         if (h->cancel) {
             err = "cancelled";
             ok = false;
@@ -129,6 +140,18 @@ bool bookden_llm_run(BookdenLlm * h, const std::string & prompt, const std::stri
 
 void bookden_llm_cancel(BookdenLlm * h) {
     if (h) h->cancel = true;
+}
+
+void bookden_llm_arm(BookdenLlm * h) {
+    if (h) h->cancel = false;
+}
+
+void bookden_llm_hold(BookdenLlm * h, bool on) {
+    if (h) h->hold = on;
+}
+
+void bookden_llm_threads(BookdenLlm * h, int n) {
+    if (h && n > 0) llama_set_n_threads(h->ctx, n, n);
 }
 
 void bookden_llm_free(BookdenLlm * h) {

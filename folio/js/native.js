@@ -66,6 +66,7 @@ function voiceLabel(v) {
   return [languageName(v.lang), code && code.toUpperCase(), v.network && t('online')].filter(Boolean).join(' · ');
 }
 
+let wordFn = null;
 export const nativeTts = {
   async voices() {
     const r = await call('getVoices');
@@ -78,6 +79,11 @@ export const nativeTts = {
     return call('speak', { text, rate, voice: voice?.voiceURI || null, lang: voice?.lang || null });
   },
   stop() { return call('stopSpeaking').catch(() => {}); },
+  /** fn({ start, end }): the characters of the sentence being said now (voices that tell). One listener at a time. */
+  onWord(fn) {
+    if (!wordFn) listen('speechWord', (d) => wordFn?.(d));
+    wordFn = fn;
+  },
 };
 
 // ---- screen, system bars, back button -------------------------------------------------------
@@ -195,20 +201,53 @@ export const nativeVoice = isNativeApp ? {
   download: (o) => call('voicePackDownload', o),
   cancel: (pack) => call('voicePackCancel', { pack }),
   remove: (pack, model = false) => call('voicePackDelete', { pack, model }),
-  /** { pack, accent: 'us' | 'gb', threads } -> { sampleRate, voices, threads, loadMs } */
+  /** { accent: 'us' | 'gb' } -> { sampleRate, voices, threads, loadMs } */
   load: (o) => call('voiceLoad', o),
-  /** Starts making lines into sound ahead of time: [{ id, text, sid, speed }] */
+  /** Starts making lines into sound ahead of time: [{ id, text, sid, speed, gap, accent, book, chapter }] */
   prepare: (items) => call('voicePrepare', { items }).catch(() => {}),
-  /** Plays one line: { id, text, sid, speed } -> { outcome: done | stopped | failed, makeMs, audioMs, error } */
+  /** Plays one line (the same fields) -> { outcome: done | stopped | failed, makeMs, audioMs, part, stored, error } */
   play: (o) => call('voicePlay', o),
+  /** fn({ id }): a line's sound has started. One listener at a time. */
+  onLine: (fn) => listen('voiceLine', fn),
   stop: (clear = false) => call('voiceStop', { clear }).catch(() => {}),
-  unload: () => call('voiceUnload').catch(() => {}),
-  /** { pack, file, ctx, threads } -> { loadMs } */
-  llmLoad: (o) => call('llmLoad', o),
+  /** A book is open in the reader (its voice stays loaded), or was closed. */
+  reader: (open) => call('voiceReader', { open }).catch(() => {}),
+  /** -> { loadMs } */
+  llmLoad: (o = {}) => call('llmLoad', o),
   /** { prompt, grammar, maxTokens } -> { text, promptTokens, madeTokens, promptMs, madeMs } */
   llmRun: (o) => call('llmRun', o),
   llmCancel: () => call('llmCancel').catch(() => {}),
   llmUnload: () => call('llmUnload').catch(() => {}),
+  // chapters prepared to listen to (ChapterWorker.java)
+  chapters: {
+    /** { book, chapter, plan, asked } */
+    put: (o) => call('chapterPut', o),
+    /** -> { chapters: [...], bytes, mode, running, charging, now, work, askMs, lineMs } */
+    list: (book = '') => call('chapterList', { book }),
+    /** { book, chapter, brief } -> { plan, lines: { v, w }, made: [ids] } */
+    read: (o) => call('chapterRead', o),
+    /** { book, chapter }; without a chapter, all of the book's; without a book, everything */
+    remove: (o) => call('chapterRemove', o),
+    stop: () => call('chapterStop'),
+    mode: (mode) => call('chapterMode', { mode }),
+    onChange: (fn) => listen('chapters', fn),
+  },
   /** Another app took the sound (a call, music): the voice has stopped. */
   onInterrupted: (fn) => listen('voiceInterrupted', fn),
 } : null;
+
+// ---- the player in the notifications and on the lock screen -----------------------------------------------------
+
+export const nativePlayer = isNativeApp ? {
+  /** { title, text, playing } */
+  show: (o) => call('listenShow', o).catch(() => {}),
+  hide: () => call('listenHide').catch(() => {}),
+  /** fn({ what: play | pause | next | previous | stop }): a button there, or on the headphones */
+  onButton: (fn) => listen('listenButton', fn),
+} : null;
+
+/** Whether Android lets Bookden go on in the background as long as it likes: { free, maker }. */
+export const batteryState = () => (isNativeApp ? call('batteryState').catch(() => ({ free: true })) : Promise.resolve({ free: true }));
+export const openAppSettings = () => call('openAppSettings').catch(() => {});
+/** The language of Bookden's own notifications. */
+export const setNativeWords = (lang) => (isNativeApp ? call('setWords', { lang }).catch(() => {}) : Promise.resolve());

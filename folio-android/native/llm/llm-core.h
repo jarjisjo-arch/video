@@ -14,7 +14,9 @@ struct BookdenLlm {
     const llama_vocab * vocab = nullptr;
     int n_ctx = 0;
     int n_batch = 512;
+    int n_step = 128; // prompt tokens read between two looks at cancel and hold
     std::atomic<bool> cancel{false};
+    std::atomic<bool> hold{false}; // wait between steps: something else needs the processor
 };
 
 struct BookdenLlmStats {
@@ -33,4 +35,8 @@ bool bookden_llm_run(BookdenLlm * h, const std::string & prompt, const std::stri
                      std::string & out, std::string & err, BookdenLlmStats * stats);
 
 void bookden_llm_cancel(BookdenLlm * h);
+// Forgets an earlier cancel. A run never does that itself, so a cancel just before it starts still counts.
+void bookden_llm_arm(BookdenLlm * h);
+void bookden_llm_hold(BookdenLlm * h, bool on);
+void bookden_llm_threads(BookdenLlm * h, int n);
 void bookden_llm_free(BookdenLlm * h);

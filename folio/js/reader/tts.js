@@ -5,6 +5,7 @@
 
 import { splitSentences, chunkForSpeech } from '../util.js';
 import { isNativeApp, nativeTts } from '../native.js';
+import { lineFor, startIn } from './place.js';
 
 export const ttsSupported = () => isNativeApp
   || (typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined');
@@ -14,7 +15,7 @@ function cancelSpeech() {
   else if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 }
 
-const AHEAD = 4; // lines the natural voice makes ahead of the one being heard
+const AHEAD = 10; // lines the natural voice makes ahead of the one being heard
 const textOf = (item) => (typeof item === 'string' ? item : item?.text || '');
 
 export function getVoices() {
@@ -44,27 +45,34 @@ export function sortVoices(voices) {
 }
 
 /**
- * getPageText(page) -> Promise<string | [line]>, a line being a string or { text, … } for the natural voice;
- * onState({ status, page, sentence, index, who }); status: 'playing' | 'paused' | 'stopped'.
+ * getPageText(page) -> Promise<[line]>, a line being { text, page, para, at, src } (place.js linesOf), with more for
+ * the natural voice (BookVoices), or a plain string;
+ * onState({ status, page, sentence, index, who }); status: 'playing' | 'paused' | 'stopped';
+ * onPlace(line, char, final): where reading is: as each line starts, and (final) the character that was being said
+ * when it stopped or paused.
  * engine: the natural voice (NaturalEngine), or null for the device's voices.
  */
 export class Speaker {
-  constructor({ getPageText, pages, onState, onPage, engine = null }) {
+  constructor({ getPageText, pages, onState, onPage, onPlace = null, engine = null }) {
     this.getPageText = getPageText;
     this.engine = engine;
     this.ahead = null; // { page, lines: Promise } the next page, read ahead for the natural voice
     this.pages = pages;
     this.onState = onState;
     this.onPage = onPage;
+    this.onPlace = onPlace;
     this.rate = 1;
     this.voice = null;
     this.status = 'stopped';
     this.queue = [];
     this.index = 0;
+    this.char = 0; // the character of the current line being said, as far as the device's voice tells
+    this.from = 0; // the character the natural voice is to say the current line from, in a sound it has kept
     this.page = 1;
     this.token = 0;
     this.sleepAt = null;
     this.stopAtPage = null;
+    if (isNativeApp) nativeTts.onWord((d) => { if (this.status === 'playing' && !this.natural) this.char = d?.start || 0; });
   }
 
   setVoice(voice) { this.voice = voice || null; this._restartSentence(); }
@@ -82,14 +90,14 @@ export class Speaker {
       return;
     }
     // the same place on the page, in the new lines
-    const done = this.queue.slice(0, this.index).reduce((n, x) => n + textOf(x).length, 0);
+    const cur = this.queue[this.index];
+    const from = cur?.para != null ? { para: cur.para, n: cur.at } : null;
+    const over = !cur && this.queue.length > 0; // between two pages
     const token = ++this.token;
     this._loadPage(this.page).then(() => {
       if (token !== this.token) return;
-      let at = 0;
-      let n = 0;
-      while (at < this.queue.length && n + textOf(this.queue[at]).length <= done) n += textOf(this.queue[at++]).length;
-      this.index = Math.min(at, this.queue.length);
+      this.index = over ? this.queue.length : from ? lineFor(this.queue, from) : 0;
+      if (from && !over) this._startFrom(from);
       if (this.status === 'playing') this._speak(); else this._emit();
     });
   }
@@ -109,36 +117,75 @@ export class Speaker {
     this._emit();
   }
 
-  async start(page, { text = null } = {}) {
+  /** Starts reading: a page from its top, from a place on it (place.js), or a passage of text on its own. */
+  async start(page, { text = null, from = null } = {}) {
     if (!ttsSupported()) return;
-    this.token++;
+    const token = ++this.token;
     this._cancel(true);
     this.ahead = null;
     this.page = page;
     this.status = 'playing';
+    this.char = 0;
     if (text) {
       this.queue = chunkForSpeech(splitSentences(text));
       this.index = 0;
       this.selectionOnly = true;
     } else {
       this.selectionOnly = false;
+      this.queue = [];
+      this.preparing = !!this.engine;
+      this._emit();
       await this._loadPage(page);
+      if (token !== this.token) return;
+      this.preparing = false;
+      this.index = from ? lineFor(this.queue, from) : 0;
+      if (from) this._startFrom(from);
+      this._quickStart();
     }
     this._emit();
     this._speak();
+  }
+
+  // Starts from a place on the page (place.js), in the line it is in: from the word itself, not the line's beginning.
+  _startFrom(place) {
+    const item = this.queue[this.index];
+    if (item?.para !== place.para || item.at == null || !(place.n > item.at)) return;
+    if (place.n >= item.at + item.text.length) { if (this.index < this.queue.length - 1) this.index++; return; } // just after it
+    this._startAt(place.n - item.at);
+  }
+
+  // The current line, from the word at a character. The natural voice goes into its sound, if it has kept that;
+  // otherwise the line is cut in two and the second part is said.
+  _startAt(char) {
+    const item = this.queue[this.index];
+    const text = textOf(item);
+    const cut = startIn(text, char);
+    this.from = 0;
+    if (!cut) return;
+    if (this.engine?.handles(item) && this.engine.keeps?.(item)) { this.from = cut; return; }
+    const parts = typeof item === 'string' ? [text.slice(0, cut).trimEnd(), text.slice(cut)]
+      : this.engine?.cut?.(item, cut) || [{ ...item, text: text.slice(0, cut).trimEnd() }, { ...item, text: text.slice(cut), at: (item.at || 0) + cut }];
+    this.queue.splice(this.index, 1, ...parts);
+    this.index++;
+  }
+
+  // The first line has to be made while the reader waits: a long one is said in two parts, a short one first.
+  _quickStart() {
+    const parts = this.engine?.quickParts?.(this.queue[this.index]);
+    if (parts) this.queue.splice(this.index, 1, ...parts);
   }
 
   async _loadPage(page) {
     this.page = page;
     const ahead = this.ahead?.page === page ? this.ahead.lines : null;
     this.ahead = null;
-    this.queue = await (ahead || this._lines(page));
+    this.queue = [...await (ahead || this._lines(page))];
     this.index = 0;
   }
 
   async _lines(page) {
     const text = await this.getPageText(page);
-    if (Array.isArray(text) && text.some((x) => typeof x !== 'string')) return text; // the natural voice's lines
+    if (Array.isArray(text) && text.some((x) => typeof x !== 'string')) return text;
     return chunkForSpeech(Array.isArray(text) ? text : splitSentences(text));
   }
 
@@ -159,7 +206,12 @@ export class Speaker {
     if (this.status !== 'playing') return;
     if (this.index >= this.queue.length) { this._advance(token); return; }
     const item = this.queue[this.index];
-    if (this.engine?.handles(item)) { this._speakNatural(item, token); return; }
+    const from = this.from;
+    this.from = 0;
+    this.char = from;
+    this._place(false);
+    if (this.engine?.handles(item)) { this.natural = true; this._speakNatural(item, token, from); return; }
+    this.natural = false;
     const text = textOf(item);
     const started = performance.now();
     // A device without a working voice ends every sentence at once; don't
@@ -190,6 +242,7 @@ export class Speaker {
     const u = new SpeechSynthesisUtterance(text);
     u.rate = this.rate;
     if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; }
+    u.onboundary = (e) => { if (token === this.token && this.status === 'playing') this.char = e.charIndex || 0; };
     u.onend = () => {
       if (token !== this.token || this.status !== 'playing') return;
       next();
@@ -204,7 +257,7 @@ export class Speaker {
     speechSynthesis.speak(u);
   }
 
-  _speakNatural(item, token) {
+  _speakNatural(item, token, from = 0) {
     this._emit();
     const engine = this.engine;
     const rate = this.rate;
@@ -216,10 +269,19 @@ export class Speaker {
         if (token === this.token && this.engine === engine) engine.prepare(lines.slice(0, AHEAD - next.length), rate);
       }, () => {});
     }
-    // the first line waits for the voice to load (a few seconds): say so
-    if (!engine.warm) { this.preparing = true; this._emit(); }
-    engine.speak(item, rate).then((r) => {
-      if (this.preparing) { this.preparing = false; this._emit(); }
+    // a line that doesn't start at once (the voice is loading, or making it): say so
+    const waiting = setTimeout(() => { if (token === this.token && this.status === 'playing') { this.preparing = true; this._emit(); } }, 350);
+    const started = () => {
+      clearTimeout(waiting);
+      if (this.preparing && token === this.token) { this.preparing = false; this._emit(); }
+    };
+    engine.speak(item, rate, started, from).then((r) => {
+      started();
+      // stopped or paused part-way: the word it had come to
+      if (r.outcome === 'stopped' && r.char != null && this.status !== 'playing' && this.queue[this.index] === item) {
+        this.char = r.char;
+        this._place(true);
+      }
       if (token !== this.token || this.status !== 'playing') return;
       if (r.outcome === 'failed') {
         this.naturalFails = (this.naturalFails || 0) + 1;
@@ -239,12 +301,24 @@ export class Speaker {
     });
   }
 
+  // Where reading is: kept with the book, so it can go on from the same word another day.
+  _place(final) {
+    const item = this.queue[this.index];
+    if (this.selectionOnly || !item || typeof item === 'string' || item.para == null) return;
+    this.onPlace?.(item, this.char, final);
+  }
+
   async _advance(token) {
     if (this.selectionOnly) { this.stop(); return; }
     let next = this.page + 1;
     // Skip pages without text (scans, blank pages), but not forever.
     for (let tries = 0; next <= this.pages && tries < 6; tries++, next++) {
-      if (this.stopAtPage && next >= this.stopAtPage) { this.stop('chapter'); return; }
+      if (this.stopAtPage && next >= this.stopAtPage) {
+        this.stop('chapter');
+        // next time, on from the new chapter
+        this._lines(next).then((lines) => { if (token + 1 === this.token && lines[0]?.para != null) this.onPlace?.(lines[0], 0, true); }, () => {});
+        return;
+      }
       await this._loadPage(next);
       if (token !== this.token) return;
       if (this.queue.length) {
@@ -261,13 +335,16 @@ export class Speaker {
     this.token++;
     this.status = 'paused';
     this._cancel(false);
+    this._place(true);
     this._emit();
   }
 
+  /** Goes on from the word it was paused at. */
   resume() {
     if (this.status !== 'paused') return;
     this.token++;
     this.status = 'playing';
+    if (this.char > 0 && this.index < this.queue.length) this._startAt(this.char);
     this._emit();
     this._speak();
   }
@@ -278,6 +355,7 @@ export class Speaker {
     // one line on: it has been made already; anything else starts afresh
     this._cancel(delta !== 1);
     this.index = Math.max(0, Math.min(this.queue.length, this.index + delta));
+    this.char = 0;
     if (this.status === 'playing') this._speak(); else this._emit();
   }
 
@@ -296,13 +374,16 @@ export class Speaker {
 
   stop(reason = 'user') {
     this.token++;
+    const was = this.status;
     clearTimeout(this.sleepTimer);
     this.sleepAt = null;
     this.stopAtPage = null;
     this.status = 'stopped';
     this.reason = reason;
     this.ahead = null;
+    this.preparing = false;
     this._cancel(true);
+    if (was === 'playing') this._place(true);
     this._emit();
   }
 

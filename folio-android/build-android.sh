@@ -9,10 +9,13 @@
 # and keep the library. The version name is 2.<VERSION_CODE>: builds 1.1 to 1.10 were named
 # 1.<VERSION_CODE>, and some phone installers and updaters read a version name as a decimal
 # number, which makes 1.10 (= 1.1) look older than 1.9. Every 2.x name is above every 1.x one.
+# TEST_ABI=x86_64 builds Bookden-test.apk instead, for the test on an emulated phone (test/): a debug
+# app for that processor, never published.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION_CODE="${VERSION_CODE:-1}"
 VERSION_NAME="${VERSION_NAME:-2.${VERSION_CODE}}"
+ABI="${TEST_ABI:-arm64-v8a}" # the processor the natural voice and the speaker model are built for
 # FOLIO_SIGNING_KEY: the password of Bookden's private signing key (a GitHub Actions secret, see the end)
 
 npm ci --no-audit --no-fund
@@ -27,7 +30,8 @@ npx capacitor-assets generate --android \
 APP_ID=$(node -p "require('./capacitor.config.json').appId")
 PKG_DIR="android/app/src/main/java/$(echo "$APP_ID" | tr . /)"
 test -f "$PKG_DIR/MainActivity.java"
-for f in MainActivity FolioNativePlugin ReminderReceiver NaturalVoice VoicePacks; do
+for f in MainActivity FolioNativePlugin ReminderReceiver NaturalVoice VoicePacks Phone SpeakerModel SpeechCodec \
+         ChapterStore ChapterWorker ChapterService ChapterJob ListenService Words; do
   sed "s/^package .*;/package $APP_ID;/" "native/$f.java" > "$PKG_DIR/$f.java"
 done
 # the streak reminder's notification icon
@@ -66,12 +70,22 @@ receiver = """
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- prepares chapters for listening in the background: in a notification, or as a job while the phone charges -->
+        <service android:name=".ChapterService" android:exported="false" android:foregroundServiceType="dataSync|mediaProcessing" />
+        <service android:name=".ChapterJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- reading aloud with the phone locked: the player in the notifications -->
+        <service android:name=".ListenService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
     </application>"""
 assert s.count('</application>') == 1, 'application end not found'
 s = s.replace('    </application>', receiver, 1)
 assert 'ReminderReceiver' in s, 'receiver not added'
 perms = """    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 </manifest>
 """
 assert s.rstrip().endswith('</manifest>'), 'manifest end not found'
@@ -82,6 +96,9 @@ PY
 # The natural voice: Kokoro (an open-source voice model) run on the phone by sherpa-onnx, whose Android
 # libraries and Java classes are fetched here at the version Bookden was tested with. The voice itself is
 # downloaded inside the app (see folio-android/voices). Only 64-bit ARM phones get it.
+# sherpa-onnx comes with ONNX Runtime 1.24.3, whose 8-bit convolutions are slow. Version 1.32 makes the same speech
+# about three times as fast (0.18 instead of 0.57 seconds of work for a second of speech, on four ARM cores), so that
+# one goes in, and rebind-ort.py lets the library use it.
 NATIVE_DL=$(mktemp -d)
 fetch() { # url sha256 file
   curl -fsSL --retry 3 -o "$3" "$1"
@@ -92,10 +109,16 @@ fetch "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$SHERPA/sherpa-o
   da420813333033fab3a5061bf1cb5bc3153d87f1de5e63795345b8e44f469233 "$NATIVE_DL/sherpa-android.tar.bz2"
 fetch "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$SHERPA/sherpa-onnx-v$SHERPA.jar" \
   01135e584332a64e16ee2e23bfef5bd12e976618003e9002d793170b55fc570b "$NATIVE_DL/sherpa-onnx.jar"
-mkdir -p android/app/libs android/app/src/main/jniLibs/arm64-v8a
+ORT=1.32.0
+fetch "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$ORT/onnxruntime-android-$ORT.aar" \
+  8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628 "$NATIVE_DL/onnxruntime.aar"
+LIBS="android/app/src/main/jniLibs/$ABI"
+mkdir -p android/app/libs "$LIBS"
 cp "$NATIVE_DL/sherpa-onnx.jar" "android/app/libs/sherpa-onnx-$SHERPA.jar"
-tar xjf "$NATIVE_DL/sherpa-android.tar.bz2" -C "$NATIVE_DL" ./jniLibs/arm64-v8a/libsherpa-onnx-jni.so ./jniLibs/arm64-v8a/libonnxruntime.so
-cp "$NATIVE_DL"/jniLibs/arm64-v8a/libsherpa-onnx-jni.so "$NATIVE_DL"/jniLibs/arm64-v8a/libonnxruntime.so android/app/src/main/jniLibs/arm64-v8a/
+tar xjf "$NATIVE_DL/sherpa-android.tar.bz2" -C "$NATIVE_DL" "./jniLibs/$ABI/libsherpa-onnx-jni.so"
+cp "$NATIVE_DL/jniLibs/$ABI/libsherpa-onnx-jni.so" "$LIBS/"
+unzip -p "$NATIVE_DL/onnxruntime.aar" "jni/$ABI/libonnxruntime.so" > "$LIBS/libonnxruntime.so"
+python3 native/rebind-ort.py "$LIBS/libsherpa-onnx-jni.so" "$LIBS/libonnxruntime.so"
 
 # The small model that works out who is speaking (for a voice per character): llama.cpp, as the
 # llama-cpp-python 0.3.38 source package carries it, built here with a small bridge (native/llm).
@@ -114,16 +137,16 @@ NDK_VERSION=$(ls "$SDK/ndk" 2>/dev/null | sort -V | tail -1)
 CMAKE_VERSION=$(ls "$SDK/cmake" 2>/dev/null | sort -V | tail -1)
 [ -n "$NDK_VERSION" ] || { echo "::error::No Android NDK in $SDK/ndk"; exit 1; }
 echo "NDK $NDK_VERSION, CMake ${CMAKE_VERSION:-3.22.1}"
-python3 - "$NDK_VERSION" "${CMAKE_VERSION:-3.22.1}" <<'PY2'
+python3 - "$NDK_VERSION" "${CMAKE_VERSION:-3.22.1}" "$ABI" <<'PY2'
 import sys
-ndk, cmake = sys.argv[1], sys.argv[2]
+ndk, cmake, abi = sys.argv[1:4]
 p = 'android/app/build.gradle'
 s = open(p).read()
 bt = "    buildTypes {\n"
 assert s.count(bt) == 1, 'buildTypes not found'
 s = s.replace(bt, f"""    ndkVersion '{ndk}'
     defaultConfig {{
-        externalNativeBuild {{ cmake {{ abiFilters 'arm64-v8a'; arguments '-DANDROID_STL=c++_static' }} }}
+        externalNativeBuild {{ cmake {{ abiFilters '{abi}'; arguments '-DANDROID_STL=c++_static' }} }}
     }}
     externalNativeBuild {{
         cmake {{ path 'src/main/cpp/CMakeLists.txt'; version '{cmake}' }}
@@ -135,7 +158,8 @@ PY2
 # On-phone translation (Google ML Kit): the translator, with languages downloaded when the reader
 # asks for them, and a small built-in model that tells which language a passage is in. Also Google
 # sign-in for the Drive backup.
-python3 - <<'PY'
+python3 - "${TEST_ABI:-}" <<'PY'
+import sys
 p = 'android/app/build.gradle'
 s = open(p).read()
 anchor = "    implementation project(':capacitor-android')\n"
@@ -145,14 +169,15 @@ s = s.replace(anchor, anchor + "    implementation 'com.google.mlkit:translate:1
 s = s.replace(anchor, anchor + "    implementation 'com.google.android.gms:play-services-auth:21.4.0'\n", 1)
 # The translator's engine is about 17 MB for each kind of processor. Phones use ARM, so only the two
 # ARM builds go in, packed compressed (Android unpacks them when it installs the app).
+abis = f"'{sys.argv[1]}'" if sys.argv[1] else "'arm64-v8a', 'armeabi-v7a'"
 bt = "    buildTypes {\n"
 assert s.count(bt) == 1, 'buildTypes not found'
-s = s.replace(bt, """    defaultConfig {
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
-    }
-    packaging {
-        jniLibs { useLegacyPackaging = true }
-    }
+s = s.replace(bt, f"""    defaultConfig {{
+        ndk {{ abiFilters {abis} }}
+    }}
+    packaging {{
+        jniLibs {{ useLegacyPackaging = true }}
+    }}
 """ + bt, 1)
 open(p, 'w').write(s)
 PY
@@ -165,27 +190,39 @@ grep -q 'android:mimeType="application/pdf"' android/app/src/main/AndroidManifes
 grep -q 'registerPlugin(FolioNativePlugin.class)' "$PKG_DIR/MainActivity.java"
 grep -q 'android:name=".ReminderReceiver"' android/app/src/main/AndroidManifest.xml
 grep -q 'POST_NOTIFICATIONS' android/app/src/main/AndroidManifest.xml
+grep -q 'android:foregroundServiceType="dataSync|mediaProcessing"' android/app/src/main/AndroidManifest.xml
+grep -q 'android:foregroundServiceType="mediaPlayback"' android/app/src/main/AndroidManifest.xml
+grep -q 'android.permission.BIND_JOB_SERVICE' android/app/src/main/AndroidManifest.xml
 grep -q 'com.google.mlkit:translate' android/app/build.gradle
 grep -q 'play-services-auth' android/app/build.gradle
-grep -q "abiFilters 'arm64-v8a', 'armeabi-v7a'" android/app/build.gradle
+[ -n "${TEST_ABI:-}" ] || grep -q "abiFilters 'arm64-v8a', 'armeabi-v7a'" android/app/build.gradle
 grep -q "externalNativeBuild" android/app/build.gradle
-test -f android/app/src/main/jniLibs/arm64-v8a/libsherpa-onnx-jni.so
-test -f android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
+# the voice's library asks for the runtime that is there
+grep -q "VERS_$ORT" "$LIBS/libsherpa-onnx-jni.so"
+grep -q "VERS_$ORT" "$LIBS/libonnxruntime.so"
 test -f android/app/src/main/cpp/llama.cpp/include/llama.h
-test -f "$PKG_DIR/NaturalVoice.java"
+# every class of Bookden's own is in (one left out of the list above would only fail when it is first used)
+for f in native/*.java; do test -f "$PKG_DIR/$(basename "$f")" || { echo "::error::$f isn't copied into the app"; exit 1; }; done
 test -f android/app/src/main/res/drawable/ic_stat_folio.xml
 
 [ "${SKIP_GRADLE:-}" = 1 ] && { echo "Android project ready (Gradle skipped)"; exit 0; }
 
 cd android
 chmod +x gradlew
+TASKS="assembleRelease bundleRelease"
+[ -n "${TEST_ABI:-}" ] && TASKS=assembleDebug
 # Maven Central sometimes turns GitHub's runners away ("429 Too Many Requests"); try again after a pause.
 for attempt in 1 2 3; do
-  if ./gradlew --no-daemon assembleRelease bundleRelease; then break; fi
+  if ./gradlew --no-daemon $TASKS; then break; fi
   if [ "$attempt" = 3 ]; then echo "::error::Gradle failed three times"; exit 1; fi
   echo "Gradle failed (attempt $attempt), trying again in $((attempt * 60)) s"
   sleep $((attempt * 60))
 done
+if [ -n "${TEST_ABI:-}" ]; then
+  cp app/build/outputs/apk/debug/app-debug.apk ../Bookden-test.apk
+  ls -l ../Bookden-test.apk
+  exit 0
+fi
 UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
 BUNDLE=app/build/outputs/bundle/release/app-release.aab
 test -f "$UNSIGNED"

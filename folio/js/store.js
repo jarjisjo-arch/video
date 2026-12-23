@@ -45,6 +45,8 @@ export const DEFAULT_SETTINGS = {
   translate: { to: '' }, // '' = automatic (see ui/translate.js)
   sampleOffered: false,
   flowTipShown: false,
+  stopTipShown: false, // told once that the word reading stopped at is marked
+  chapterTipShown: false, // told once that the next chapters are prepared while the phone charges
 };
 
 export const state = {
@@ -314,9 +316,17 @@ export function flushAll() {
   persistSettings.flush();
 }
 
+const deletedSubs = new Set();
+/** fn(id): a book was deleted (here, or on another device). */
+export function onBookDeleted(fn) {
+  deletedSubs.add(fn);
+  return () => deletedSubs.delete(fn);
+}
+
 export async function deleteBook(id) {
   const b = state.books.get(id);
   if (!b) return;
+  deletedSubs.forEach((f) => f(id));
   state.books.delete(id);
   recentLocal.delete(id);
   progressWriters.get(id)?.cancel();

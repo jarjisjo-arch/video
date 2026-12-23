@@ -9,10 +9,11 @@ import { t, plural, byteUnits } from '../i18n.js';
 import { nativeVoice } from '../native.js';
 import {
   naturalState, onNaturalState, refreshNatural, packInfo, packStatus, isActive, voiceInstalled, speakersSupported,
-  packOutdated, downloadPack, cancelPack, removePack, previewVoice, stopPreview, releaseVoice, VOICE_PACK, SPEAKERS_PACK,
+  packOutdated, downloadPack, cancelPack, removePack, previewVoice, stopPreview, readerOpen, speakersInstalled, VOICE_PACK, SPEAKERS_PACK,
   DEFAULT_NARRATOR, NATURAL_VOICES,
 } from '../reader/natural.js';
 import { voiceById } from '../reader/speakers.js';
+import { ChapterSettings } from './chapters.js';
 
 /** The natural voice's state, kept up to date (checked afresh when a screen showing it opens). */
 export function useNatural({ fresh = true } = {}) {
@@ -189,7 +190,7 @@ export function NaturalVoiceSettings() {
   // Hear it loads the voice (a few hundred MB of memory): let it go again on leaving, unless a book is open
   useEffect(() => () => {
     stopPreview();
-    if (!/^#read-/.test(location.hash)) releaseVoice();
+    if (!/^#read-/.test(location.hash)) readerOpen(false);
   }, []);
   if (!nativeVoice) return null;
   if (!nat) return html`<p class="set-text set-hint"><span class="spinner xs"></span><span>${t('Loading…')}</span></p>`;
@@ -237,6 +238,7 @@ export function NaturalVoiceSettings() {
           </span>
         </div>`}
       ${isActive(vst) && installed ? html`<${PackDownload} pack=${VOICE_PACK} label=${t('Natural voice')} hint="" />` : null}
+      ${installed && ns.enabled ? html`<${ChapterSettings} model=${ns.characters && ns.smart && speakersInstalled()} />` : null}
       <p class="set-text set-hint nv-credits">${t('The voice is Kokoro (Apache 2.0), played by sherpa-onnx and eSpeak NG (GPL 3.0). Speaker model: Qwen (Apache 2.0). Everything runs on your phone; nothing you read is sent anywhere.')}</p>
     </div>`;
 }
