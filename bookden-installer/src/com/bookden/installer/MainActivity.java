@@ -36,7 +36,7 @@ public final class MainActivity extends Activity implements Job.Listener {
 
     private Job job;
     private SharedPreferences kept;
-    private boolean visible, allowing, asked;
+    private boolean visible, allowing;
     private int ink, soft, accent, card;
     private TextView phone, newest, say, more, details;
     private ProgressBar bar;
@@ -59,7 +59,7 @@ public final class MainActivity extends Activity implements Job.Listener {
         super.onResume();
         visible = true;
         job.listen(this);
-        if (!job.busy() && (job.step == Job.Step.READY || job.step == Job.Step.DONE)) job.look();
+        if (job.stale()) job.look();
         changed();
     }
 
@@ -71,11 +71,12 @@ public final class MainActivity extends Activity implements Job.Listener {
     /** Something moved: go on by itself where the reader has already said yes, and show it. */
     @Override public void changed() {
         if (!visible) return;
-        if (allowed() && System.currentTimeMillis() - kept.getLong("wanted", 0) < REMEMBER && job.step == Job.Step.READY) {
+        boolean free = !job.busy() && job.step != Job.Step.LOOKING;
+        if (free && allowed() && System.currentTimeMillis() - kept.getLong("wanted", 0) < REMEMBER) {
             go(); // they tapped the button, allowed this app to install, and came back
             return;
         }
-        if (job.step == Job.Step.ASKING && !asked) ask();
+        if (job.step == Job.Step.ASKING && !job.asked) ask();
         draw();
     }
 
@@ -88,7 +89,6 @@ public final class MainActivity extends Activity implements Job.Listener {
         }
         kept.edit().remove("wanted").apply();
         allowing = false;
-        asked = false;
         job.start();
     }
 
@@ -108,7 +108,7 @@ public final class MainActivity extends Activity implements Job.Listener {
     private void ask() {
         Intent q = job.question;
         if (q == null) return;
-        asked = true;
+        job.asked = true;
         try {
             startActivity(q);
         } catch (RuntimeException e) {
@@ -130,7 +130,7 @@ public final class MainActivity extends Activity implements Job.Listener {
         if (job.busy()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        String install = here ? "Update Bookden" + (v.isEmpty() ? "" : " to " + v) : "Install Bookden" + (v.isEmpty() ? "" : " " + v);
+        String install = here ? "Update Bookden to " + v : "Install Bookden" + (v.isEmpty() ? "" : " " + v);
         if (allowing && !allowed()) {
             show("First, your phone has to allow this app to install Bookden.", "On the next screen, turn on “Allow from this source”. Then come back here.");
             first("Open that screen", x -> allow());
@@ -148,6 +148,10 @@ public final class MainActivity extends Activity implements Job.Listener {
                     show("This phone has the newest Bookden.", "");
                     first("Open Bookden", x -> open());
                     second("Install it again", x -> go());
+                } else if (here && v.isEmpty()) {
+                    show("The newest version can't be looked up right now.", "You can still get it. Your books, bookmarks and voices stay where they are.");
+                    first("Get the newest Bookden", x -> go());
+                    second(null, null);
                 } else {
                     show(here ? "There is a newer Bookden." : "Ready to install Bookden.", here ? "Your books, bookmarks and voices stay where they are." : "");
                     first(install, x -> go());

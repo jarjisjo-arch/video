@@ -101,19 +101,23 @@ def press(label):
     check(f'the button "{label}"', bool(items) and tap(label, items))
 
 
-def answer(label):
+def answer(label, meanwhile=None):
     """Android's question, answered; Play Protect's too, if it asks."""
     items = wait(r'do you want to (install|update) this app|(install|update) this app\?', 150)
     check("Android's own question", bool(items))
+    if meanwhile:
+        sh(meanwhile)
+        time.sleep(4)
+        items = screen()
     shot('question')
     check(f'"{label}"', tap(label, items))
     for _ in range(3):
         time.sleep(3)
         items = screen()
-        if re.search(r'play protect|scan', words(items), re.I) and not any(i[3] == ME for i in items):
+        if re.search(r'play protect', words(items), re.I) and not any(i[3] == ME for i in items):
             say('      Play Protect:', words(items)[:300])
             shot('play-protect')
-            tap('more details', items) or tap('install anyway|install without scanning|scan app', items)
+            tap('more details', items) or tap("install anyway|install without scanning|don.t send", items)
 
 
 def ends(pattern, name, seconds=150):
@@ -184,8 +188,9 @@ if part == 'reasons':
     say('== the question is closed with Cancel')
     start()
     press(INSTALL)
-    answer('cancel')
+    answer('cancel', meanwhile='cmd uimode night yes')  # Android rebuilds the screen: the question must not come twice
     ends('question was closed', 'cancelled')
+    sh('cmd uimode night no')
     say('== a Bookden signed with another key is on the phone')
     say(adb('install', f'{FILES}/Bookden-otherkey.apk'))
     start()

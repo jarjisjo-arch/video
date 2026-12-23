@@ -43,6 +43,9 @@ final class Reasons {
             return new Reasons("A setting on this phone blocks apps from outside its stores.", "On a Samsung, look at Settings → Security and privacy → Auto Blocker. Then try again.");
         if (status == ABORTED)
             return new Reasons("The question was closed before the app was installed.", "Tap the button again, and choose Update (or Install) when the phone asks.");
+        if (has(m, "DID NOT VERIFY", "NO_CERTIFICATES"))
+            return new Reasons("The file was whole when it arrived, and no longer was when the phone read it. That points to the phone's storage.",
+                    "Restart the phone, free some space, then try again. If it happens again, send a picture of this screen.");
         if (status == INVALID)
             return new Reasons("The phone calls the file invalid. The file itself is right: it was checked just now.", "Send a picture of this screen. The lines below hold the exact reason.");
         return new Reasons("The phone refused it.", "Send a picture of this screen. The lines below hold the exact reason.");

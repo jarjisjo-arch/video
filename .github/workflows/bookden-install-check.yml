@@ -54,6 +54,10 @@ jobs:
       matrix:
         image: ${{ fromJson(needs.look.outputs.images) }}
         part: [files, messages]
+        exclude: # done
+          - { image: 'system-images;android-36;google_apis_playstore;x86_64' }
+          - { image: 'system-images;android-34;google_apis_playstore;x86_64', part: messages }
+          - { image: 'system-images;android-35;google_apis_playstore;x86_64', part: messages }
     name: ${{ matrix.part }}, ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 28

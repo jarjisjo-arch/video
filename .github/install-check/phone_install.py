@@ -25,7 +25,7 @@ def tap(items, pattern):
     return None
 def version(pkg):
     d = sh(f'dumpsys package {pkg}'); m = re.search(r'versionCode=(\d+).*?versionName=(\S+)', d, re.S); return f'{m[2]} (code {m[1]})' if m else 'not installed'
-BUTTONS = r'install|update|install anyway|update anyway|install without scanning|scan app|more details|open anyway|continue|allow|download anyway|download|open|package installer|just once|got it|done'
+BUTTONS = r'install|update|install anyway|update anyway|install without scanning|don.t send|scan app|more details|open anyway|continue|allow|download anyway|download|open|package installer|just once|got it|done'
 def follow(what, pkg, want, minutes=2):
     """Goes through the installer's screens until it says how it ended."""
     seen = None; end = time.time() + minutes * 60; last = 0
@@ -35,7 +35,7 @@ def follow(what, pkg, want, minutes=2):
         if re.search(r'app not installed|problem parsing|blocked|isn.t compatible|appears to be invalid|conflicts with', words, re.I) and not re.search('more details', words, re.I): break
         if re.search(r'app installed', words, re.I): tap(items, 'done'); break
         if want in version(pkg) and time.time() - last > 6: say('      (it is there)'); tap(items, 'done'); break
-        for b in ('update', 'install', 'update anyway', 'install anyway', 'install without scanning', 'more details', 'scan app', 'download anyway', 'open'):
+        for b in ('update', 'install', 'update anyway', 'install anyway', 'install without scanning', "don't send", 'more details', 'scan app', 'download anyway', 'open'):
             if tap(items, re.escape(b)): last = time.time(); time.sleep(3); break
         else: time.sleep(2)
     v = version(pkg); ok = want in v; say(f'   {"ok " if ok else "NOT"} {what}: now {v}')
@@ -53,7 +53,7 @@ def by_files(what, apk, pkg, want):
     """From the Files app: Downloads, a tap on the file."""
     fresh(); name = os.path.basename(apk); adb('push', apk, f'/sdcard/Download/{name}', t=400); sh(f'content call --uri content://media/ --method scan_file --arg /sdcard/Download/{name}'); time.sleep(3)
     files = 'com.google.android.documentsui' if 'com.google.android.documentsui' in sh('pm list packages documentsui') else 'com.android.documentsui'
-    for a in (files, 'com.android.providers.downloads', 'com.android.providers.downloads.ui'): sh(f'appops set {a} REQUEST_INSTALL_PACKAGES allow')  # the question comes from "Download Manager" on some
+    for a in (files, 'com.android.providers.downloads', 'com.android.providers.downloads.ui', 'com.android.mtp', 'com.android.providers.media.module', 'com.google.android.providers.media.module'): sh(f'appops set {a} REQUEST_INSTALL_PACKAGES allow')  # on some the question comes from "Download Manager" or "MTP Host"
     sh(f'am force-stop {files}'); sh('input keyevent KEYCODE_HOME'); time.sleep(1)
     say('     ', sh('am start -a android.intent.action.VIEW_DOWNLOADS').split('\n')[-1][:160]); time.sleep(5)
     for _ in range(5):
@@ -61,7 +61,11 @@ def by_files(what, apk, pkg, want):
         if tap(items, re.escape(name)): break
         time.sleep(3)
     else: say('      the file is not on the screen:', ' | '.join(i[0] for i in items)[:400]); shot('files'); bad.append(what); return
-    time.sleep(4); follow(what, pkg, want)
+    for _ in range(3):
+        time.sleep(5); items = screen(); hit = next((i for i in items if i[0] == name), None)
+        if any('packageinstaller' in (i[3] or '') for i in items) or not hit: break
+        sh(f'input tap {hit[1]} {hit[2] - 150}')  # nothing happened: once more, on the picture above the name
+    follow(what, pkg, want)
 def by_chrome(what, url, pkg, want):
     """The link opened in Chrome, downloaded, and opened from there."""
     if 'com.android.chrome' not in sh('pm list packages com.android.chrome'): say('   --', what, ': no Chrome on this phone'); return
@@ -99,4 +103,15 @@ if __name__ == '__main__':
         refused('a damaged file', f'{A}/Bookden-damaged.apk'); refused('half a download', f'{A}/Bookden-half.apk'); refused('the same app signed with another key', f'{A}/Bookden-otherkey.apk')
     if part == 'chrome':
         say('== the link opened in Chrome, over 2.29'); plain('Bookden 2.29', old, B, '(code 29)'); by_chrome(f'Bookden {now} by its link in Chrome over 2.29', os.environ['LINK'], B, f'{now} ')
+    if part == 'helper':
+        H = 'com.bookden.installer'; say('== the installer by its link in Chrome, and Bookden through it, over 2.29'); plain('Bookden 2.29', old, B, '(code 29)'); before = sh(f'dumpsys package {B} | grep firstInstallTime')
+        by_chrome('Bookden Installer by its link in Chrome', os.environ['HELPER'], H, '(code '); sh(f'am start -W -n {H}/.MainActivity'); end = time.time() + 240; seen = None
+        while time.time() < end and f'{now} ' not in version(B):
+            items = [i for i in screen() if i[3] != 'com.android.systemui']; words = ' | '.join(dict.fromkeys(i[0] for i in items))[:500]
+            if words != seen: say('      screen:', words); shot('helper'); seen = words
+            if tap(items, r'(update|install|get the newest) bookden.*|open that screen|update|more details|install anyway|install without scanning|don.t send'): time.sleep(3)
+            elif tap(items, 'allow from this source'): time.sleep(2); sh('input keyevent KEYCODE_BACK'); time.sleep(2)
+            else: time.sleep(1)
+        time.sleep(3); shot('helper-done'); say('      screen:', ' | '.join(dict.fromkeys(i[0] for i in screen()))[:400]); v = version(B); ok = f'{now} ' in v and sh(f'dumpsys package {B} | grep firstInstallTime') == before
+        say(f'   {"ok " if ok else "NOT"} Bookden through it, as an update with its data kept: now {v}'); bad += [] if ok else ['Bookden through the installer']
     say('ALL INSTALLED' if not bad else 'PROBLEMS: ' + '; '.join(bad)); sys.exit(1 if bad else 0)

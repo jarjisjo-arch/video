@@ -37,14 +37,15 @@ final class Job {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final StringBuilder notes = new StringBuilder();
     private Listener listener;
-    private long shown;
+    private long shown, since; // when the progress was last told, when the step began
 
     volatile Step step = Step.LOOKING;
     volatile Newest newest = Newest.unknown();
     volatile Phone.Copy old;
     volatile Phone.Copy file;
     volatile long done, of;
-    volatile Intent question;       // Android's "Do you want to update this app?", until it has been shown
+    volatile Intent question;       // Android's "Do you want to update this app?", until it is answered
+    volatile boolean asked;         // it has been shown (kept here, because Android may rebuild the screen in the meantime)
     volatile Reasons reason;        // after STOPPED
 
     private Job(Context app) {
@@ -62,14 +63,23 @@ final class Job {
         to(Step.LOOKING);
         new Thread(() -> {
             old = Phone.installed(app);
-            try {
-                newest = Newest.read(Fetch.text(Newest.PAGE));
-            } catch (Exception e) {
-                newest = Newest.unknown();
-                Log.i(TAG, "no page: " + e);
-            }
+            readPage();
             if (step == Step.LOOKING) to(Step.READY);
         }, "look").start();
+    }
+
+    private void readPage() {
+        try {
+            newest = Newest.look(Newest.PAGE, Newest.WEB_PAGE);
+        } catch (IOException | RuntimeException e) {
+            newest = Newest.unknown();
+            Log.i(TAG, "no page: " + e);
+        }
+    }
+
+    /** Time to look again: something may have changed since. A result stays on the screen for a while. */
+    boolean stale() {
+        return step == Step.READY || step == Step.DONE && System.currentTimeMillis() - since > 120_000;
     }
 
     boolean busy() {
@@ -106,7 +116,8 @@ final class Job {
             String sum = "";
             boolean whole = false;
             for (int go = 1; go <= 2 && !whole; go++) {
-                to(Step.DOWNLOADING);
+                if (go == 2) to(Step.DOWNLOADING);
+                if (go == 2 || newest.sha256.isEmpty()) readPage(); // it may have been offline, or a new version may just have come out
                 Fetch.file(Newest.FILE, apk, newest.bytes, this::progress);
                 to(Step.CHECKING);
                 sum = Fetch.sha256(apk);
@@ -163,6 +174,7 @@ final class Job {
 
     void ask(Intent q) {
         question = q;
+        asked = false;
         to(Step.ASKING);
     }
 
@@ -224,6 +236,7 @@ final class Job {
 
     private void to(Step s) {
         step = s;
+        since = System.currentTimeMillis();
         Log.i(TAG, "step " + s.name().toLowerCase(Locale.ROOT));
         tell();
     }
