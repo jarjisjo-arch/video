@@ -103,7 +103,14 @@ def press(label):
 
 def answer(label, meanwhile=None):
     """Android's question, answered; Play Protect's too, if it asks."""
-    items = wait(r'do you want to (install|update) this app|(install|update) this app\?', 150)
+    question, may = r'do you want to (install|update) this app|(install|update) this app\?', r'only this time|allow this time|always allow'
+    items = wait(f'{question}|{may}', 150)
+    if items and re.search(may, words(items), re.I):  # Android 17 asks first whether this app may install apps
+        say('      may it install:', words(items)[:400])
+        shot('may-it')
+        check('"only this time"', tap('only this time|allow this time', items) or tap('always allow', items))
+        time.sleep(2)
+        items = wait(question, 60)
     check("Android's own question", bool(items))
     if meanwhile:
         sh(meanwhile)
@@ -127,6 +134,7 @@ def ends(pattern, name, seconds=150):
     return items
 
 
+API = int(sh('getprop ro.build.version.sdk') or 0)
 say('Android', sh('getprop ro.build.version.release'), 'API', sh('getprop ro.build.version.sdk'), '| newest Bookden', os.environ['NOW'])
 NOW, UPDATE = os.environ['NOW'], r'update bookden( to [0-9.]+)?'
 INSTALL = r'install bookden( [0-9.]+)?'
@@ -141,16 +149,17 @@ if part == 'fresh':
     shot('ready')
     check('ready, no Bookden on the phone', bool(items) and 'none' in words(items), words(items or []))
     press(INSTALL)
-    items = wait('allow from this source')
-    shot('allow')
-    check('it says what to allow', bool(items) and tap('open that screen', items))
-    time.sleep(4)
-    items = screen()
-    shot('settings')
-    say('      settings:', words(items)[:300])
-    check('the switch', tap('allow from this source', items))
-    time.sleep(2)
-    sh('input keyevent KEYCODE_BACK')
+    if API < 37:
+        items = wait('allow from this source')
+        shot('allow')
+        check('it says what to allow', bool(items) and tap('open that screen', items))
+        time.sleep(4)
+        items = screen()
+        shot('settings')
+        say('      settings:', words(items)[:300])
+        check('the switch', tap('allow from this source', items))
+        time.sleep(2)
+        sh('input keyevent KEYCODE_BACK')
     answer('install')
     ends('is installed', 'done')
     check(f'Bookden {NOW} is on the phone', version() == NOW, version())

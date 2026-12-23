@@ -92,8 +92,9 @@ public final class MainActivity extends Activity implements Job.Listener {
         job.start();
     }
 
+    /** Android 8 to 16 want this app allowed in the settings first. From Android 17 the phone asks for it by itself, with the install. */
     private boolean allowed() {
-        return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
+        return Build.VERSION.SDK_INT < 26 || Build.VERSION.SDK_INT >= 37 || getPackageManager().canRequestPackageInstalls();
     }
 
     private void allow() {
@@ -178,7 +179,8 @@ public final class MainActivity extends Activity implements Job.Listener {
                 second(null, null);
                 break;
             case ASKING:
-                show("Your phone asks before it installs.", "Tap Update (or Install) when it asks. Installing can take a minute.");
+                boolean new17 = Build.VERSION.SDK_INT >= 37 && !getPackageManager().canRequestPackageInstalls();
+                show("Your phone asks before it installs.", (new17 ? "If it asks whether this app may install apps, allow it. Then tap" : "Tap") + " Update (or Install) when it asks. Installing can take a minute.");
                 first(null, null);
                 second("Ask again", x -> ask());
                 break;

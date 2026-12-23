@@ -178,7 +178,7 @@ final class Job {
         to(Step.ASKING);
     }
 
-    void answered(int status, int legacy, String message) {
+    void answered(int status, int legacy, String message, String more) {
         question = null;
         Phone.Copy before = old;
         old = Phone.installed(app);
@@ -188,7 +188,7 @@ final class Job {
             to(Step.DONE);
             return;
         }
-        note("Answer: " + status + "/" + legacy + " " + message);
+        note("Answer: " + status + "/" + legacy + " " + message + more);
         stop(Reasons.of(status, message, before));
     }
 
@@ -222,7 +222,7 @@ final class Job {
         synchronized (notes) {
             notes.append(s).append('\n');
         }
-        Log.i(TAG, s);
+        Log.i(TAG, s.replace('\n', '|'));
     }
 
     private void progress(long at, long whole) {
