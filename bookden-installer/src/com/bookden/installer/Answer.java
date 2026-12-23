@@ -18,12 +18,12 @@ public final class Answer extends BroadcastReceiver {
             PackageInstaller.EXTRA_SESSION_ID, PackageInstaller.EXTRA_PACKAGE_NAME, "android.content.pm.extra.PRE_APPROVAL");
 
     @Override public void onReceive(Context c, Intent i) {
-        int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        int id = i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0), status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            Job.get(c).ask((Intent) i.getParcelableExtra(Intent.EXTRA_INTENT));
+            Job.get(c).ask(id, (Intent) i.getParcelableExtra(Intent.EXTRA_INTENT));
             return;
         }
-        Job.get(c).answered(status, i.getIntExtra(LEGACY_STATUS, 0), i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE), more(i.getExtras()));
+        Job.get(c).answered(id, status, i.getIntExtra(LEGACY_STATUS, 0), i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE), more(i.getExtras()));
     }
 
     /** What a phone's maker or a newer Android adds to its answer. */

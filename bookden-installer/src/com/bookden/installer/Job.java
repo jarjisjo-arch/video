@@ -38,6 +38,7 @@ final class Job {
     private final StringBuilder notes = new StringBuilder();
     private Listener listener;
     private long shown, since; // when the progress was last told, when the step began
+    private volatile int session; // Android's number for the install that is running; 0: not known (Android had closed this app), -1: answered
 
     volatile Step step = Step.LOOKING;
     volatile Newest newest = Newest.unknown();
@@ -166,19 +167,23 @@ final class Job {
                 s.fsync(out);
             }
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            session = id;
             s.commit(PendingIntent.getBroadcast(app, id, new Intent(app, Answer.class), flags).getIntentSender());
         }
     }
 
     // ---- Android's answers (Answer.java), on the main thread
 
-    void ask(Intent q) {
+    void ask(int id, Intent q) {
+        if (session != 0 && session != id) return; // an earlier try
         question = q;
         asked = false;
         to(Step.ASKING);
     }
 
-    void answered(int status, int legacy, String message, String more) {
+    void answered(int id, int status, int legacy, String message, String more) {
+        if (session != 0 && session != id) return; // an earlier try, or the same answer again
+        session = -1;
         question = null;
         Phone.Copy before = old;
         old = Phone.installed(app);
