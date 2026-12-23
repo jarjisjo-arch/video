@@ -20,7 +20,7 @@ final class Phone {
     static final class Copy {
         final String version, key;
         final long code;
-        final boolean hidden; // on the phone, but not for this user (Secure Folder, another user, or removed with its data kept)
+        final boolean hidden; // on the phone, but not for this user (a private space, another user, or removed with its data kept)
 
         Copy(String version, long code, String key, boolean hidden) {
             this.version = version;

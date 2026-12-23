@@ -83,6 +83,7 @@ jobs:
           bookden-installer/test/start.sh 'system-images;android-${{ matrix.api }};google_apis_playstore;x86_64'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Use it
+        timeout-minutes: 9 # it needs 3; a phone that hangs shouldn't hold up the rest
         env:
           PART: ${{ matrix.part }}
           NOW: ${{ needs.build.outputs.now }}
