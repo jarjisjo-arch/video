@@ -53,13 +53,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJson(needs.look.outputs.images) }}
-        part: [helper]
         include:
-          - { image: 'system-images;android-30;google_apis_playstore;x86_64', part: helper }
-          - { image: 'system-images;android-31;google_apis_playstore;x86_64', part: helper }
-          - { image: 'system-images;android-33;google_apis_playstore;x86_64', part: helper }
-    name: ${{ matrix.part }}, ${{ matrix.image }}
+          - { image: 'system-images;android-35;google_apis_playstore;x86_64', part: helper, nr: 1 }
+          - { image: 'system-images;android-35;google_apis_playstore;x86_64', part: helper, nr: 2 }
+          - { image: 'system-images;android-31;google_apis_playstore;x86_64', part: helper, nr: 1 }
+    name: ${{ matrix.part }}, ${{ matrix.image }}, ${{ matrix.nr }}
     runs-on: ubuntu-latest
     timeout-minutes: 28
     steps:

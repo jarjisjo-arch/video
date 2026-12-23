@@ -44,6 +44,8 @@ def follow(what, pkg, want, minutes=2):
 def logs():
     for l in adb('logcat', '-d', '-v', 'brief').split('\n'):
         if 'Finsky' not in l and re.search(r'PackageInstall|PackageManager|InstallFail|InstallSession|ApkSignature|installd|ApkVerifier', l) and re.search(r'fail|error|invalid|reject|INSTALL_|downgrade|signature|verif|digest', l, re.I): say('      log:', l[:330])
+def checked(pkg):
+    for l in [l for l in adb('logcat', '-d', '-v', 'time').split('\n') if re.search(r'VerifyApps|verification|PackageInstallerSession|PlayProtect|PLAY_PROTECT', l, re.I) and not re.search('Cannot suspend', l)][-45:]: say('      time:', l[:260])
 def fresh(): adb('logcat', '-c')
 def plain(what, apk, pkg, want, *flags):
     fresh(); r = adb('install', *flags, apk, t=400); v = version(pkg); ok = want in v
@@ -77,7 +79,7 @@ def by_chrome(what, url, pkg, want):
         if any(i[3] and 'packageinstaller' in i[3] for i in items): break
         if tap(items, r'use without an account|no thanks|not now|got it|skip|accept & continue|more|stay signed out|continue without an account|download anyway|download|open|keep|ok|continue|allow'): time.sleep(3)
         else: time.sleep(2)
-    say('      in Downloads:', sh('ls -l /sdcard/Download').replace('\n', ' ; ')[:400]); follow(what, pkg, want)
+    say('      in Downloads:', sh('ls -l /sdcard/Download').replace('\n', ' ; ')[:400]); began = time.time(); follow(what, pkg, want, 6); say(f'      after {time.time() - began:.0f} s; what checked it:'); checked(pkg)
 if __name__ == '__main__':
     A = os.environ.get('APKS', 'apks'); B = 'com.bookden.reader'; F = 'com.folioreader.app'; now = os.environ['NOW']
     say('Android', sh('getprop ro.build.version.release'), 'API', sh('getprop ro.build.version.sdk'), sh('getprop ro.build.fingerprint'), '| processors:', sh('getprop ro.product.cpu.abilist'), '| page size', sh('getconf PAGE_SIZE'))
