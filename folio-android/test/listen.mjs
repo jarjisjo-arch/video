@@ -23,13 +23,13 @@ await test('Listening', async (app) => {
   const first = await app.until('the first sound', () => window.__rec.plays.find((p) => p.start), { timeout: 90000, every: 100 });
   const load = await app.run(() => window.__rec.calls.find((c) => c.method === 'voiceLoad'));
   expect(!load.error, `the voice was called for after ${load.call - asked} ms and there in ${load.end - load.call} ms (${load.loadMs} ms to load it)${load.error ? ': ' + load.error : ''}`);
-  expect(first.start - asked < 9000, `the first sound came ${first.start - asked} ms after asking (the line was asked for after ${first.call - asked} ms)`);
+  expect(first.start - asked < 5000, `the first sound came ${first.start - asked} ms after asking (the line was asked for after ${first.call - asked} ms)`);
   await sleep(35000);
   shot('reading');
   let plays = await app.plays();
   const s = silences(plays);
   log(`  ${s.lines} lines; silence between them: ${s.middle} ms in the middle, ${s.longest} ms at most`);
-  expect(s.longest < 1500, 'no long silence');
+  expect(s.longest < 700, 'no silence while the lines after the first are still being made');
   log('  made ahead:', plays.filter((p) => p.end).map((p) => `${(p.makeMs / Math.max(1, p.audioMs)).toFixed(2)}`).join(' '), '(seconds of work for a second of speech)');
   expect(plays.filter((p) => p.outcome === 'done').length >= 4, 'several lines were read to their end');
   const pl = player();
@@ -134,7 +134,7 @@ await test('Listening', async (app) => {
   await app.more('Read aloud');
   log('  meanwhile the processor is busy with', busy());
   const from = await app.until('the reading to start', () => window.__rec.plays.find((p) => p.start), { timeout: 90000, every: 100 });
-  expect(from.start - t2 < 6000, `it reads on soon, with “${from.text.slice(0, 60)}”: ${from.start - t2} ms after opening the menu (${from.start - from.call} ms after the line was asked for)`);
+  expect(from.start - t2 < 3500, `it reads on soon, with “${from.text.slice(0, 60)}”: ${from.start - t2} ms after opening the menu (${from.start - from.call} ms after the line was asked for)`);
   await sleep(4000);
   const one = (await app.plays()).find((p) => p.start && p.end);
   if (one) log(`  that line took ${one.makeMs} ms to make, for ${one.audioMs} ms of speech`);

@@ -12,7 +12,7 @@ import {
 import { ReaderEngine, AutoScroller, mergeLineRects } from '../reader/engine.js';
 import { Speaker, ttsSupported, getVoices, sortVoices } from '../reader/tts.js';
 import {
-  NaturalEngine, BookVoices, naturalState, refreshNatural, voiceInstalled, speakersInstalled, packInfo, readerOpen, warmVoice,
+  NaturalEngine, BookVoices, naturalState, refreshNatural, voiceInstalled, speakersInstalled, packInfo, readerOpen, warmVoice, looksEnglish,
   releaseModelSoon, onVoiceInterrupted, SPEAKERS_PACK,
 } from '../reader/natural.js';
 import {
@@ -517,12 +517,22 @@ export function Reader({ bookId }) {
       const ns = naturalSettings();
       if (!live || !ns.enabled || !voiceInstalled() || !listened()) return;
       planSoon(6000);
-      // (not for a prepared chapter, which plays without it, nor where memory is short)
-      const kept = chapterOf(bookId, spanAt(spansRef.current, pageRef.current)?.key);
-      if (kept?.state !== 'ready' && (naturalState()?.info?.memory || 0) >= 5.5e9 && !speakerRef.current) warmVoice(ns.narrator);
+      voiceEarly();
     }, 1500);
     return () => { live = false; clearTimeout(timer); };
   }, [phase, outlined]);
+  /**
+   * The voice loaded before it is asked for, so that reading aloud starts at once. Not for a prepared chapter, which plays
+   * without it, nor for a page it can't read, nor where memory is short.
+   */
+  async function voiceEarly() {
+    const ns = naturalSettings();
+    const doc = docRef.current;
+    if (!nativeVoice || !doc || !ns.enabled || !voiceInstalled() || (naturalState()?.info?.memory || 0) < 5.5e9) return;
+    if (chapterOf(bookId, spanAt(spansRef.current, pageRef.current)?.key)?.state === 'ready') return;
+    const paras = await pageParagraphs(doc, pageRef.current).catch(() => []);
+    if (docRef.current === doc && looksEnglish(paras.map((x) => x.text).join(' '))) warmVoice(ns.narrator);
+  }
   // reading aloud goes on into another chapter: the ones after it
   const spanKey = tts?.status === 'playing' && !tts.preparing ? spanAt(spans, tts.page)?.key : null;
   const hearing = useRef(null);
@@ -1138,6 +1148,7 @@ export function Reader({ bookId }) {
   async function moreMenu(e) {
     const anchor = e.currentTarget;
     if (nativeVoice && !naturalState()) await refreshNatural().catch(() => null);
+    if (!tts) voiceEarly(); // Read aloud is in this menu
     openMenu(anchor, [
       ttsSupported() ? { label: t(tts ? 'Stop reading aloud' : 'Read aloud'), icon: 'headphones', onSelect: () => (tts ? speakerRef.current?.stop() : startSpeaking()) } : null,
       chaptersSupported && voiceInstalled() && naturalSettings().enabled ? { label: t('Prepare this chapter to listen'), icon: 'download', hint: chapterHint(), onSelect: chaptersSheet } : null,

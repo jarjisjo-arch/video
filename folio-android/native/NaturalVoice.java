@@ -27,9 +27,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.DoubleConsumer;
 
@@ -171,7 +172,8 @@ final class NaturalVoice {
 
     private final Context context;
     // makes lines into sound, one at a time; while it has any to make, the speaker model waits (SpeakerModel.hold)
-    private final ThreadPoolExecutor maker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), (r) -> new Thread(r, "bookden-voice-make")) {
+    private final LinkedBlockingDeque<Runnable> toMake = new LinkedBlockingDeque<>();
+    private final ThreadPoolExecutor maker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, toMake, (r) -> new Thread(r, "bookden-voice-make")) {
         @Override
         protected void beforeExecute(Thread t, Runnable r) {
             SpeakerModel.hold(true);
@@ -191,6 +193,8 @@ final class NaturalVoice {
     private String keptKey; // the line that was stopped part-way, to go on from there (guarded by ready)
     private Clip kept;
     private final AtomicInteger playToken = new AtomicInteger();
+    private final AtomicInteger made = new AtomicInteger(); // lines made for the reader since they were last forgotten
+    private volatile int clears; // how often they were forgotten (guarded by ready)
 
     private volatile OfflineTts tts;
     private volatile String loadedKey = "";
@@ -283,7 +287,7 @@ final class NaturalVoice {
                 String key = l.key();
                 if (ready.containsKey(key)) continue;
                 ChapterStore.Sound s = ChapterStore.find(context, l.book, l.chapter, l.id);
-                if (s == null) ready.put(key, maker.submit(() -> make(l.text, l.sid, l.speed, l.accent)));
+                if (s == null) ready.put(key, maker.submit(forReader(l)));
                 else if (soon++ < 3) ready.put(key, reader.submit((Callable<Clip>) s::load)); // unpacking is quick
             }
             // keep the newest few; older ones that haven't started are cancelled
@@ -297,10 +301,14 @@ final class NaturalVoice {
         }
     }
 
+    // The sound of the line to be heard now. If it has still to be made, it goes before the lines made ahead and the chapters.
     private Future<Clip> take(Line l) {
         synchronized (ready) {
             Future<Clip> f = ready.remove(l.key());
-            if (f != null && !f.isCancelled()) return f;
+            if (f != null && !f.isCancelled()) {
+                if (toMake.remove(f)) toMake.addFirst((Runnable) f);
+                return f;
+            }
             if (l.key().equals(keptKey)) {
                 Clip k = kept;
                 FutureTask<Clip> now = new FutureTask<>(() -> k);
@@ -310,7 +318,19 @@ final class NaturalVoice {
         }
         ChapterStore.Sound s = ChapterStore.find(context, l.book, l.chapter, l.id);
         if (s != null) return reader.submit((Callable<Clip>) s::load);
-        return maker.submit(() -> make(l.text, l.sid, l.speed, l.accent));
+        FutureTask<Clip> now = new FutureTask<>(forReader(l));
+        toMake.addFirst(now);
+        maker.prestartCoreThread();
+        return now;
+    }
+
+    private Callable<Clip> forReader(Line l) {
+        final int asked = clears;
+        return () -> {
+            Clip c = make(l.text, l.sid, l.speed, l.accent);
+            if (asked == clears) made.incrementAndGet();
+            return c;
+        };
     }
 
     /** Makes one line for a chapter being prepared, after any the reader is waiting for. Blocks until it is made. */
@@ -384,15 +404,47 @@ final class NaturalVoice {
 
     // ---- playing --------------------------------------------------------------------------------
 
-    /** Plays one line (prepared, made ahead, or made now), from this far (0 to 1) through its words. done() is called once. */
-    void play(Line l, double from, Started started, At at, Done done) {
+    // The line's sound, once it is made; null when it isn't waited for any more: the line was stopped, or passed over. It
+    // is then with the lines made ahead again, for when it is wanted after all.
+    private Clip soundOf(Line l, Future<Clip> f, int token, int asked) throws InterruptedException, ExecutionException {
+        while (true) {
+            try {
+                return f.get(40, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                if (token == playToken.get()) continue;
+                synchronized (ready) {
+                    if (asked == clears) ready.putIfAbsent(l.key(), f);
+                    else f.cancel(false);
+                }
+                return null;
+            }
+        }
+    }
+
+    /**
+     * Plays one line (prepared, made ahead, or made now), from this far (0 to 1) through its words. done() is called once.
+     * The first line of all waits until this many of the lines after it are made (ahead), or for this long after its own
+     * making began (hold, in ms), so that nothing has to be waited for later.
+     */
+    void play(Line l, double from, int ahead, long hold, Started started, At at, Done done) {
         final int token = playToken.incrementAndGet();
+        final int enough = made.get() + 1 + ahead;
+        final int asked = clears;
+        final long call = System.nanoTime();
         final Future<Clip> f = take(l);
         playingKey = l.key();
         player.execute(() -> {
             Clip clip;
             try {
-                clip = f.get();
+                clip = soundOf(l, f, token, asked);
+                if (clip == null) {
+                    done.done("stopped", null, 0, 0, from, false, false);
+                    return;
+                }
+                if (ahead > 0) {
+                    long begun = Math.max(call, System.nanoTime() - clip.makeMs * 1000000);
+                    while (token == playToken.get() && made.get() < enough && System.nanoTime() - begun < hold * 1000000) Thread.sleep(15);
+                }
             } catch (CancellationException | InterruptedException e) {
                 done.done("stopped", null, 0, 0, from, false, false);
                 return;
@@ -543,6 +595,8 @@ final class NaturalVoice {
         abandonFocus();
         if (clear) {
             synchronized (ready) {
+                clears++;
+                made.set(0);
                 for (Future<Clip> f : ready.values()) f.cancel(false);
                 ready.clear();
                 keptKey = null;

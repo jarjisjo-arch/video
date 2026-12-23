@@ -21,8 +21,9 @@ hw.lcd.height=1560
 hw.lcd.density=280
 showDeviceFrame=no
 INI
+# (with -gpu swiftshader_indirect the whole phone freezes as soon as Bookden draws a book's cover)
 nohup "$SDK/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
-  -gpu "${EMU_GPU:-swiftshader_indirect}" ${EMU_MORE:-} -memory 7168 -cores 4 ${2:+-qemu -cpu "$2"} > emulator.log 2>&1 &
+  -gpu swangle_indirect -memory 7168 -cores 4 ${2:+-qemu -cpu "$2"} > emulator.log 2>&1 &
 timeout 300 "$SDK/platform-tools/adb" wait-for-device
 for i in $(seq 150); do
   [ "$("$SDK/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break

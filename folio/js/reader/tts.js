@@ -68,6 +68,7 @@ export class Speaker {
     this.index = 0;
     this.char = 0; // the character of the current line being said, as far as the device's voice tells
     this.from = 0; // the character the natural voice is to say the current line from, in a sound it has kept
+    this.cold = true; // none of the next lines has been made yet by the natural voice
     this.placed = 0; // when onPlace was last told
     this.page = 1;
     this.token = 0;
@@ -141,7 +142,6 @@ export class Speaker {
       this.preparing = false;
       this.index = from ? lineFor(this.queue, from) : 0;
       if (from) this._startFrom(from);
-      this._quickStart();
     }
     this._emit();
     this._speak();
@@ -170,10 +170,12 @@ export class Speaker {
     this.index++;
   }
 
-  // The first line has to be made while the reader waits: a long one is said in two parts, a short one first.
+  // The first lines have to be made while the reader waits: how the natural voice begins best (natural.js).
   _quickStart() {
-    const parts = this.engine?.quickParts?.(this.queue[this.index]);
-    if (parts) this.queue.splice(this.index, 1, ...parts);
+    const lines = this.queue.slice(this.index, this.index + AHEAD);
+    const { items = lines, ...begin } = this.engine.quickStart?.(lines, this.rate) || {};
+    this.queue.splice(this.index, lines.length, ...items);
+    return begin;
   }
 
   async _loadPage(page) {
@@ -206,12 +208,14 @@ export class Speaker {
     const token = this.token;
     if (this.status !== 'playing') return;
     if (this.index >= this.queue.length) { this._advance(token); return; }
+    const begin = this.cold && this.engine?.handles(this.queue[this.index]) ? this._quickStart() : null;
+    if (begin) this.cold = false;
     const item = this.queue[this.index];
     const from = this.from;
     this.from = 0;
     this.char = from;
     this._place(false);
-    if (this.engine?.handles(item)) { this.natural = true; this._speakNatural(item, token, from); return; }
+    if (this.engine?.handles(item)) { this.natural = true; this._speakNatural(item, token, from, begin); return; }
     this.natural = false;
     const text = textOf(item);
     const started = performance.now();
@@ -258,18 +262,10 @@ export class Speaker {
     speechSynthesis.speak(u);
   }
 
-  _speakNatural(item, token, from = 0) {
+  _speakNatural(item, token, from = 0, begin = null) {
     this._emit();
     const engine = this.engine;
     const rate = this.rate;
-    // the next lines, made into sound while this one is heard (from the next page near the end of this one)
-    const next = this.queue.slice(this.index + 1, this.index + 1 + AHEAD);
-    engine.prepare(next, rate);
-    if (next.length < AHEAD) {
-      this._readAhead()?.then((lines) => {
-        if (token === this.token && this.engine === engine) engine.prepare(lines.slice(0, AHEAD - next.length), rate);
-      }, () => {});
-    }
     // a line that doesn't start at once (the voice is loading, or making it): say so
     const waiting = setTimeout(() => { if (token === this.token && this.status === 'playing') { this.preparing = true; this._emit(); } }, 350);
     const started = () => {
@@ -277,7 +273,7 @@ export class Speaker {
       if (this.preparing && token === this.token) { this.preparing = false; this._emit(); }
     };
     const word = (char) => { if (token === this.token && this.status === 'playing') this._word(char); };
-    engine.speak(item, rate, started, from, word).then((r) => {
+    engine.speak(item, rate, started, from, word, begin).then((r) => {
       started();
       // stopped or paused part-way: the word it had come to
       if (r.outcome === 'stopped' && r.char != null && this.status !== 'playing' && this.queue[this.index] === item) {
@@ -301,6 +297,15 @@ export class Speaker {
       this.index++;
       this._speak();
     });
+    // Only then the next lines, made into sound while this one is heard (from the next page near the end of this one):
+    // the phone makes one line at a time, in the order they are asked for, and this one is waited for.
+    const next = this.queue.slice(this.index + 1, this.index + 1 + AHEAD);
+    engine.prepare(next, rate);
+    if (next.length < AHEAD) {
+      this._readAhead()?.then((lines) => {
+        if (token === this.token && this.engine === engine) engine.prepare(lines.slice(0, AHEAD - next.length), rate);
+      }, () => {});
+    }
   }
 
   // The word a line has come to. Told now and then, so that little is lost if Bookden is closed in the middle of a line.
@@ -378,6 +383,7 @@ export class Speaker {
   // Stops what is being said, by either voice. clear: also forget the lines the natural voice made ahead.
   _cancel(clear) {
     if (ttsSupported()) cancelSpeech();
+    if (clear) this.cold = true;
     this.engine?.stop(clear);
   }
 

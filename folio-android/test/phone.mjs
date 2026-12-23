@@ -426,7 +426,8 @@ export async function test(name, fn) {
   if (l.bad.length) console.log(fs.readFileSync(path.join(OUT, 'logcat.txt'), 'utf8').split('\n').filter((x) => /AndroidRuntime|DEBUG|libc/.test(x)).slice(0, 80).join('\n'));
   // (the last two: Capacitor tries before there is a page, and again when there is one; and these phones have no voice of
   // their own, which Bookden is told when it asks for the voices)
-  const errors = app.errors.filter((e) => !/net::ERR|favicon|Error injecting safe area CSS|No text-to-speech engine on this phone/.test(e));
+  // (some test phones have no text-to-speech engine; written before we were connected, the answer is only "Object")
+  const errors = app.errors.filter((e) => !/net::ERR|favicon|Error injecting safe area CSS|No text-to-speech engine on this phone|FolioNative\.getVoices \(#\d+\): Object$/.test(e));
   expect(!errors.length, `no errors inside the app${errors.length ? ': ' + errors.slice(0, 6).join(' | ').slice(0, 1500) : ''}`);
   log(problems.length ? `PROBLEMS (${problems.length}):\n- ${problems.join('\n- ')}` : 'ALL GOOD');
   process.exit(problems.length ? 1 : 0);

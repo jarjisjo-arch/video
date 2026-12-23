@@ -268,6 +268,8 @@ export const clipId = (say, sid) => `${clipBase(say)}.${sid}`;
 // Silence after a line, in milliseconds, on top of the little the voice leaves: none inside a sentence ("Yes,"
 // said she), some between sentences, more between paragraphs.
 export const GAPS = { part: 0, sentence: 130, para: 380, title: 650 };
+const SAYS = 17; // characters the voice says in a second
+const PAUSES = /(?:[,;:—–]|[,;:.]?[”’"])\s+/gu; // where a line may be cut in two
 
 /**
  * Plays lines for the read-aloud Speaker. Lines are strings (read by the narrator) or the items of
@@ -337,17 +339,54 @@ export class NaturalEngine {
     return [{ ...rest, text: a, say: sayable(a), gap: GAPS.part }, { ...rest, text: b, say: sayable(b), at: (item.at || 0) + at }];
   }
 
+  /** Seconds of work for a second of speech, on this phone: the last lines made, or what it has found out before. */
+  get work() {
+    const made = this.made.reduce((n, x) => n + x[0], 0);
+    const heard = this.made.reduce((n, x) => n + x[1], 0);
+    return Math.min(1, this.made.length >= 4 ? made / heard : packs?.info?.work || 0.5);
+  }
+
   /**
-   * A long first line, cut in two so its start is made (and heard) sooner; null when it is fine as it is. The first part
-   * is long enough for the second to be made while it is heard, at the speed this phone makes speech.
+   * How to begin when none of the next lines has been made yet, so that the first sound comes soon and no silence
+   * after it: a line there is no time to make while the ones before it are heard is cut at a pause in it, and the first
+   * sound waits until the rest can keep up. { items, hold: how long after the work begins the first sound may come, in
+   * ms, ahead: or once that many of the lines after the first are made }.
    */
-  quickParts(item) {
-    if (!item || typeof item !== 'object' || this.keeps(item) || !this.handles(item) || item.say.length < 60) return null;
-    const work = Math.min(1, packs?.info?.work || 0.5); // seconds of work for a second of speech
-    const least = Math.max(24, Math.ceil(item.text.length * 1.15 * work / (1 + work)));
-    const m = new RegExp(`^.{${least},}?(?:[,;:—–]|[,;:]?[”’"])\\s`, 'su').exec(item.text) || new RegExp(`^.{${Math.max(60, least)},}?\\s`, 'su').exec(item.text);
-    const cut = m ? m[0].length : 0;
-    return cut < 20 || cut > item.text.length - 20 ? null : this.cut(item, cut);
+  quickStart(lines, rate = 1) {
+    const work = this.work * 1.2; // (to be on the safe side)
+    const says = (n) => Math.max(0.35, n / SAYS / (rate || 1) + 0.15); // seconds
+    const length = (it) => (typeof it === 'object' ? it.say : sayable(it)).length;
+    const takes = (it, n = length(it)) => (this.handles(it) && !this.keeps(it) ? work * (says(n) + 0.4) : 0);
+    const todo = [...lines];
+    const items = [];
+    let made = 0; // seconds of work, and of sound, up to here
+    let heard = 0;
+    let hold = 0;
+    let ahead = 0;
+    let count = 0;
+    let cuts = 0;
+    while (todo.length) {
+      let it = todo.shift();
+      const room = Math.max(hold, 1.5) + heard - made;
+      if (cuts < 4 && typeof it === 'object' && takes(it) > room && it.say.length >= 60) {
+        const at = [...it.text.matchAll(PAUSES)].map((m) => m.index + m[0].length).filter((i) => i >= 20 && i <= it.text.length - 20);
+        // the longest part there is time for, or else the shortest
+        const cut = at.filter((i) => takes(it, i) <= room).pop() || at[0];
+        if (cut) {
+          const [a, b] = this.cut(it, cut);
+          it = a;
+          todo.unshift(b);
+          cuts++;
+        }
+      }
+      const t = takes(it);
+      if (t && items.length) count++;
+      made += t;
+      if (made - heard > hold) { hold = made - heard; ahead = count; }
+      heard += says(length(it)) + (it.gap ?? GAPS.sentence) / 1000;
+      items.push(it);
+    }
+    return { items, hold: Math.min(5000, Math.round(hold * 1000)), ahead };
   }
 
   /** Has the next lines made (or, from a prepared chapter, unpacked) while this one is heard. */
@@ -360,11 +399,13 @@ export class NaturalEngine {
    * Resolves { outcome: done | stopped | failed, char, error } once the line has been heard (or cut off: char is
    * the character it had come to). onStart: its sound began (the first line waits for the voice to load). from: the
    * character to start at, for a line whose sound is kept. onAt(char): the character it has come to, now and then.
+   * begin: how long the first sound waits for the lines after it (quickStart).
    */
-  async speak(item, rate, onStart = null, from = 0, onAt = null) {
+  async speak(item, rate, onStart = null, from = 0, onAt = null, begin = null) {
     const text = typeof item === 'object' ? item.text : item;
     const clip = this.clip(item, rate);
     if (from > 0) clip.from = partAt(text, from);
+    if (begin?.hold && begin.ahead) Object.assign(clip, { hold: begin.hold, ahead: begin.ahead });
     const { cleared } = this;
     if (!this.stored(item)) this.ready().catch(() => {}); // noted as loaded; the line itself waits for it on the phone
     lineStarted = (id) => {
@@ -379,7 +420,7 @@ export class NaturalEngine {
       // the kept sound can't be played: made afresh
       item.made = false;
       delete item.chapter;
-      return this.speak(item, rate, onStart, from, onAt);
+      return this.speak(item, rate, onStart, from, onAt, begin);
     }
     if (r.outcome === 'stopped') {
       if (r.part != null) r.char = charAt(text, r.part);

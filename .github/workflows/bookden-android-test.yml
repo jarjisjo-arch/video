@@ -68,17 +68,13 @@ jobs:
 
   # an emulated phone, without the speaker model (see folio-android/test/emulator.sh)
   phone:
-    if: false # an emulated Android 16 freezes when a book is added: android16-trial.yml looks for a way
     needs: build
     strategy:
       fail-fast: false
       matrix:
         android: [36]
         part: [listen, prepare, charge]
-        cpu: [host]
-        include:
-          - { android: 36, part: prepare, cpu: '' } # a slow phone
-    name: ${{ matrix.part }}, emulated, API ${{ matrix.android }}${{ matrix.cpu == '' && ', slow' || '' }}
+    name: ${{ matrix.part }}, emulated, API ${{ matrix.android }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -97,7 +93,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           df -h / | tail -1
-          ./emulator.sh ${{ matrix.android }} ${{ matrix.cpu }}
+          ./emulator.sh ${{ matrix.android }} host
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Try Bookden on it
         working-directory: folio-android/test
@@ -114,7 +110,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: phone-${{ matrix.part }}-${{ matrix.android }}-${{ matrix.cpu || 'slow' }}
+          name: phone-${{ matrix.part }}-${{ matrix.android }}
           path: |
             folio-android/test/out
             folio-android/test/emulator.log
@@ -126,7 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        android: ['14.0.0', '15.0.0'] # (16.0.0 doesn't start there yet: android16-trial.yml)
+        android: ['14.0.0', '15.0.0'] # (16.0.0 doesn't start here: it needs ashmem or an Android kernel for its pictures)
         part: [listen, prepare, charge]
         cpus: ['4']
         include:

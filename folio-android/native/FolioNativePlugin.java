@@ -1149,13 +1149,15 @@ public class FolioNativePlugin extends Plugin {
     }
 
     /**
-     * Plays one line: { id, text, sid, speed, gap, accent, book, chapter, from }; from: how far through its words to
-     * start (0 to 1). The event voiceLine { id } tells when its sound starts, and voiceAt { id, part } every two seconds
-     * how far it has got. Resolves { outcome: done | stopped | failed, makeMs, audioMs, part, stored, kept, error }.
+     * Plays one line: { id, text, sid, speed, gap, accent, book, chapter, from, ahead, hold }; from: how far through its
+     * words to start (0 to 1); ahead, hold: what the first line waits for (NaturalVoice.play). The event voiceLine { id }
+     * tells when its sound starts, and voiceAt { id, part } every two seconds how far it has got. Resolves
+     * { outcome: done | stopped | failed, makeMs, audioMs, part, stored, kept, error }.
      */
     @PluginMethod
     public void voicePlay(PluginCall call) {
-        voice().play(line(call.getData()), call.getData().optDouble("from", 0), (id) -> {
+        JSObject o = call.getData();
+        voice().play(line(o), o.optDouble("from", 0), o.optInt("ahead", 0), o.optLong("hold", 0), (id) -> {
             JSObject r = new JSObject();
             r.put("id", id);
             notifyListeners("voiceLine", r);
