@@ -31,6 +31,8 @@ await test('Listening', async (app) => {
   log(`  ${s.lines} lines; silence between them: ${s.middle} ms in the middle, ${s.longest} ms at most`);
   expect(s.longest < 700, 'no silence while the lines after the first are still being made');
   log('  made ahead:', plays.filter((p) => p.end).map((p) => `${(p.makeMs / Math.max(1, p.audioMs)).toFixed(2)}`).join(' '), '(seconds of work for a second of speech)');
+  const ml = await app.run(() => window.__rec.calls.find((c) => c.method === 'llmLoad'));
+  if (ml) log(`  the speaker model was called for ${ml.call - first.start} ms after the first sound, and ${ml.end ? `there ${ml.end - ml.call} ms later (it waits for the voice)` : 'is still waiting for the voice'}`);
   expect(plays.filter((p) => p.outcome === 'done').length >= 4, 'several lines were read to their end');
   const pl = player();
   expect(pl?.state === 'PLAYING' && /Six Chapters|novel/i.test(pl.text), 'the phone knows it is playing: ' + JSON.stringify(pl));

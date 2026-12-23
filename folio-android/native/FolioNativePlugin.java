@@ -1211,7 +1211,9 @@ public class FolioNativePlugin extends Plugin {
                 r.put("loadMs", System.currentTimeMillis() - t0);
                 call.resolve(r);
             } catch (Throwable e) {
-                call.reject("Couldn't load the model: " + why(e), "load");
+                String w = why(e);
+                if ("cancelled".equals(w)) call.reject(w, "cancelled");
+                else call.reject("Couldn't load the model: " + w, "load");
             }
         });
     }

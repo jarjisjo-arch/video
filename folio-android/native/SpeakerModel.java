@@ -68,13 +68,27 @@ final class SpeakerModel {
         return llm.loaded();
     }
 
-    /** Loads the model when it isn't. Blocks (a few seconds). */
+    /** Loads the model when it isn't. Blocks: a few seconds, and before that until the voice has no lines to make. */
     synchronized void load() {
+        cancelled = false;
+        open();
+    }
+
+    private void open() {
         if (!LocalLlm.available()) throw new IllegalStateException("This phone can't run it (" + LocalLlm.error() + ")");
         File f = file();
         if (!f.isFile()) throw new IllegalStateException("It isn't downloaded");
         String key = f.getPath() + "|" + VoicePacks.installedVersion(context, PACK);
         if (llm.loaded() && key.equals(loadedPath)) return;
+        // reading more than a gigabyte in is work too, and as reading aloud begins every line is still waited for
+        while (held && !cancelled) {
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException("cancelled");
+            }
+        }
+        if (cancelled) throw new IllegalStateException("cancelled");
         llm.load(f.getPath(), CONTEXT, Phone.workThreads());
         loadedPath = key;
         llm.hold(held);
@@ -88,7 +102,7 @@ final class SpeakerModel {
         cancelled = false;
         llm.arm();
         if (stopped != null && stopped.getAsBoolean()) throw new IllegalStateException("cancelled");
-        load();
+        open();
         if (cancelled) throw new IllegalStateException("cancelled");
         long[] st = new long[4];
         llm.threads(threads);
