@@ -174,15 +174,20 @@ final class Job {
 
     // ---- Android's answers (Answer.java), on the main thread
 
+    /** Not an earlier try's answer, nor the same answer again. In doubt it counts: without an answer this would wait forever. */
+    private boolean mine(int id) {
+        return session == 0 || id == 0 || session == id;
+    }
+
     void ask(int id, Intent q) {
-        if (session != 0 && session != id) return; // an earlier try
+        if (!mine(id)) return;
         question = q;
         asked = false;
         to(Step.ASKING);
     }
 
     void answered(int id, int status, int legacy, String message, String more) {
-        if (session != 0 && session != id) return; // an earlier try, or the same answer again
+        if (!mine(id)) return;
         session = -1;
         question = null;
         Phone.Copy before = old;
