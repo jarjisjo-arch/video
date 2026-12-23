@@ -337,10 +337,15 @@ export class NaturalEngine {
     return [{ ...rest, text: a, say: sayable(a), gap: GAPS.part }, { ...rest, text: b, say: sayable(b), at: (item.at || 0) + at }];
   }
 
-  /** A long first line, cut in two so its start is made (and heard) sooner; null when it is fine as it is. */
+  /**
+   * A long first line, cut in two so its start is made (and heard) sooner; null when it is fine as it is. The first part
+   * is long enough for the second to be made while it is heard, at the speed this phone makes speech.
+   */
   quickParts(item) {
-    if (!item || typeof item !== 'object' || this.keeps(item) || !this.handles(item) || item.say.length < 100) return null;
-    const m = /^.{24,}?(?:[,;:—–]|[,;:]?[”’"])\s/su.exec(item.text) || /^.{60,}?\s/su.exec(item.text);
+    if (!item || typeof item !== 'object' || this.keeps(item) || !this.handles(item) || item.say.length < 60) return null;
+    const work = Math.min(1, packs?.info?.work || 0.5); // seconds of work for a second of speech
+    const least = Math.max(24, Math.ceil(item.text.length * 1.15 * work / (1 + work)));
+    const m = new RegExp(`^.{${least},}?(?:[,;:—–]|[,;:]?[”’"])\\s`, 'su').exec(item.text) || new RegExp(`^.{${Math.max(60, least)},}?\\s`, 'su').exec(item.text);
     const cut = m ? m[0].length : 0;
     return cut < 20 || cut > item.text.length - 20 ? null : this.cut(item, cut);
   }
@@ -354,9 +359,9 @@ export class NaturalEngine {
   /**
    * Resolves { outcome: done | stopped | failed, char, error } once the line has been heard (or cut off: char is
    * the character it had come to). onStart: its sound began (the first line waits for the voice to load). from: the
-   * character to start at, for a line whose sound is kept.
+   * character to start at, for a line whose sound is kept. onAt(char): the character it has come to, now and then.
    */
-  async speak(item, rate, onStart = null, from = 0) {
+  async speak(item, rate, onStart = null, from = 0, onAt = null) {
     const text = typeof item === 'object' ? item.text : item;
     const clip = this.clip(item, rate);
     if (from > 0) clip.from = partAt(text, from);
@@ -367,13 +372,14 @@ export class NaturalEngine {
       this.voices?.begin();
       onStart?.();
     };
+    lineAt = (id, part) => { if (id === clip.id) onAt?.(charAt(text, part)); };
     const r = await nativeVoice.play(clip).catch((e) => ({ outcome: 'failed', error: String(e?.message || e) })) || { outcome: 'failed' };
     if (r.outcome === 'done' && !r.stored && r.audioMs > 400) this.noteSpeed(r.makeMs, r.audioMs);
     if (r.outcome === 'failed' && this.stored(item)) {
       // the kept sound can't be played: made afresh
       item.made = false;
       delete item.chapter;
-      return this.speak(item, rate, onStart, from);
+      return this.speak(item, rate, onStart, from, onAt);
     }
     if (r.outcome === 'stopped') {
       if (r.part != null) r.char = charAt(text, r.part);
@@ -402,7 +408,9 @@ export class NaturalEngine {
 }
 
 let lineStarted = null;
+let lineAt = null;
 nativeVoice?.onLine((d) => lineStarted?.(d?.id));
+nativeVoice?.onAt((d) => lineAt?.(d?.id, d?.part));
 
 const interruptSubs = new Set();
 let interruptListening = false;

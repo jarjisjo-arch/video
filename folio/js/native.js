@@ -209,6 +209,8 @@ export const nativeVoice = isNativeApp ? {
   play: (o) => call('voicePlay', o),
   /** fn({ id }): a line's sound has started. One listener at a time. */
   onLine: (fn) => listen('voiceLine', fn),
+  /** fn({ id, part }): how far through its words (0 to 1) the line being heard is, every two seconds. */
+  onAt: (fn) => listen('voiceAt', fn),
   stop: (clear = false) => call('voiceStop', { clear }).catch(() => {}),
   /** A book is open in the reader (its voice stays loaded), or was closed. */
   reader: (open) => call('voiceReader', { open }).catch(() => {}),

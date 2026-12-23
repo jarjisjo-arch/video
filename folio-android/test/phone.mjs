@@ -27,7 +27,7 @@ export function sh(cmd, o) {
   }
 }
 export const API = Number(sh('getprop ro.build.version.sdk'));
-/** The speaker model is tried on ARM only: on the emulator's processor it takes minutes for a page. */
+/** The speaker model is tried on ARM only: this build of it is not made for the emulator's processor and takes minutes for a page. */
 export const PACKS = /aarch64/.test(sh('uname -m')) ? ['kokoro-en', 'speakers'] : ['kokoro-en'];
 
 let shots = 0;
@@ -108,11 +108,37 @@ export function logcat() {
   const all = sh('logcat -d -v time');
   sh('logcat -c');
   fs.appendFileSync(path.join(OUT, 'logcat.txt'), all + '\n');
-  const bad = all.split('\n').filter((l) => /FATAL EXCEPTION|Fatal signal|ANR in|ForegroundServiceDidNot|ForegroundServiceStartNot|MissingForegroundServiceType|has died: fg/.test(l) && (l.includes('bookden') || /AndroidRuntime|libc|DEBUG/.test(l)));
+  // Bookden's own, or its page's (an app that crashes is named in the lines below the first; Android's Bluetooth crashes
+  // on a phone without any)
+  const bad = all.split('\n').filter((l, i, a) => /FATAL EXCEPTION|Fatal signal|ANR in|ForegroundServiceDidNot|ForegroundServiceStartNot|MissingForegroundServiceType|has died: fg/.test(l)
+    && /bookden|sandboxed|webview/i.test(/FATAL EXCEPTION/.test(l) ? a.slice(i, i + 4).join(' ') : l));
   return { mine: all.split('\n').filter((l) => /\/Bookden\w*\(/.test(l)).map((l) => l.slice(6)), bad };
 }
 
 // ---- inside the app ---------------------------------------------------------------------------------------------------
+
+/** Whether the screen is on: Awake, Dozing or Asleep. */
+export const wakefulness = () => /mWakefulness=(\w+)/.exec(sh('dumpsys power'))?.[1] || '?';
+/** Whether any of Bookden's sound is playing (a player that was started and not stopped). */
+export function sounding() {
+  const uid = /\buid:(\d+)/.exec(sh(`cmd package list packages -U ${PKG}`))?.[1];
+  return sh('dumpsys audio').split('\n').some((l) => l.includes(`u/pid:${uid}/`) && /state:started/.test(l));
+}
+
+/** How much of one processor Bookden takes, its page included, in percent. */
+export async function processor(seconds = 15) {
+  const ticks = () => {
+    const pids = sh("ps -A -o PID,NAME | grep -E 'com.bookden.reader|sandboxed_process'").split('\n').map((l) => l.trim().split(/\s+/)[0]).filter(Boolean);
+    return sh(`cat ${pids.map((p) => `/proc/${p}/stat`).join(' ')} 2>/dev/null`).split('\n').reduce((n, l) => { const f = l.slice(l.lastIndexOf(')') + 2).split(' '); return n + Number(f[11] || 0) + Number(f[12] || 0); }, 0);
+  };
+  const t = Date.now();
+  const a = ticks();
+  await sleep(seconds * 1000);
+  return Math.round((ticks() - a) / ((Date.now() - t) / 1000)); // a hundred ticks are a second of work
+}
+
+// what was written to the console: text, or an object's own fields
+const said = (a) => a.value ?? (a.preview?.properties?.length ? `{${a.preview.properties.map((p) => `${p.name}: ${p.value}`).join(', ')}}` : a.description);
 
 export class App {
   constructor() { this.errors = []; this.calls = new Map(); this.seq = 0; }
@@ -149,7 +175,13 @@ export class App {
           this.calls.delete(d.id);
           if (d.error) c?.reject(new Error(d.error.message)); else c?.resolve(d.result);
         } else if (d.method === 'Runtime.exceptionThrown') this.errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
-        else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') this.errors.push(d.params.args.map((a) => a.value ?? a.description).join(' '));
+        else if (d.method === 'Runtime.consoleAPICalled') {
+          // Capacitor writes the answer to a call in a group named after the call: result FolioNative.voiceLoad (#12)
+          const { type, args } = d.params;
+          if (/^startGroup/.test(type)) this.group = String(args[0]?.value || '').replace(/%c/g, '').trim();
+          else if (type === 'endGroup') this.group = '';
+          else if (type === 'error') this.errors.push((this.group ? this.group + ': ' : '') + args.map(said).join(' '));
+        }
       };
       ws.onopen = () => { clearTimeout(late); this.ws = ws; this.send('Runtime.enable').then(() => resolve(this), reject); };
     });
@@ -287,6 +319,16 @@ export class App {
   /** What the phone has prepared: the plugin's own answer. */
   chapters() { return this.run(async () => window.Capacitor.nativePromise('FolioNative', 'chapterList', { book: '' })); }
 
+  /** A prepared chapter: { lines (how many), without (how many of them have no sound), sounds, named, asks }. */
+  chapter(book, chapter) {
+    return this.run(async (b, c) => {
+      const r = await window.Capacitor.nativePromise('FolioNative', 'chapterRead', { book: b, chapter: c });
+      const made = new Set(r.made);
+      const lines = r.plan.lines;
+      return { lines: lines.length, without: lines.filter((l, i) => !l.x && !made.has(`${l.h}.${r.lines.v[i]}`)).length, sounds: made.size, who: r.lines.w, voices: new Set(r.lines.v).size, named: r.lines.named };
+    }, book, chapter);
+  }
+
   /** Every line played since the recorder went in. */
   plays() { return this.run(() => window.__rec.plays); }
 }
@@ -338,6 +380,9 @@ export async function test(name, fn) {
   const app = new App();
   sh('logcat -G 8M; logcat -c');
   sh('settings put global stay_on_while_plugged_in 0; settings put system screen_off_timeout 1800000');
+  // Here the processor draws the screen too (a phone has a graphics chip), so anything moving on it, like the sign that a
+  // voice is loading, takes time from the voice. MOTION=1 leaves it as it is.
+  if (!process.env.MOTION) sh('settings put global animator_duration_scale 0');
   adb(['install', '-r', path.join(here, '..', 'Bookden-test.apk')], { timeout: 300000 });
   log('installed');
   let stopped = false;
@@ -356,7 +401,8 @@ export async function test(name, fn) {
   for (const line of l.mine) log('  log:', line.slice(0, 220));
   expect(!l.bad.length, `no crash and nothing hanging${l.bad.length ? ': ' + l.bad.join(' | ').slice(0, 1500) : ''}`);
   if (l.bad.length) console.log(fs.readFileSync(path.join(OUT, 'logcat.txt'), 'utf8').split('\n').filter((x) => /AndroidRuntime|DEBUG|libc/.test(x)).slice(0, 80).join('\n'));
-  const errors = app.errors.filter((e) => !/net::ERR|favicon/.test(e));
+  // (the second is Capacitor's own: it tries before there is a page, and again when there is one)
+  const errors = app.errors.filter((e) => !/net::ERR|favicon|Error injecting safe area CSS/.test(e));
   expect(!errors.length, `no errors inside the app${errors.length ? ': ' + errors.slice(0, 6).join(' | ').slice(0, 1500) : ''}`);
   log(problems.length ? `PROBLEMS (${problems.length}):\n- ${problems.join('\n- ')}` : 'ALL GOOD');
   process.exit(problems.length ? 1 : 0);

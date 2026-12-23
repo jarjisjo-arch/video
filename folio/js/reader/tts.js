@@ -48,8 +48,8 @@ export function sortVoices(voices) {
  * getPageText(page) -> Promise<[line]>, a line being { text, page, para, at, src } (place.js linesOf), with more for
  * the natural voice (BookVoices), or a plain string;
  * onState({ status, page, sentence, index, who }); status: 'playing' | 'paused' | 'stopped';
- * onPlace(line, char, final): where reading is: as each line starts, and (final) the character that was being said
- * when it stopped or paused.
+ * onPlace(line, char, final): where reading is: as each line starts, every two seconds in a long one, and (final) the
+ * character that was being said when it stopped or paused.
  * engine: the natural voice (NaturalEngine), or null for the device's voices.
  */
 export class Speaker {
@@ -68,11 +68,12 @@ export class Speaker {
     this.index = 0;
     this.char = 0; // the character of the current line being said, as far as the device's voice tells
     this.from = 0; // the character the natural voice is to say the current line from, in a sound it has kept
+    this.placed = 0; // when onPlace was last told
     this.page = 1;
     this.token = 0;
     this.sleepAt = null;
     this.stopAtPage = null;
-    if (isNativeApp) nativeTts.onWord((d) => { if (this.status === 'playing' && !this.natural) this.char = d?.start || 0; });
+    if (isNativeApp) nativeTts.onWord((d) => { if (this.status === 'playing' && !this.natural) this._word(d?.start || 0); });
   }
 
   setVoice(voice) { this.voice = voice || null; this._restartSentence(); }
@@ -242,7 +243,7 @@ export class Speaker {
     const u = new SpeechSynthesisUtterance(text);
     u.rate = this.rate;
     if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; }
-    u.onboundary = (e) => { if (token === this.token && this.status === 'playing') this.char = e.charIndex || 0; };
+    u.onboundary = (e) => { if (token === this.token && this.status === 'playing') this._word(e.charIndex || 0); };
     u.onend = () => {
       if (token !== this.token || this.status !== 'playing') return;
       next();
@@ -275,7 +276,8 @@ export class Speaker {
       clearTimeout(waiting);
       if (this.preparing && token === this.token) { this.preparing = false; this._emit(); }
     };
-    engine.speak(item, rate, started, from).then((r) => {
+    const word = (char) => { if (token === this.token && this.status === 'playing') this._word(char); };
+    engine.speak(item, rate, started, from, word).then((r) => {
       started();
       // stopped or paused part-way: the word it had come to
       if (r.outcome === 'stopped' && r.char != null && this.status !== 'playing' && this.queue[this.index] === item) {
@@ -301,8 +303,15 @@ export class Speaker {
     });
   }
 
+  // The word a line has come to. Told now and then, so that little is lost if Bookden is closed in the middle of a line.
+  _word(char) {
+    this.char = char;
+    if (Date.now() - this.placed > 1500) this._place(false);
+  }
+
   // Where reading is: kept with the book, so it can go on from the same word another day.
   _place(final) {
+    this.placed = Date.now();
     const item = this.queue[this.index];
     if (this.selectionOnly || !item || typeof item === 'string' || item.para == null) return;
     this.onPlace?.(item, this.char, final);

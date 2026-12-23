@@ -152,6 +152,7 @@ public class ListenService extends Service {
                 return START_NOT_STICKY;
             }
             live = this;
+            BookView.listening(true); // the page goes on with the phone locked
         }
         refresh();
         return START_NOT_STICKY;
@@ -176,6 +177,7 @@ public class ListenService extends Service {
     private void end() {
         main.removeCallbacks(giveUp);
         live = null;
+        BookView.listening(false);
         if (awake.isHeld()) awake.release();
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -188,7 +190,10 @@ public class ListenService extends Service {
 
     @Override
     public void onDestroy() {
-        if (live == this) live = null;
+        if (live == this) {
+            live = null;
+            BookView.listening(false);
+        }
         try {
             unregisterReceiver(unplugged);
         } catch (IllegalArgumentException ignored) {}

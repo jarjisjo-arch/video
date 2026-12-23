@@ -31,6 +31,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.DoubleConsumer;
 
 /**
  * Bookden's natural voice: Kokoro (an open-source voice model) run on the phone by sherpa-onnx. There is one for
@@ -110,6 +111,11 @@ final class NaturalVoice {
         void started(String id);
     }
 
+    interface At {
+        /** A line is being heard, and is this far through its words (0 to 1). Said every two seconds. */
+        void at(String id, double part);
+    }
+
     /** A line's sound. from and to: where its words start and end, without the silence around them. */
     static final class Clip {
         final float[] samples;
@@ -161,6 +167,7 @@ final class NaturalVoice {
     static final int RATE = 24000;
     private static final int KEEP_READY = 24; // made-ahead sentences kept at most
     private static final int MAX_PIECE = 300; // characters the engine is given at once
+    private static final int PLACE_EVERY = 2000; // ms between two reports of how far a line has got (At)
 
     private final Context context;
     // makes lines into sound, one at a time; while it has any to make, the speaker model waits (SpeakerModel.hold)
@@ -378,7 +385,7 @@ final class NaturalVoice {
     // ---- playing --------------------------------------------------------------------------------
 
     /** Plays one line (prepared, made ahead, or made now), from this far (0 to 1) through its words. done() is called once. */
-    void play(Line l, double from, Started started, Done done) {
+    void play(Line l, double from, Started started, At at, Done done) {
         final int token = playToken.incrementAndGet();
         final Future<Clip> f = take(l);
         playingKey = l.key();
@@ -403,7 +410,7 @@ final class NaturalVoice {
             try {
                 started.started(l.id);
                 // a prepared line was made at its natural speed: the track plays it faster or slower
-                boolean whole = write(token, clip, from, clip.stored ? l.speed : 1f, l.gapMs);
+                boolean whole = write(token, clip, from, clip.stored ? l.speed : 1f, l.gapMs, (part) -> at.at(l.id, part));
                 if (!whole) keep(l, clip);
                 done.done(whole ? "done" : "stopped", null, clip.makeMs, audioMs, whole ? 1 : stoppedPart, clip.stored, !whole);
             } catch (Exception e) {
@@ -420,8 +427,9 @@ final class NaturalVoice {
     }
 
     /** Writes the sound to the track and waits until it has (all but) been heard. False when stopped part-way. */
-    private boolean write(int token, Clip clip, double from, float speed, int gapMs) throws InterruptedException {
+    private boolean write(int token, Clip clip, double from, float speed, int gapMs, DoubleConsumer place) throws InterruptedException {
         final int step = RATE / 16; // about 60 ms at a time, so stop() is quick
+        long told = System.currentTimeMillis();
         final int start = from > 0 ? clip.startAt(from) : 0;
         final float[] silence = new float[Math.max(0, Math.round(gapMs * RATE / 1000f / Math.max(1f, speed)))];
         AudioTrack t;
@@ -437,12 +445,18 @@ final class NaturalVoice {
             for (int at = part == clip.samples ? start : 0; at < part.length; at += step) {
                 // looked at before the lock is taken again, so that stop() gets it
                 if (token != playToken.get()) return cutOff();
+                double heard;
                 synchronized (trackLock) {
                     if (token != playToken.get()) return cutOff();
                     int n = Math.min(step, part.length - at);
                     int w = t.write(part, at, n, AudioTrack.WRITE_BLOCKING);
                     if (w < 0) throw new IllegalStateException("audio output error " + w);
                     framesQueued += w;
+                    heard = heard();
+                }
+                if (System.currentTimeMillis() - told >= PLACE_EVERY) {
+                    told = System.currentTimeMillis();
+                    place.accept(heard);
                 }
             }
         }
@@ -467,11 +481,16 @@ final class NaturalVoice {
     }
 
     // with trackLock held: how far through its words the line being played is
+    private double heard() {
+        long frames = (track.getPlaybackHeadPosition() & 0xffffffffL) - clipStart;
+        int words = Math.max(1, clipPlaying.to - clipPlaying.from);
+        return Math.max(0, Math.min(1, (frames - clipPlaying.from) / (double) words));
+    }
+
+    // with trackLock held: the line is over, or stopped here
     private void notePlace() {
         if (track == null || clipPlaying == null) return;
-        long heard = (track.getPlaybackHeadPosition() & 0xffffffffL) - clipStart;
-        int words = Math.max(1, clipPlaying.to - clipPlaying.from);
-        stoppedPart = Math.max(0, Math.min(1, (heard - clipPlaying.from) / (double) words));
+        stoppedPart = heard();
         clipPlaying = null;
     }
 

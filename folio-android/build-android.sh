@@ -30,11 +30,16 @@ npx capacitor-assets generate --android \
 APP_ID=$(node -p "require('./capacitor.config.json').appId")
 PKG_DIR="android/app/src/main/java/$(echo "$APP_ID" | tr . /)"
 test -f "$PKG_DIR/MainActivity.java"
-for f in MainActivity FolioNativePlugin ReminderReceiver NaturalVoice VoicePacks Phone SpeakerModel SpeechCodec \
+for f in MainActivity BookView FolioNativePlugin ReminderReceiver NaturalVoice VoicePacks Phone SpeakerModel SpeechCodec \
          ChapterStore ChapterWorker ChapterService ChapterJob ListenService Words; do
   sed "s/^package .*;/package $APP_ID;/" "native/$f.java" > "$PKG_DIR/$f.java"
 done
-# the streak reminder's notification icon
+# the page is a BookView, which goes on reading aloud with the phone locked: Capacitor's own layout with that class in it
+LAYOUT=res/layout/capacitor_bridge_layout_main.xml
+mkdir -p android/app/src/main/res/layout
+sed "s/com\.getcapacitor\.CapacitorWebView/$APP_ID.BookView/g" "node_modules/@capacitor/android/capacitor/src/main/$LAYOUT" > "android/app/src/main/$LAYOUT"
+grep -q "<$APP_ID.BookView" "android/app/src/main/$LAYOUT" || { echo "::error::Capacitor's layout has changed: BookView isn't in it"; exit 1; }
+# the notification icons
 mkdir -p android/app/src/main/res/drawable
 cp native/res/drawable/ic_stat_folio.xml native/res/drawable/ic_stat_listen.xml android/app/src/main/res/drawable/
 

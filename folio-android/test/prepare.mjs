@@ -1,7 +1,8 @@
 // A chapter prepared in the background on a test phone: asked for in the reader, then Bookden is swiped away, the
 // screen goes off and Android puts the phone to sleep. The notification shows how far it is and says when it is
 // ready; the chapter then plays from its kept sound. Also what happens when Android's daily time for such work is up.
-import { App, API, PACKS, PKG, test, expect, log, sleep, sh, shot, screenOff, screenOn, home, swipeAway, running, unplugged, notes, service, silences } from './phone.mjs';
+import { App, API, PACKS, PKG, test, expect, log, sleep, sh, shot, screenOff, screenOn, home, swipeAway, running, unplugged, notes, player, processor, service, silences } from './phone.mjs';
+import { charAt, partAt, startIn } from '../../folio/js/reader/place.js';
 
 const WORKING = 7301;
 const READY = 7302;
@@ -83,24 +84,42 @@ await test('Preparing a chapter', async (app) => {
   await app.openBook(id);
   c = await app.chapters();
   const ch = c.chapters.find((x) => x.chapter === 'p4-6');
-  expect(ch?.state === 'ready' && ch.made === ch.count, 'the whole chapter is there: ' + JSON.stringify(ch));
+  const has = await app.chapter(id, 'p4-6');
+  expect(ch?.state === 'ready' && has.lines === ch.count && !has.without, `the whole chapter is there: ${has.lines} lines, ${has.without} of them without sound (${has.sounds} different sounds, ${has.voices} voices)`);
   log(`  ${Math.round(ch.audioMs / 1000)} s of speech, ${(ch.bytes / 1e6).toFixed(1)} MB (${(ch.bytes / 1e6 / (ch.audioMs / 60000)).toFixed(2)} MB a minute); ${c.work?.toFixed(2)} s of work for a second of speech; a question to the model takes ${Math.round(c.askMs / 1000 * 10) / 10} s for 1000 letters and ${Math.round(c.lineMs)} ms a line`);
   expect(ch.bytes / (ch.audioMs / 60000) < 0.9e6, 'kept small (AAC)');
   if (PACKS.includes('speakers')) expect(ch.settled, 'the speaker model has settled who speaks');
-  const read = await app.run(async (b) => { const r = await window.Capacitor.nativePromise('FolioNative', 'chapterRead', { book: b, chapter: 'p4-6' }); return { lines: r.lines, plan: { lines: r.plan.lines?.length, asks: r.plan.asks?.length, model: r.plan.model } }; }, id);
-  log('  who speaks:', JSON.stringify(read).slice(0, 700));
+  log(`  who speaks: ${Object.entries(has.who.reduce((o, w) => { o[w || 'the narrator, or nobody named'] = (o[w || 'the narrator, or nobody named'] || 0) + 1; return o; }, {})).map(([w, n]) => `${w} ${n}`).join(', ')}; ${has.named} settled by the model`);
   await app.goPage(4);
   await app.more('Read aloud');
   const t = await app.run(() => Date.now());
   const first = await app.until('the first sound', () => window.__rec.plays.find((p) => p.start), { timeout: 60000, every: 60 });
   expect(first.start - t < 2500, `the first sound came ${first.start - t} ms after asking`);
-  await sleep(45000);
+  await sleep(25000);
   shot('listening');
+  screenOff();
+  await sleep(4000);
+  const work = await processor(18);
+  expect(work < 30 && player()?.state === 'PLAYING', `with the phone locked it takes ${work}% of one processor`);
+  await screenOn();
+  await sleep(1500);
+  shot('unlocked');
   const plays = await app.plays();
   const s = silences(plays);
   log(`  ${s.lines} lines; silence between them: ${s.middle} ms in the middle, ${s.longest} ms at most`);
   expect(plays.every((p) => p.stored || !p.end), 'every line from the kept sound');
   expect(s.longest < 1200, 'no pauses');
+  await app.tap('.ttsbar button', 'Stop');
+  await sleep(1500);
+  const all = await app.plays();
+  const cut = all.at(-1);
+  shot('stopped');
+  await app.more('Read aloud');
+  const on = await app.until('the reading to go on', (k) => window.__rec.plays[k]?.start && window.__rec.plays[k], { timeout: 20000, every: 60 }, all.length);
+  const back = startIn(cut.text, charAt(cut.text, cut.part || 0));
+  expect(on.id === cut.id && on.chapter && Math.abs(on.from - (back ? partAt(cut.text, back) : 0)) < 0.02,
+    `stopped after ${Math.round((cut.part || 0) * 100)}% of “${cut.text}”, on from “${cut.text.slice(back, back + 30)}” (${on.from.toFixed(2)}) in the same sound, ${on.start - on.call} ms after it was asked for`);
+  await sleep(1500);
   await app.tap('.ttsbar button', 'Stop');
   await sleep(1000);
 

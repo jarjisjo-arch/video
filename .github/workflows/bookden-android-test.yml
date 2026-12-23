@@ -66,7 +66,7 @@ jobs:
           path: folio-android/Bookden-test.apk
           retention-days: 3
 
-  # an emulated phone: slower than a real one, and without the speaker model (see folio-android/test/emulator.sh)
+  # an emulated phone, without the speaker model (see folio-android/test/emulator.sh)
   phone:
     needs: build
     strategy:
@@ -74,9 +74,10 @@ jobs:
       matrix:
         android: [36]
         part: [listen, prepare, charge]
+        cpu: [host]
         include:
-          - { android: 34, part: listen }
-    name: ${{ matrix.part }}, emulated, API ${{ matrix.android }}
+          - { android: 36, part: prepare, cpu: '' } # a slow phone
+    name: ${{ matrix.part }}, emulated, API ${{ matrix.android }}${{ matrix.cpu == '' && ', slow' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -95,7 +96,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           df -h / | tail -1
-          ./emulator.sh ${{ matrix.android }}
+          ./emulator.sh ${{ matrix.android }} ${{ matrix.cpu }}
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Try Bookden on it
         working-directory: folio-android/test
@@ -112,7 +113,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: phone-${{ matrix.part }}-${{ matrix.android }}
+          name: phone-${{ matrix.part }}-${{ matrix.android }}-${{ matrix.cpu || 'slow' }}
           path: |
             folio-android/test/out
             folio-android/test/emulator.log
@@ -134,6 +135,8 @@ jobs:
     timeout-minutes: 50
     env:
       PHONE_CONTAINER: 1
+      # one of them with the moving signs left on the screen, which the processor has to draw here (see phone.mjs)
+      MOTION: ${{ matrix.android == '14.0.0' && matrix.part == 'listen' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

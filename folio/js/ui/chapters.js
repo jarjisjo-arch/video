@@ -161,8 +161,10 @@ export function ChapterSettings({ onMode = null, inSheet = false, model = false 
   useEffect(() => {
     const look = () => { if (!document.hidden) batteryState().then(setBattery); };
     look();
-    document.addEventListener('visibilitychange', look); // back from Android's settings
-    return () => document.removeEventListener('visibilitychange', look);
+    // back from Android's settings (while Bookden reads aloud its page counts as visible all along)
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('focus', look);
+    return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('focus', look); };
   }, []);
   if (!chaptersSupported || !s) return null;
   const { info, list } = s;

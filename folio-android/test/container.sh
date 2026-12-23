@@ -17,7 +17,7 @@ for i in $(seq 90); do
   adb connect 127.0.0.1:6555 >/dev/null 2>&1 || true
   [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
   sleep 2
-  [ "$i" = 90 ] && { echo "::error::Android didn't start"; docker logs phone | tail -20; sudo dmesg | tail -40; exit 1; }
+  [ "$i" = 90 ] && { echo "::error::Android didn't start"; docker exec phone /system/bin/logcat -d -b crash,main,system 2>&1 | grep -E " [EF] |FATAL|Abort message" | grep -v "SELinux" | head -60; exit 1; }
 done
 adb shell 'settings put global hide_error_dialogs 1'
 sleep 10

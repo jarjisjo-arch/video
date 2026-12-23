@@ -1772,6 +1772,8 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 .tts-now .tts-who { margin-inline-start: 2px; font-weight: 750; color: var(--chrome-fg); }
 .tts-now .tts-who::before { content: '· '; color: var(--chrome-fg-2); }
 .tts-preparing { display: flex; align-items: center; gap: 8px; color: var(--chrome-fg-2); font-weight: 600; }
+/* the phone is busy with the voice while this turns: ten steps a second, not a new picture for every frame */
+.tts-preparing .spinner { animation: spin 1.2s steps(12) infinite; }
 
 /* ==== shared bits ========================================================================== */
 .card-panel {
