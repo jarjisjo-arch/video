@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - 'folio-android/voices/**'
+      - '!folio-android/voices/bench/**'
       - 'folio-android/native/llm/**'
       - 'folio/js/reader/speakers*.js'
       - '.github/workflows/bookden-voices.yml'

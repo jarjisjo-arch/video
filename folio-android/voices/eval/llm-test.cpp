@@ -1,5 +1,6 @@
 // Bookden's on-phone model bridge, run on a computer: llm-test <model.gguf> <prompt.txt> [grammar.gbnf] [max_tokens]
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -16,7 +17,8 @@ static std::string slurp(const char * p) {
 int main(int argc, char ** argv) {
     if (argc < 3) return 2;
     std::string err;
-    int threads = (int) std::thread::hardware_concurrency();
+    const char * want = getenv("BOOKDEN_THREADS");
+    int threads = want ? atoi(want) : (int) std::thread::hardware_concurrency();
     BookdenLlm * h = bookden_llm_load(argv[1], 4096, threads, err);
     if (!h) {
         fprintf(stderr, "load failed: %s\n", err.c_str());
