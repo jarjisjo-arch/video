@@ -24,23 +24,29 @@ jobs:
       - uses: actions/checkout@v4
       - name: Voice
         run: |
-          lscpu | grep -E "Model name|^CPU\(s\)|Flags"
-          pip install -q --break-system-packages "sherpa-onnx==1.12.40" onnx numpy
+          pip install -q --break-system-packages "sherpa-onnx==1.12.40" onnx numpy sympy "onnxruntime==1.32.0"
           mkdir -p /tmp/m && cd /tmp/m
           for m in kokoro-multi-lang-v1_0 kokoro-int8-multi-lang-v1_0; do
             curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$m.tar.bz2" | tar xj &
           done
+          curl -fsSL --retry 3 https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-aarch64-1.32.0.tgz | tar xz &
           wait
-          B=$GITHUB_WORKSPACE/folio-android
-          python3 $B/voices/shrink-model.py kokoro-multi-lang-v1_0/model.onnx small.onnx
-          ls -l small.onnx kokoro-*/model*.onnx
-          for t in 1 2 4; do
-            python3 $B/voices/bench/bench-voice.py kokoro-int8-multi-lang-v1_0 kokoro-int8-multi-lang-v1_0/model.int8.onnx $t 2>&1 | grep threads
-            python3 $B/voices/bench/bench-voice.py kokoro-multi-lang-v1_0 kokoro-multi-lang-v1_0/model.onnx $t 2>&1 | grep threads
-            python3 $B/voices/bench/bench-voice.py kokoro-multi-lang-v1_0 small.onnx $t 2>&1 | grep threads
-          done
+          B=$GITHUB_WORKSPACE/folio-android/voices
+          python3 $B/bench/bench-ops.py kokoro-multi-lang-v1_0 kokoro-int8-multi-lang-v1_0/model.int8.onnx work 4 2>&1 | grep -v -i warn
+          python3 $B/bench/bench-ops.py kokoro-multi-lang-v1_0 kokoro-int8-multi-lang-v1_0/model.int8.onnx work 2 2>&1 | grep -v -i warn
+          python3 $B/shrink-model.py kokoro-multi-lang-v1_0/model.onnx small.onnx
+          python3 $B/bench/bench-voice.py kokoro-multi-lang-v1_0 small.onnx 4 2>&1 | grep threads
+          # the voice engine on a newer ONNX Runtime
+          L=$(python3 -c "import sherpa_onnx, os; print(os.path.join(os.path.dirname(sherpa_onnx.__file__), 'lib'))")
+          ls -l $L onnxruntime-linux-aarch64-1.32.0/lib
+          cp onnxruntime-linux-aarch64-1.32.0/lib/libonnxruntime.so.1.32.0 /tmp/newer.so && sudo cp /tmp/newer.so $L/libonnxruntime.so || cp /tmp/newer.so $L/libonnxruntime.so
+          echo "with ONNX Runtime 1.32:"
+          python3 $B/bench/bench-voice.py kokoro-multi-lang-v1_0 small.onnx 4 2>&1 | grep threads
+          python3 $B/bench/bench-voice.py kokoro-multi-lang-v1_0 work/snake.onnx 4 2>&1 | grep threads
+          python3 $B/bench/bench-voice.py kokoro-multi-lang-v1_0 work/half.onnx 4 2>&1 | grep threads || true
 
   speakers:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
