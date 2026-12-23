@@ -133,7 +133,7 @@ public final class MainActivity extends Activity implements Job.Listener {
 
         String install = here ? "Update Bookden to " + v : "Install Bookden" + (v.isEmpty() ? "" : " " + v);
         if (allowing && !allowed()) {
-            show("First, your phone has to allow this app to install Bookden.", "On the next screen, turn on “Allow from this source”. Then come back here.");
+            show("First, your phone has to allow this app to install Bookden.", "On the next screen, turn on the switch (“Allow from this source” or “Allow app installs”). Then come back here.");
             first("Open that screen", x -> allow());
             second(null, null);
             return;
