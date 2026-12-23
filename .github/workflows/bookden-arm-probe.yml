@@ -1,0 +1,36 @@
+# Temporary: finds out how Android can be started on GitHub's ARM machines.
+name: ARM probe
+on:
+  push:
+    paths: ['.github/workflows/bookden-arm-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-22.04-arm]
+    steps:
+      - run: |
+          uname -a; . /etc/os-release; echo "$PRETTY_NAME"
+          grep -E "BINDER|ASHMEM" /boot/config-$(uname -r) || zcat /proc/config.gz | grep BINDER || true
+          find /lib/modules/$(uname -r) -name '*binder*' || true
+          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" && echo loaded || echo "no module"
+          sudo apt-get update -qq || true
+          apt-cache search "linux-modules.*azure" | grep "$(uname -r | cut -d- -f1,2)" | head || true
+          apt-cache policy "linux-modules-extra-$(uname -r)" | head -4 || true
+          grep binder /proc/filesystems || true
+          ls -la /dev/binder* /dev/binderfs 2>/dev/null || true
+          ls -la /dev/kvm 2>/dev/null || echo "no kvm"
+          free -g; nproc; docker --version
+      - run: |
+          grep -q binder /proc/filesystems || { echo "no binder: stop"; exit 0; }
+          sudo apt-get install -yqq adb >/dev/null
+          docker run -d --privileged --name phone -v $HOME/d:/data -p 127.0.0.1:5555:5555 redroid/redroid:15.0.0_64only-latest androidboot.redroid_width=720 androidboot.redroid_height=1560 androidboot.redroid_dpi=280 androidboot.use_memfd=true
+          for i in $(seq 60); do adb connect 127.0.0.1:5555 >/dev/null 2>&1 || true; b=$(adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r'); [ "$b" = 1 ] && break; sleep 2; done
+          echo "boot: $b after $((i*2)) s"
+          adb shell 'getprop ro.build.version.release; getprop ro.product.cpu.abilist; grep -m1 Features /proc/cpuinfo; dumpsys webviewupdate | head -6; dumpsys battery | head -8; dumpsys media.audio_flinger | head -30' || true
+          docker logs phone | tail -5; sudo dmesg | tail -15
