@@ -156,7 +156,8 @@ await test('Listening', async (app) => {
     const ms = Date.now() - p.start;
     const at = (await import('/js/store.js')).state.books.get(b).progress.stop?.n ?? 0;
     const from = ((window.__from ||= {})[p.call] ??= at); // where the line starts in its paragraph
-    return p.start && !p.end && p.text.length > 90 && ms > 5200 && ms < 6400 && { text: p.text, ms, from, at };
+    // (with some four seconds of it still to be heard: swiping takes a while. The voice says 17 characters a second)
+    return p.start && !p.end && ms > 5200 && ms < 6400 && p.text.length * 59 - ms > 3800 && { text: p.text, ms, from, at };
   }, { timeout: 120000, every: 80 }, id);
   app.disconnect();
   swipeAway();
