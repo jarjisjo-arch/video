@@ -92,7 +92,15 @@ def start():
 
 
 def permit():
-    sh(f'appops set {ME} REQUEST_INSTALL_PACKAGES allow')
+    """What the switch in the settings does. Right after an install Android may still drop it again, so it is looked at twice."""
+    held = 0
+    for _ in range(8):
+        held = held + 1 if 'allow' in sh(f'appops get {ME} REQUEST_INSTALL_PACKAGES') else 0
+        if held == 2:
+            return
+        sh(f'appops set {ME} REQUEST_INSTALL_PACKAGES allow')
+        time.sleep(2)
+    say('      the permission does not hold:', sh(f'appops get {ME} REQUEST_INSTALL_PACKAGES'))
 
 
 def press(label):
