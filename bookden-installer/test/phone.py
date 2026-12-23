@@ -127,6 +127,21 @@ def answer(label, meanwhile=None):
             tap('more details', items) or tap("install anyway|install without scanning|don.t send", items)
 
 
+def opens():
+    """Bookden, by the installer's button. A phone that has just started updates its own apps in the background, and an
+    update of its web view closes every app that uses it: then a person would tap again, and so does this."""
+    for go in (1, 2):
+        press('open bookden')
+        items = wait('your first pdf|sample guide', 45)
+        if items:
+            break
+        for l in adb('logcat', '-d', '-v', 'time').split('\n'):
+            if re.search(r'(Killing|Force stopping|Displayed|START u\d+|am_kill|WIN DEATH|has died).*com\.bookden\.reader|updated.*webview|webview.*updat', l, re.I) and 'Finsky' not in l:
+                say('      why:', l[:300])
+    shot('bookden')
+    check('Bookden opens', bool(items))
+
+
 def ends(pattern, name, seconds=150):
     items = wait(pattern, seconds)
     shot(name)
@@ -163,10 +178,7 @@ if part == 'fresh':
     answer('install')
     ends('is installed', 'done')
     check(f'Bookden {NOW} is on the phone', version() == NOW, version())
-    press('open bookden')
-    items = wait('your first pdf|sample guide', 60)
-    shot('bookden')
-    check('Bookden opens', bool(items))
+    opens()
     start()
     items = wait('this phone has the newest bookden|bookden is installed')
     shot('newest')
@@ -188,9 +200,7 @@ if part == 'update':
     ends('is installed', 'done')
     check(f'Bookden {NOW} is on the phone', version() == NOW, version())
     check('as an update: its data is kept', sh(f'dumpsys package {BOOKDEN} | grep firstInstallTime') == before)
-    press('open bookden')
-    check('Bookden opens', bool(wait('your first pdf|sample guide', 60)))
-    shot('bookden')
+    opens()
 
 if part == 'reasons':
     permit()

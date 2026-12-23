@@ -15,7 +15,7 @@ public final class Answer extends BroadcastReceiver {
 
     private static final String LEGACY_STATUS = "android.content.pm.extra.LEGACY_STATUS";
     private static final List<String> TOLD = Arrays.asList(PackageInstaller.EXTRA_STATUS, PackageInstaller.EXTRA_STATUS_MESSAGE, LEGACY_STATUS,
-            PackageInstaller.EXTRA_SESSION_ID, PackageInstaller.EXTRA_PACKAGE_NAME);
+            PackageInstaller.EXTRA_SESSION_ID, PackageInstaller.EXTRA_PACKAGE_NAME, "android.content.pm.extra.PRE_APPROVAL");
 
     @Override public void onReceive(Context c, Intent i) {
         int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);

@@ -200,6 +200,7 @@ public final class MainActivity extends Activity implements Job.Listener {
     private void open() {
         Intent i = getPackageManager().getLaunchIntentForPackage(Phone.BOOKDEN);
         if (i != null) startActivity(i);
+        else Toast.makeText(this, "Open Bookden from your home screen", Toast.LENGTH_LONG).show();
     }
 
     private void copy() {
