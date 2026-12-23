@@ -53,7 +53,7 @@ def by_files(what, apk, pkg, want):
     """From the Files app: Downloads, a tap on the file."""
     fresh(); name = os.path.basename(apk); adb('push', apk, f'/sdcard/Download/{name}', t=400); sh(f'content call --uri content://media/ --method scan_file --arg /sdcard/Download/{name}'); time.sleep(3)
     files = 'com.google.android.documentsui' if 'com.google.android.documentsui' in sh('pm list packages documentsui') else 'com.android.documentsui'
-    for a in (files, 'com.android.providers.downloads', 'com.android.providers.downloads.ui', 'com.android.mtp', 'com.android.providers.media.module', 'com.google.android.providers.media.module'): sh(f'appops set {a} REQUEST_INSTALL_PACKAGES allow')  # on some the question comes from "Download Manager" or "MTP Host"
+    for a in (files, 'com.android.providers.downloads', 'com.android.providers.downloads.ui', 'com.android.mtp', 'com.android.providers.media.module', 'com.google.android.providers.media.module', 'com.android.soundpicker'): sh(f'appops set {a} REQUEST_INSTALL_PACKAGES allow')  # on some the question comes from "Download Manager", "MTP Host" or "Sounds"
     sh(f'am force-stop {files}'); sh('input keyevent KEYCODE_HOME'); time.sleep(1)
     say('     ', sh('am start -a android.intent.action.VIEW_DOWNLOADS').split('\n')[-1][:160]); time.sleep(5)
     for _ in range(5):
@@ -109,7 +109,7 @@ if __name__ == '__main__':
         while time.time() < end and f'{now} ' not in version(B):
             items = [i for i in screen() if i[3] != 'com.android.systemui']; words = ' | '.join(dict.fromkeys(i[0] for i in items))[:500]
             if words != seen: say('      screen:', words); shot('helper'); seen = words
-            if tap(items, r'(update|install|get the newest) bookden.*|open that screen|update|more details|install anyway|install without scanning|don.t send'): time.sleep(3)
+            if tap(items, r'(update|install|get the newest) bookden.*|open that screen|only this time|allow this time|update|more details|install anyway|install without scanning|don.t send'): time.sleep(3)
             elif tap(items, 'allow from this source'): time.sleep(2); sh('input keyevent KEYCODE_BACK'); time.sleep(2)
             else: time.sleep(1)
         time.sleep(3); shot('helper-done'); say('      screen:', ' | '.join(dict.fromkeys(i[0] for i in screen()))[:400]); v = version(B); ok = f'{now} ' in v and sh(f'dumpsys package {B} | grep firstInstallTime') == before

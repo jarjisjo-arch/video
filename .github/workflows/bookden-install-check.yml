@@ -18,6 +18,7 @@ env:
   GH_REPO: ${{ github.repository }}
   NOW: '2.39'
   LINK: https://github.com/jarjisjo-arch/video/releases/download/bookden-latest/Bookden.apk
+  HELPER: https://github.com/jarjisjo-arch/video/releases/download/bookden-latest/Bookden-Installer.apk
 
 jobs:
   look:
@@ -52,12 +53,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJson(needs.look.outputs.images) }}
-        part: [files, messages]
-        exclude: # done
-          - { image: 'system-images;android-36;google_apis_playstore;x86_64' }
+        include: # older phones: does an older Android refuse one of them? Then two that stopped at a question before the file was opened
+          - { image: 'system-images;android-30;google_apis_playstore;x86_64', part: history }
+          - { image: 'system-images;android-31;google_apis_playstore;x86_64', part: history }
+          - { image: 'system-images;android-32;google_apis_playstore;x86_64', part: history }
+          - { image: 'system-images;android-33;google_apis_playstore;x86_64', part: history }
+          - { image: 'system-images;android-34;google_apis_playstore;x86_64', part: files }
           - { image: 'system-images;android-34;google_apis_playstore;x86_64', part: messages }
-          - { image: 'system-images;android-35;google_apis_playstore;x86_64', part: messages }
     name: ${{ matrix.part }}, ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 28
