@@ -133,6 +133,7 @@ export class App {
   }
 
   send(method, params = {}, timeout = 60000) {
+    if (this.ws?.readyState !== 1) return Promise.reject(new Error('the connection is not open'));
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => { this.calls.delete(id); reject(new Error(`${method}: no answer`)); }, timeout);
@@ -145,15 +146,28 @@ export class App {
 
   /** Runs a function inside the app and gives back what it returns. */
   async run(fn, ...args) {
-    const r = await this.send('Runtime.evaluate', { expression: `(${fn})(${args.map((a) => JSON.stringify(a ?? null)).join(',')})`, awaitPromise: true, returnByValue: true, userGesture: true });
+    return this.runIn(60000, fn, ...args);
+  }
+
+  async runIn(ms, fn, ...args) {
+    const r = await this.send('Runtime.evaluate', { expression: `(${fn})(${args.map((a) => JSON.stringify(a ?? null)).join(',')})`, awaitPromise: true, returnByValue: true, userGesture: true }, ms);
     if (r.exceptionDetails) throw new Error(`in the app: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
     return r.result.value;
   }
 
+  /** Asks until the answer is something. A connection that was lost meanwhile is made again (the screen was rebuilt). */
   async until(what, fn, { timeout = 60000, every = 300 } = {}, ...args) {
     const end = Date.now() + timeout;
     for (;;) {
-      const v = await this.run(fn, ...args);
+      let v;
+      try { v = await this.run(fn, ...args); } catch (e) {
+        if (!/disconnected|no answer|not open/.test(e.message) || Date.now() > end) throw e;
+        log(`  (${e.message}: connecting again)`);
+        this.disconnect();
+        await sleep(1000);
+        await this.connect();
+        if (this.recording) await this.run(RECORD);
+      }
       if (v) return v;
       if (Date.now() > end) {
         shot('waited-in-vain');
@@ -175,10 +189,26 @@ export class App {
 
   /** Opens Bookden and gets inside. */
   async start() {
-    sh(`am start -n ${PKG}/.MainActivity`);
-    await this.connect();
-    await this.until('the library or the reader', () => !!document.querySelector('.library, .reader'));
+    sh(`am start -W -n ${PKG}/.MainActivity`);
+    const end = Date.now() + 120000;
+    for (let last = ''; ;) {
+      try {
+        await this.connect({ timeout: 60000 });
+        // up, and still the same page a little later
+        const up = () => (document.querySelector('.library, .reader') ? performance.timeOrigin : 0);
+        const a = await this.runIn(8000, up);
+        await sleep(1500);
+        if (a && a === await this.runIn(8000, up)) break;
+        last = 'not up yet';
+      } catch (e) { last = e.message; }
+      if (Date.now() > end) throw new Error('Bookden did not start: ' + last);
+      log(`  (${last}: once more)`);
+      this.disconnect();
+      await sleep(1500);
+    }
+    this.recording = true;
     await this.run(RECORD);
+    log('  Bookden is up');
     return this;
   }
 
@@ -286,12 +316,20 @@ export async function test(name, fn) {
   sh('logcat -G 8M; logcat -c');
   sh('settings put global stay_on_while_plugged_in 0; settings put system screen_off_timeout 1800000');
   adb(['install', '-r', path.join(here, '..', 'Bookden-test.apk')], { timeout: 300000 });
+  log('installed');
+  let stopped = false;
   try { await fn(app); } catch (e) {
+    stopped = true;
     problems.push(e.message);
     log('STOPPED:', e.stack);
     shot('stopped');
+    console.log(sh('top -b -n 1 -m 12 | cut -c1-120'));
   }
   const l = logcat();
+  if (stopped) {
+    const about = fs.readFileSync(path.join(OUT, 'logcat.txt'), 'utf8').split('\n').filter((x) => /bookden|chromium|cr_|ActivityTaskManager|ActivityManager: (Kill|Process|ANR|Force)|Relaunch|WebView/i.test(x) && !/JobScheduler|Finsky/.test(x));
+    console.log(`what Android wrote down (${about.length} lines, the last 150):\n` + about.slice(-150).map((x) => x.slice(0, 260)).join('\n'));
+  }
   for (const line of l.mine) log('  log:', line.slice(0, 220));
   expect(!l.bad.length, `no crash and nothing hanging${l.bad.length ? ': ' + l.bad.join(' | ').slice(0, 1500) : ''}`);
   if (l.bad.length) console.log(fs.readFileSync(path.join(OUT, 'logcat.txt'), 'utf8').split('\n').filter((x) => /AndroidRuntime|DEBUG|libc/.test(x)).slice(0, 80).join('\n'));

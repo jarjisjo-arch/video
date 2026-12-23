@@ -13,15 +13,13 @@ await test('Listening', async (app) => {
   const id = await app.addBook();
   await app.goPage(2);
 
-  log('the voice loads by itself when the book opens');
-  const load = await app.until('the voice', () => window.__rec.calls.find((c) => c.method === 'voiceLoad' && c.end), { timeout: 90000 });
-  expect(!load.error, `loaded in ${load.end - load.call} ms${load.error ? ': ' + load.error : ''}`);
-
-  log('reading aloud');
+  log('reading aloud, for the first time in this book');
   await app.more('Read aloud');
   const asked = await app.run(() => window.__rec.asked = Date.now());
   const first = await app.until('the first sound', () => window.__rec.plays.find((p) => p.start), { timeout: 90000, every: 100 });
-  expect(first.start - asked < 6000, `the first sound came ${first.start - asked} ms after asking (making it took ${first.makeMs ?? '?'} ms)`);
+  const load = await app.run(() => window.__rec.calls.find((c) => c.method === 'voiceLoad'));
+  expect(!load.error, `the voice loaded in ${load.end - load.call} ms${load.error ? ': ' + load.error : ''}`);
+  expect(first.start - asked < 9000, `the first sound came ${first.start - asked} ms after asking`);
   await sleep(35000);
   shot('reading');
   let plays = await app.plays();
@@ -105,10 +103,14 @@ await test('Listening', async (app) => {
   expect(seenMark, 'it opens with the marked word on the screen');
   expect((await stop())?.word === mark.word, 'the same word');
   shot('reopened');
+  const early = await app.until('the voice, which loads by itself for a book that was listened to', () => window.__rec.calls.find((c) => c.method === 'voiceLoad' && c.end), { timeout: 60000 });
+  log(`  the voice loaded by itself in ${early.end - early.call} ms`);
+  const t2 = await app.run(() => Date.now());
   await app.more('Read aloud');
   const from = await app.until('the reading to start', () => window.__rec.plays.find((p) => p.start), { timeout: 90000, every: 100 });
   const said = from.text;
-  log(`  it reads on with “${said.slice(0, 60)}”`);
+  log(`  it reads on with “${said.slice(0, 60)}”, ${from.start - t2} ms after opening the menu`);
+  expect(from.start - t2 < 6000, 'soon');
   const at = said.indexOf(mark.word);
   expect(from.from === 0 ? at >= 0 && at <= 26 && said.length < last.text.length : false, 'from the marked word, not from the beginning of the sentence');
   await sleep(4000);

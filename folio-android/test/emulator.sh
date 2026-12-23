@@ -20,12 +20,19 @@ hw.lcd.height=1560
 hw.lcd.density=280
 showDeviceFrame=no
 INI
+# -cpu host: the machine's own processor. The emulator's usual one has no AVX2, without which the voice is many times
+# slower and the speaker model doesn't run at all.
 nohup "$SDK/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
-  -gpu swiftshader_indirect -memory 7168 -cores 4 > emulator.log 2>&1 &
+  -gpu swiftshader_indirect -memory 7168 -cores 4 -qemu -cpu host > emulator.log 2>&1 &
 timeout 300 "$SDK/platform-tools/adb" wait-for-device
 for i in $(seq 150); do
   [ "$("$SDK/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
   sleep 2
   [ "$i" = 150 ] && { echo "::error::the emulated phone didn't start"; tail -40 emulator.log; exit 1; }
 done
+# let it settle: a fresh phone goes on setting itself up, and rebuilds what is on the screen while it does
+ADB="$SDK/platform-tools/adb"
+until [ "$("$ADB" shell getprop init.svc.bootanim | tr -d '\r')" = stopped ]; do sleep 1; done
+"$ADB" shell 'settings put global hide_error_dialogs 1'
+sleep 25
 echo "Android $("$SDK/platform-tools/adb" shell getprop ro.build.version.release | tr -d '\r') (API $API) is up"

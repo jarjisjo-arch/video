@@ -42,6 +42,7 @@ Sign up at [play.google.com/console/signup](https://play.google.com/console/sign
 | Financial features | My app doesn't provide any financial features |
 | Health | My app does not have any health features |
 | Advertising ID | No (Bookden doesn't use it, and its manifest has no AD_ID permission) |
+| Foreground service permissions | See below (Play asks once a bundle that has them is uploaded) |
 
 **Content rating** (IARC questionnaire): email address for the certificate, category **Reference, News, or Educational**, then **No** to every question: violence, fear, sexuality, gambling, language, controlled substances, crude humour, users interacting or sharing content with each other, sharing location, buying digital goods, web browsing inside the app. (Search and Wikipedia links open the phone's browser.) Expected rating: Everyone / PEGI 3.
 
@@ -62,6 +63,14 @@ Sign up at [play.google.com/console/signup](https://play.google.com/console/sign
 | Device or other IDs (ML Kit's installation ID for those reports) | Yes | No | No | Required | Analytics |
 
 The last two come from Google's ML Kit library: compare them with the "Data disclosure" page of ML Kit's documentation before you submit.
+
+**Foreground service permissions.** Bookden goes on working with the screen off in two cases, and Play wants to know what each is for. For each type it asks for a description, what the user would notice if the system stopped it, and a link to a short screen recording (an unlisted YouTube video is fine).
+
+| Type | What it is for | If it were stopped | What to record |
+|---|---|---|---|
+| `mediaPlayback` | Reading the book aloud with the screen off or in another app, started by the user with Read aloud, with a player on the lock screen | The reading would break off in the middle of a sentence | Tap Read aloud, lock the phone, pause and play on the lock screen |
+| `mediaProcessing` (Android 15 and newer) | Making a chapter the user asked for into speech on the phone (Prepare this chapter to listen), with a notification that shows the progress and a Stop button | The chapter wouldn't be ready when the user wants to listen | ⋯ → Prepare this chapter to listen → Prepare, leave the app, show the notification |
+| `dataSync` (Android 14 and older; choose **Local file processing**) | The same work on phones that don't have `mediaProcessing` yet | The same | The same recording |
 
 ## 5. Store listing (Grow users → Store presence → Main store listing)
 

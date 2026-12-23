@@ -146,7 +146,7 @@ bt = "    buildTypes {\n"
 assert s.count(bt) == 1, 'buildTypes not found'
 s = s.replace(bt, f"""    ndkVersion '{ndk}'
     defaultConfig {{
-        externalNativeBuild {{ cmake {{ abiFilters '{abi}'; arguments '-DANDROID_STL=c++_static' }} }}
+        externalNativeBuild {{ cmake {{ abiFilters '{abi}'; arguments '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=RelWithDebInfo' }} }}
     }}
     externalNativeBuild {{
         cmake {{ path 'src/main/cpp/CMakeLists.txt'; version '{cmake}' }}

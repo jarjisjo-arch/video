@@ -21,6 +21,10 @@ concurrency:
 
 jobs:
   build:
+    strategy:
+      matrix:
+        abi: [x86_64, arm64-v8a]
+    name: build for ${{ matrix.abi }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -30,7 +34,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: folio-android/Bookden-test.apk
-          key: bookden-test-apk-${{ hashFiles('folio/**', 'folio-android/native/**', 'folio-android/assets/**', 'folio-android/*.sh', 'folio-android/*.json') }}
+          key: bookden-test-apk-${{ matrix.abi }}-${{ hashFiles('folio/**', 'folio-android/native/**', 'folio-android/assets/**', 'folio-android/*.sh', 'folio-android/*.json') }}
       - if: steps.apk.outputs.cache-hit != 'true'
         uses: actions/setup-node@v4
         with:
@@ -49,15 +53,15 @@ jobs:
           key: gradle-test-${{ github.run_id }}
           restore-keys: gradle-${{ runner.os }}-
       - if: steps.apk.outputs.cache-hit != 'true'
-        name: Build the app for the emulated phone's processor
+        name: Build the app for this processor
         working-directory: folio-android
         env:
-          TEST_ABI: x86_64
+          TEST_ABI: ${{ matrix.abi }}
           VERSION_CODE: ${{ github.run_number }}
         run: ./build-android.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Bookden-test-apk
+          name: Bookden-test-${{ matrix.abi }}
           path: folio-android/Bookden-test.apk
           retention-days: 3
 
@@ -78,7 +82,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: Bookden-test-apk
+          name: Bookden-test-x86_64
           path: folio-android
       - name: Start an emulated phone
         working-directory: folio-android/test
@@ -105,3 +109,35 @@ jobs:
             folio-android/test/out
             folio-android/test/emulator.log
           retention-days: 7
+
+  # the ARM build on a real ARM processor, as phones have (Android in a container: no emulator needed)
+  arm:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [listen, prepare]
+    name: ${{ matrix.part }}, on ARM
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: Bookden-test-arm64-v8a
+          path: folio-android
+      - name: Start Android
+        working-directory: folio-android/test
+        run: ./container.sh 15.0.0
+      - name: Try Bookden on it
+        working-directory: folio-android/test
+        run: node ${{ matrix.part }}.mjs
+      - name: Pictures
+        if: always()
+        working-directory: folio-android/test
+        run: |
+          pip install -q --break-system-packages pillow
+          python3 print-shots.py
