@@ -53,13 +53,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: # older phones: does an older Android refuse one of them? Then two that stopped at a question before the file was opened
-          - { image: 'system-images;android-30;google_apis_playstore;x86_64', part: history }
-          - { image: 'system-images;android-31;google_apis_playstore;x86_64', part: history }
-          - { image: 'system-images;android-32;google_apis_playstore;x86_64', part: history }
-          - { image: 'system-images;android-33;google_apis_playstore;x86_64', part: history }
-          - { image: 'system-images;android-34;google_apis_playstore;x86_64', part: files }
-          - { image: 'system-images;android-34;google_apis_playstore;x86_64', part: messages }
+        image: ${{ fromJson(needs.look.outputs.images) }}
+        part: [helper]
+        include:
+          - { image: 'system-images;android-30;google_apis_playstore;x86_64', part: helper }
+          - { image: 'system-images;android-31;google_apis_playstore;x86_64', part: helper }
+          - { image: 'system-images;android-33;google_apis_playstore;x86_64', part: helper }
     name: ${{ matrix.part }}, ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 28

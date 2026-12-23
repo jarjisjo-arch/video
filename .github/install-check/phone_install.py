@@ -75,7 +75,7 @@ def by_chrome(what, url, pkg, want):
         items = [i for i in screen() if i[3] != 'com.android.systemui']; words = ' | '.join(dict.fromkeys(i[0] for i in items))[:500]
         if words != seen: say('      Chrome:', words); shot('chrome'); seen = words
         if any(i[3] and 'packageinstaller' in i[3] for i in items): break
-        if tap(items, r'use without an account|no thanks|not now|got it|skip|accept & continue|more|stay signed out|continue without an account|download anyway|download|open|keep'): time.sleep(3)
+        if tap(items, r'use without an account|no thanks|not now|got it|skip|accept & continue|more|stay signed out|continue without an account|download anyway|download|open|keep|ok|continue|allow'): time.sleep(3)
         else: time.sleep(2)
     say('      in Downloads:', sh('ls -l /sdcard/Download').replace('\n', ' ; ')[:400]); follow(what, pkg, want)
 if __name__ == '__main__':
@@ -104,14 +104,20 @@ if __name__ == '__main__':
     if part == 'chrome':
         say('== the link opened in Chrome, over 2.29'); plain('Bookden 2.29', old, B, '(code 29)'); by_chrome(f'Bookden {now} by its link in Chrome over 2.29', os.environ['LINK'], B, f'{now} ')
     if part == 'helper':
-        H = 'com.bookden.installer'; say('== the installer by its link in Chrome, and Bookden through it, over 2.29'); plain('Bookden 2.29', old, B, '(code 29)'); before = sh(f'dumpsys package {B} | grep firstInstallTime')
-        by_chrome('Bookden Installer by its link in Chrome', os.environ['HELPER'], H, '(code '); sh(f'am start -W -n {H}/.MainActivity'); end = time.time() + 240; seen = None
+        H = 'com.bookden.installer'; arm = 'arm64' in sh('getprop ro.product.cpu.abilist'); say('== the installer by its link in Chrome, and Bookden through it, over 2.29')
+        if arm: plain('Bookden 2.29', old, B, '(code 29)')
+        before = sh(f'dumpsys package {B} | grep firstInstallTime')
+        by_chrome('Bookden Installer by its link in Chrome', os.environ['HELPER'], H, '(code '); 
+        if version(H) == 'not installed': subprocess.run(['curl', '-fsSL', '-o', 'installer.apk', os.environ['HELPER']]); say('      without Chrome:', adb('install', 'installer.apk'))
+        sh(f'am start -W -n {H}/.MainActivity'); end = time.time() + 240; seen = None
         while time.time() < end and f'{now} ' not in version(B):
             items = [i for i in screen() if i[3] != 'com.android.systemui']; words = ' | '.join(dict.fromkeys(i[0] for i in items))[:500]
             if words != seen: say('      screen:', words); shot('helper'); seen = words
-            if tap(items, r'(update|install|get the newest) bookden.*|open that screen|only this time|allow this time|update|more details|install anyway|install without scanning|don.t send'): time.sleep(3)
+            if re.search("can.t run this version", words): break
+            if tap(items, r'(update|install|get the newest) bookden.*|open that screen|only this time|allow this time|update|install|more details|install anyway|install without scanning|don.t send'): time.sleep(3)
             elif tap(items, 'allow from this source'): time.sleep(2); sh('input keyevent KEYCODE_BACK'); time.sleep(2)
             else: time.sleep(1)
         time.sleep(3); shot('helper-done'); say('      screen:', ' | '.join(dict.fromkeys(i[0] for i in screen()))[:400]); v = version(B); ok = f'{now} ' in v and sh(f'dumpsys package {B} | grep firstInstallTime') == before
+        if not arm: ok = bool(re.search("can.t run this version", seen or '')); say('      (this phone runs no ARM code: it has to say that it can\'t run Bookden)')
         say(f'   {"ok " if ok else "NOT"} Bookden through it, as an update with its data kept: now {v}'); bad += [] if ok else ['Bookden through the installer']
     say('ALL INSTALLED' if not bad else 'PROBLEMS: ' + '; '.join(bad)); sys.exit(1 if bad else 0)
