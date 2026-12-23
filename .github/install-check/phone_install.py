@@ -26,7 +26,7 @@ def tap(items, pattern):
 def version(pkg):
     d = sh(f'dumpsys package {pkg}'); m = re.search(r'versionCode=(\d+).*?versionName=(\S+)', d, re.S); return f'{m[2]} (code {m[1]})' if m else 'not installed'
 BUTTONS = r'install|update|install anyway|update anyway|install without scanning|scan app|more details|open anyway|continue|allow|download anyway|download|open|package installer|just once|got it|done'
-def follow(what, pkg, want, minutes=5):
+def follow(what, pkg, want, minutes=2):
     """Goes through the installer's screens until it says how it ended."""
     seen = None; end = time.time() + minutes * 60; last = 0
     while time.time() < end:
@@ -43,7 +43,7 @@ def follow(what, pkg, want, minutes=5):
     return ok
 def logs():
     for l in adb('logcat', '-d', '-v', 'brief').split('\n'):
-        if re.search(r'PackageInstall|PackageManager|InstallFail|Finsky|VerifyApps|installd|InstallSession|ASKS|Verifier', l) and re.search(r'fail|error|invalid|reject|INSTALL_|downgrade|signature|verif', l, re.I): say('      log:', l[:260])
+        if 'Finsky' not in l and re.search(r'PackageInstall|PackageManager|InstallFail|InstallSession|ApkSignature|installd|ApkVerifier', l) and re.search(r'fail|error|invalid|reject|INSTALL_|downgrade|signature|verif|digest', l, re.I): say('      log:', l[:330])
 def fresh(): adb('logcat', '-c')
 def plain(what, apk, pkg, want, *flags):
     fresh(); r = adb('install', *flags, apk, t=400); v = version(pkg); ok = want in v
@@ -53,7 +53,8 @@ def by_files(what, apk, pkg, want):
     """From the Files app: Downloads, a tap on the file."""
     fresh(); name = os.path.basename(apk); adb('push', apk, f'/sdcard/Download/{name}', t=400); sh(f'content call --uri content://media/ --method scan_file --arg /sdcard/Download/{name}'); time.sleep(3)
     files = 'com.google.android.documentsui' if 'com.google.android.documentsui' in sh('pm list packages documentsui') else 'com.android.documentsui'
-    sh(f'appops set {files} REQUEST_INSTALL_PACKAGES allow'); sh(f'am force-stop {files}'); sh('input keyevent KEYCODE_HOME'); time.sleep(1)
+    for a in (files, 'com.android.providers.downloads', 'com.android.providers.downloads.ui'): sh(f'appops set {a} REQUEST_INSTALL_PACKAGES allow')  # the question comes from "Download Manager" on some
+    sh(f'am force-stop {files}'); sh('input keyevent KEYCODE_HOME'); time.sleep(1)
     say('     ', sh('am start -a android.intent.action.VIEW_DOWNLOADS').split('\n')[-1][:160]); time.sleep(5)
     for _ in range(5):
         items = screen()

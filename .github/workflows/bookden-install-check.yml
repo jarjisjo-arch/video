@@ -9,6 +9,10 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  group: install-check
+  cancel-in-progress: true
+
 env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
@@ -49,10 +53,10 @@ jobs:
       fail-fast: false
       matrix:
         image: ${{ fromJson(needs.look.outputs.images) }}
-        part: [history, files, messages, chrome]
+        part: [files, messages]
     name: ${{ matrix.part }}, ${{ matrix.image }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

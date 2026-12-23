@@ -1,0 +1,103 @@
+# Builds Bookden Installer (bookden-installer/README.md), tries it on emulated phones, and puts it next to the app:
+# https://github.com/<owner>/<repo>/releases/download/bookden-latest/Bookden-Installer.apk
+# A push whose last commit message has [test] in it is only tested, not published.
+name: Build Bookden Installer
+
+on:
+  push:
+    paths:
+      - 'bookden-installer/**'
+      - '.github/workflows/bookden-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: bookden-installer
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      now: ${{ steps.files.outputs.now }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build
+        env:
+          FOLIO_SIGNING_KEY: ${{ secrets.FOLIO_SIGNING_KEY }}
+        run: bookden-installer/build.sh ${{ github.run_number }}
+      - name: Files for the test phones
+        id: files
+        run: |
+          mkdir files && cp bookden-installer/Bookden-Installer.apk files/
+          curl -fsSL -o files/Bookden.apk "https://github.com/$GH_REPO/releases/download/bookden-latest/Bookden.apk"
+          gh run download 50517976235 -n Bookden-apk -D old && mv old/Bookden.apk files/Bookden-2.29.apk
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          echo "now=$("$BT/aapt2" dump badging files/Bookden.apk | grep -oP "versionName='\K[^']+" | head -1)" | tee -a "$GITHUB_OUTPUT"
+          # the same app signed with another key, and a "newer" one: what the installer has to explain
+          keytool -genkeypair -keystore other.p12 -storetype PKCS12 -storepass throwaway -keypass throwaway -alias other -keyalg RSA -keysize 3072 -validity 30 -dname "CN=Other"
+          "$BT/apksigner" sign --ks other.p12 --ks-pass pass:throwaway --out files/Bookden-otherkey.apk files/Bookden.apk
+          mkdir newer && printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.bookden.reader"><uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36"/><application android:label="Bookden" android:hasCode="false"/></manifest>' > newer/AndroidManifest.xml
+          "$BT/aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest newer/AndroidManifest.xml --version-code 999 --version-name 9.9 -o newer/app.apk
+          "$BT/zipalign" -f -p 4 newer/app.apk newer/aligned.apk
+          "$BT/apksigner" sign --ks other.p12 --ks-pass pass:throwaway --out files/Bookden-newer.apk newer/aligned.apk
+          rm -f files/Bookden.apk files/*.idsig; ls -l files
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bookden-Installer
+          path: files
+          retention-days: 7
+          compression-level: 0
+
+  phone:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['34', '35', '36', '37.2']
+        part: [fresh, update, reasons]
+    name: ${{ matrix.part }}, API ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Bookden-Installer
+          path: files
+      - name: Start the phone
+        timeout-minutes: 14
+        run: |
+          bookden-installer/test/start.sh 'system-images;android-${{ matrix.api }};google_apis_playstore;x86_64'
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Use it
+        env:
+          PART: ${{ matrix.part }}
+          NOW: ${{ needs.build.outputs.now }}
+        run: python3 bookden-installer/test/phone.py
+      - name: Pictures
+        if: always()
+        run: pip install -q --break-system-packages pillow; python3 bookden-installer/test/shots.py
+
+  publish:
+    needs: [build, phone]
+    if: ${{ !contains(github.event.head_commit.message, '[test]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Bookden-Installer
+          path: files
+      - run: gh release upload bookden-latest files/Bookden-Installer.apk --clobber
