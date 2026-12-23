@@ -120,7 +120,7 @@ public class ChapterService extends Service implements ChapterWorker.Watcher {
         ChapterWorker worker = ChapterWorker.get(this);
         String ready = worker.takeReady();
         if (!ready.isEmpty()) sayReady(ready);
-        if (worker.running()) manager().notify(WORKING, note());
+        if (worker.working()) manager().notify(WORKING, note());
         else end();
     }
 

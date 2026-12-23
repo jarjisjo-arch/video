@@ -274,10 +274,17 @@ final class ChapterWorker {
 
     // ---- running ----------------------------------------------------------------------------------------
 
+    /** How far it is; null when it does nothing, and from the moment it is told to stop. */
     Status status() {
-        return now;
+        return stopping ? null : now;
     }
 
+    /** Whether it is at work, and wasn't told to stop. */
+    synchronized boolean working() {
+        return thread != null && !stopping;
+    }
+
+    /** Whether it still needs the voice or the speaker model: told to stop, it finishes the line it is making. */
     synchronized boolean running() {
         return thread != null;
     }
@@ -314,7 +321,10 @@ final class ChapterWorker {
         thread.start();
     }
 
-    /** Stops after the line being made (or at once, while the speaker model works). What is made stays. */
+    /**
+     * Stops after the line being made (or at once, while the speaker model works). What is made stays. For everyone who
+     * looks it has stopped now: a long line can take some seconds.
+     */
     void stop(String why) {
         synchronized (this) {
             if (thread == null) return;
@@ -323,6 +333,7 @@ final class ChapterWorker {
             again = false;
         }
         SpeakerModel.get(context).cancel();
+        tell(true, true);
     }
 
     /** Stops, and waits until it has. */
@@ -450,6 +461,10 @@ final class ChapterWorker {
                         text = model.run(a.getString("prompt"), a.getString("grammar"), a.getInt("max"), Phone.workThreads(), () -> stopping).text;
                     } catch (IllegalStateException e) {
                         if (stopping) throw new Stopped(stopWhy);
+                        if ("cancelled".equals(e.getMessage())) { // told to stop, and to go on before it had: asked again
+                            i--;
+                            continue;
+                        }
                         Log.w(TAG, "speaker model: " + e.getMessage()); // the words' own answer stands for these lines
                     }
                     answers.put(key, text);
@@ -571,7 +586,7 @@ final class ChapterWorker {
     JSONObject describe(String book) throws JSONException {
         String only = book == null || book.isEmpty() ? "" : ChapterStore.safe(book);
         List<JSONObject> waiting = list();
-        Status s = now;
+        Status s = status();
         JSONArray out = new JSONArray();
         long bytes = 0;
         File[] books = ChapterStore.base(context).listFiles(File::isDirectory);
@@ -604,7 +619,7 @@ final class ChapterWorker {
                 out.put(o);
             }
         }
-        JSONObject r = new JSONObject().put("chapters", out).put("bytes", bytes).put("mode", mode()).put("running", running())
+        JSONObject r = new JSONObject().put("chapters", out).put("bytes", bytes).put("mode", mode()).put("running", working())
             .put("charging", Phone.charging(context)).put("work", Phone.voiceWork(context))
             .put("askMs", Phone.modelMs(context, 1000, 0)).put("lineMs", Phone.modelMs(context, 0, 1));
         if (s != null) {

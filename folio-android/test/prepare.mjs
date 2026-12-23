@@ -152,6 +152,8 @@ await test('Preparing a chapter', async (app) => {
     expect(c.now?.chapter === 'p7-9' && service('ChapterService')?.foreground, 'opening Bookden lets it go on: ' + JSON.stringify(c.now || c));
     await app.run(() => window.Capacitor.nativePromise('FolioNative', 'chapterStop', {}));
     await sleep(1500);
-    expect(!service('ChapterService')?.foreground, 'and Stop stops it');
+    expect(!service('ChapterService')?.foreground, 'and Stop stops it, also in the middle of a long line');
+    c = await app.chapters();
+    expect(!c.now && !c.running, 'and Bookden shows it: ' + JSON.stringify(c.now || c.chapters.find((x) => x.chapter === 'p7-9')?.state));
   }
 });
