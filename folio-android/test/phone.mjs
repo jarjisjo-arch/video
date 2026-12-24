@@ -27,8 +27,8 @@ export function sh(cmd, o) {
   }
 }
 export const API = Number(sh('getprop ro.build.version.sdk'));
-/** The speaker model is tried on ARM only: this build of it is not made for the emulator's processor and takes minutes for a page. */
-export const PACKS = /aarch64/.test(sh('uname -m')) ? ['kokoro-en', 'speakers'] : ['kokoro-en'];
+/** The AI that works out who speaks is tried on ARM only: this build of it is not made for the emulator's processor and takes minutes for a passage. */
+export const PACKS = /aarch64/.test(sh('uname -m')) ? ['kokoro-en', 'who'] : ['kokoro-en'];
 
 let shots = 0;
 export function shot(name) {
@@ -366,7 +366,7 @@ const RECORD = () => {
       const r = { id: o.id, text: o.text, from: o.from || 0, chapter: o.chapter || '', call: Date.now(), hidden: document.hidden };
       rec.plays.push(r);
       p.then((x) => Object.assign(r, { end: Date.now(), outcome: x.outcome, stored: x.stored, kept: x.kept, makeMs: x.makeMs, audioMs: x.audioMs, part: x.part }), (e) => Object.assign(r, { end: Date.now(), outcome: 'failed', error: String(e?.message || e) }));
-    } else if (/^(voiceLoad|llm|chapterPut|voiceStop)/.test(method)) {
+    } else if (/^(voiceLoad|who|chapterPut|voiceStop)/.test(method)) {
       const r = { method, call: Date.now() };
       rec.calls.push(r);
       p.then((x) => { r.end = Date.now(); r.loadMs = x?.loadMs; }, (e) => { r.end = Date.now(); r.error = String(e?.message || e); });

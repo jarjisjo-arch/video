@@ -1,4 +1,4 @@
-# How fast Bookden's natural voice and speaker model run on an ARM processor, the kind phones have.
+# How fast Bookden's natural voice and the AI that works out who speaks run on an ARM processor, the kind phones have.
 # Run by hand, or when the measuring scripts change (folio-android/voices/bench).
 name: Bookden speed
 
@@ -52,8 +52,8 @@ jobs:
           echo "== the newer engine, as a phone from before 2022 sees it"
           export LD_PRELOAD=$PWD/older.so; run
 
-  speakers:
-    if: github.event_name == 'workflow_dispatch'
+  # the AI that works out who speaks, reading a passage of about 2,000 words
+  who:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -61,27 +61,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Speaker model
+      - name: The AI
         run: |
           curl -fsSL --retry 3 -o /tmp/lcp.tar.gz https://files.pythonhosted.org/packages/source/l/llama-cpp-python/llama_cpp_python-0.3.38.tar.gz
           echo "0570c9736b5e2a239b651da18687238eeba7fc2369dcdfd8cbb009dc1321e23f  /tmp/lcp.tar.gz" | sha256sum -c -
           tar xzf /tmp/lcp.tar.gz -C /tmp llama_cpp_python-0.3.38/vendor/llama.cpp
           L=/tmp/llama_cpp_python-0.3.38/vendor/llama.cpp
-          (curl -fsSL --retry 3 -o /tmp/q4_k_m.gguf https://github.com/${{ github.repository }}/releases/download/bookden-voices/qwen3-1.7b-q4_k_m.gguf) &
-          (curl -fsSL --retry 3 -o /tmp/q4_0.gguf https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_0.gguf || curl -fsSL --retry 3 -o /tmp/q4_0.gguf https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_0.gguf || echo "no q4_0") &
+          url=$(curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/bookden-voices/manifest.json" | python3 -c "import json, sys; print(json.load(sys.stdin)['packs']['who']['url'])")
+          curl -fsSL --retry 3 -o /tmp/who.gguf "$url" &
           # as the phone build is made, and with the matrix instructions newer phones have
           for v in "phone armv8.2-a+dotprod+fp16" "newer armv8.6-a+dotprod+fp16+i8mm"; do
             set -- $v
             cmake -S folio-android/voices/eval -B /tmp/$1 -DLLAMA_DIR=$L -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=$2 > /dev/null
-            cmake --build /tmp/$1 -j4 --target llm-test > /tmp/$1.log 2>&1 || tail -20 /tmp/$1.log
+            cmake --build /tmp/$1 -j4 --target who-test > /tmp/$1.log 2>&1 || tail -20 /tmp/$1.log
           done
           wait
-          ls -l /tmp/*.gguf
-          node folio-android/voices/bench/bench-prompt.mjs /tmp/p.txt /tmp/g.txt
-          for b in phone newer; do for m in q4_k_m q4_0; do for t in 2 4; do
-            [ -f /tmp/$m.gguf ] || continue
-            s=$(date +%s%N)
-            BOOKDEN_THREADS=$t /tmp/$b/llm-test /tmp/$m.gguf /tmp/p.txt /tmp/g.txt 200 2>/tmp/e.txt >/tmp/o.txt || true
-            echo "$b build, $m, $t threads: $(grep prompt /tmp/e.txt | tail -1), whole run $(( ($(date +%s%N) - s) / 1000000 )) ms"
-          done; done; done
-          cat /tmp/o.txt
+          grep -m1 -E "CPU part" /proc/cpuinfo; ls -l /tmp/who.gguf
+          for b in phone newer; do for t in 1 2 4; do
+            echo "$b build, $(node folio-android/voices/bench/bench-who.mjs /tmp/$b/who-test /tmp/who.gguf $t)"
+          done; done

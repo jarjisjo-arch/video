@@ -3,8 +3,8 @@
 // A page's paragraphs are cut into narration and speech (the words in quotation marks). Each piece of
 // speech gets its speaker from the words around it ("said Elizabeth", "he replied", "Jane cried, …"),
 // from the conversation it is part of (when two people talk, lines without a name take turns) and from
-// the characters met so far. Lines the words don't settle are left unknown; the small on-phone model
-// can fill those in (speakers-llm.js). castVoices() then gives each character a voice.
+// the characters met so far. That is a first guess, for phones without the AI that reads whole passages and works out
+// who speaks (who.js), and until it has answered. castVoices() then gives each character a voice.
 //
 // Pure functions over plain data (no DOM): the same code runs in the app and in tests.
 
@@ -23,7 +23,7 @@ const VERBS = [
   'sang', 'roared', 'bellowed', 'grumbled', 'complained', 'chuckled', 'giggled', 'cooed', 'drawled', 'piped',
   'pursued', 'proceeded', 'interposed', 'objected', 'reasoned', 'reflected', 'mused', 'noted', 'corrected',
   'broke in', 'put in', 'cut in', 'struck in', 'chimed in', 'ejaculated', 'reiterated', 'expostulated', 'stated',
-  'whimpered', 'blurted', 'thundered', 'squeaked', 'panted', 'remonstrated', 'cried out', 'called out', 'went on',
+  'whimpered', 'blurted', 'thundered', 'squeaked', 'panted', 'remonstrated', 'cried out', 'called out', 'went on', 'wrote',
 ];
 const VERB = `(?:${VERBS.map((v) => v.replace(' ', '\\s+')).join('|')})`;
 
@@ -31,10 +31,12 @@ const TITLES_M = ['Mr', 'Sir', 'Lord', 'Captain', 'Capt', 'Colonel', 'Col', 'Maj
 const TITLES_F = ['Mrs', 'Ms', 'Miss', 'Lady', 'Madam', 'Madame', 'Mme', 'Mlle', 'Mother', 'Aunt', 'Queen', 'Princess', 'Duchess', 'Countess', 'Baroness', 'Sister', 'Mistress', 'Dame', 'Señora', 'Signora', 'Frau'];
 const TITLES_X = ['Dr', 'Doctor', 'Professor', 'Prof', 'Saint', 'St', 'Judge', 'Officer', 'Nurse'];
 const TITLE = `(?:${[...TITLES_M, ...TITLES_F, ...TITLES_X].join('|')})\\.?`;
-// a capitalised word: Elizabeth, MacNab, O’Brien, Smith-Jones (not SHOUTED words)
-const CAP = "[A-Z](?:[a-zà-ÿ]|['’][A-Z]?[a-zà-ÿ])*(?:[A-Z][a-zà-ÿ]+)*(?:-[A-Z][a-zà-ÿ]+)?(?![A-Za-zà-ÿ])";
-// a name: "Elizabeth", "Mr. Bennet", "Sir William Lucas", "the Hatter", "the March Hare"
-const NAME = `(?:${TITLE}\\s+${CAP}(?:\\s+${CAP}){0,2}|(?:the|The)\\s+${CAP}(?:\\s+${CAP})?|${CAP}(?:\\s+${CAP}){0,2})`;
+// a capitalised word: Elizabeth, Éponine, MacNab, O’Brien, Smith-Jones, Winnie-the-Pooh (not SHOUTED words)
+const CAP = "[A-ZÀ-ÖØ-Þ](?:[a-zà-ÿ]|['’][A-ZÀ-ÖØ-Þ]?[a-zà-ÿ])*(?:[A-Z][a-zà-ÿ]+)*(?:-(?:the-|de-|la-)?[A-ZÀ-ÖØ-Þ][a-zà-ÿ]+)?(?![A-Za-zÀ-ÖØ-öø-ÿ])";
+const INITIALS = '(?:(?:[A-HJ-Z]\\.\\s*){1,4})';
+const OF = '(?:(?:de|du|von|van|der|la|le|della|di|del)\\s+){1,2}'; // Catherine de Bourgh
+// a name: "Elizabeth", "Mr. Bennet", "Sir William Lucas", "Mr. E. W. B. Childers", "the Hatter", "the March Hare"
+export const NAME = `(?:${TITLE}\\s+(?:${INITIALS})?(?:${OF})?${CAP}(?:\\s+(?:${OF})?${CAP}){0,2}|(?:the|The)\\s+${CAP}(?:\\s+${CAP})?|(?:${INITIALS})?${CAP}(?:\\s+(?:${INITIALS}|${OF})?${CAP}){0,2})`;
 const PRONOUN = '(?:he|she|I|they|He|She|They)';
 const ROLE_F = 'wife|lady|daughter|sister|mother|aunt|niece|girl|woman|maid|queen|princess|duchess|mistress|governess|nurse|widow|bride|grandmother';
 const ROLE_M = 'husband|father|brother|son|uncle|nephew|boy|man|gentleman|king|prince|duke|master|servant|footman|butler|stranger|captain|doctor|soldier|grandfather';
@@ -51,7 +53,7 @@ const BEFORE = new RegExp(`${WHO}\\s+${ADVERB}(?:${VERB})(?:\\s+(?:to|at|with)\\
 // Elizabeth smiled. / She turned away. (the subject of the first sentence of the paragraph's narration)
 const BEAT = new RegExp(`^\\s*(?:(?:Then|And|But|Now|At last|At length)\\s+)?${WHO}\\s+(?!(?:${VERB})\\b)[a-z]+`);
 
-const NOT_NAMES = new Set(('The A An And But Then When Oh Yes No Well Now It He She They We You This That These Those There Here What Why How Who ' +
+export const NOT_NAMES = new Set(('The A An And But Then When Oh Yes No Well Now It He She They We You This That These Those There Here What Why How Who ' +
   'Where If So As At In On To For With By Of Not Do Does Did Is Was Were My Your His Her Our Their Its Ah Alas Indeed Pray ' +
   'Chapter CHAPTER Volume Book Part Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April ' +
   'May June July August September October November December God Heaven Heavens Lord Christmas Easter Nay Aye Ay Sure ' +
@@ -61,19 +63,65 @@ const NOT_NAMES = new Set(('The A An And But Then When Oh Yes No Well Now It He 
   'Never Always Often Soon Later Today Tomorrow Yesterday Tonight Mamma Papa Mama').split(' '));
 
 // Common given names, to guess whether a character is a man or a woman.
-const FIRST_M = new Set(('john james william george charles henry thomas edward robert richard arthur frederick albert alfred harry tom jack joe joseph ' +
-  'samuel peter paul david michael daniel matthew mark luke andrew stephen philip francis walter frank fred ernest harold ' +
-  'herbert hugh ralph roger simon victor oliver nicholas christopher anthony benjamin bob bill dick ned ted tim sam ben ' +
-  'fitzwilliam charles darcy bingley wickham collins edmund edgar heathcliff hindley linton rochester st.john ishmael ' +
-  'ahab starbuck stubb queequeg victor henry robert felix william justine ernest dorian basil sherlock watson huck jim ' +
-  'pip estella magwitch joe herbert gatsby nick tom').split(' '));
-const FIRST_F = new Set(('mary elizabeth jane anne ann anna emma margaret catherine kate kitty lydia charlotte caroline georgiana harriet ' +
-  'fanny maria julia sophia sophie susan sarah alice ellen helen eleanor marianne elinor isabella louisa lucy amelia ' +
-  'emily clara laura rose rosalind beth amy jo meg josephine martha agnes edith dorothy florence grace hannah ' +
-  'judith margaret nancy rebecca ruth victoria cathy catherine nelly bertha adele blanche jane diana estella daisy ' +
-  'jordan myrtle justine safie agatha elizabeth lizzy lizzie eliza jenny polly molly dolly hetty betsy sally peggy').split(' '));
+const FIRST_M = new Set(('adam adrian ahab alan albert alec alexander alexei alexey alfred algernon alistair allan allen alphonse ambrose amos andre ' +
+  'andrei andrew andrey andré angus anthony antoine anton antonio archibald archie aristide arkady armand arnold arthur auguste ' +
+  'augustus austin barnaby barney barry bartholomew basil ben benedict benjamin bernard bert bertie bill bingley bob boris ' +
+  'brian bruce bruno byron caleb calvin carl carlos cecil cedric charles chester christopher clarence claude clement clifford ' +
+  'clive colin collins conrad constantine cornelius cuthbert cyril cyrus damian daniel darcy darren dave david denis dennis ' +
+  'derek desmond dick diego dmitri dmitry dominic donald dorian douglas duncan dwight ebenezer eddie edgar edmund edward edwin ' +
+  'egbert eli elias elijah emil emile enoch enrico eric erik ernest eugene eustace evan ezra felix ferdinand fergus ' +
+  'fernando fitzwilliam floyd francis francois frank franz françois fred freddie freddy frederic frederick friedrich fritz ' +
+  'fyodor gabriel gareth gary gaston gatsby gavin geoffrey george georges gerald gerard gideon gilbert giles gino giovanni ' +
+  'giuseppe godfrey gordon graham greg gregory gustav gustave hamish hans harold harry harvey heathcliff hector heinrich henri ' +
+  'henry herbert herman hermann hindley hiram horace horatio howard hubert huck hugh humphrey ian ignatius igor ilya isaac ' +
+  'isaiah ishmael isidore ivan jack jacob jacques jake james jason jasper jeff jeffrey jeremiah jeremy jerome jerry jesse jim ' +
+  'jimmy joachim joe joel johann johannes john johnny jonah jonas jonathan joseph joshua josiah juan jude jules julian julius ' +
+  'justin karl keith ken kenneth kevin klaus konrad konstantin kurt lancelot larry laurence lawrence leo leon leonard ' +
+  'leopold leroy levi lewis linton lionel louis lucas lucian lucien ludwig luigi luke luther magwitch malcolm manuel marcel ' +
+  'marcus mario marius mark martin marvin matthew maurice max maxim maximilian mervyn michael michel miguel mikhail milton ' +
+  'mohammed mordecai mortimer moses murray nathan nathaniel ned neil neville newland nicholas nick nigel nikolai nikolay noah ' +
+  'norman oliver oscar oswald otto owen pablo patrick paul pavel pedro percival percy perry pete peter phil philip philippe ' +
+  'pierre piers pip porfiry queequeg quentin ralph ramon randolph raphael raymond reggie reginald reuben rex richard robert ' +
+  'rochester roderick rodion rodney rodya roger roland rolf romeo ronald ronnie ronny rory ross rowland roy rudolf rudolph ' +
+  'rufus rupert russell sam samuel sebastian septimus sergei sergey seth sherlock silas simeon simon solomon st.john stanislaus ' +
+  'stanley starbuck stefan stephen steve steven stuart stubb sylvester ted terence thaddeus theo theodore theophilus thomas tim ' +
+  'timothy tobias toby todd tom tommy tony tristan ulrich ulysses uriah vernon victor vincent virgil vladimir wallace walt ' +
+  'walter warren watson wayne wesley wickham wilbur wilfred wilfrid wilhelm william willie willy winston wolfgang zachariah ' +
+  'zachary émile').split(' '));
+const FIRST_F = new Set(('abigail ada adela adelaide adele adeline agatha agnes alexandra alice alison althea amanda amelia amy anastasia andrea ' +
+  'angela angelica angelina anita ann anna annabel annabella anne annette annie antoinette antonia arabella ariadne astrid ' +
+  'augusta aurelia avdotya barbara beatrice beatrix becky belinda bella bernadette bernice bertha bess bessie beth betsy ' +
+  'blanche brenda bridget brigid camilla candace carla carmen carol carole caroline carrie cassandra catherine cathy cecilia ' +
+  'cecily celeste celestine celia charlotte chloe christina christine cicely cindy claire clara clarissa claudia clementine ' +
+  'constance consuelo cora cordelia corinne cornelia cynthia daisy daphne deborah deirdre delia delilah della denise diana ' +
+  'dinah dolly dolores donna dora dorcas doreen doris dorothea dorothy dounia dulcie dunya edie edith edna edwina effie eileen ' +
+  'elaine eleanor eleanora elfrida elinor elise eliza elizabeth ella ellen elsa elsie elvira emilia emily emma emmeline enid ' +
+  'erica ernestine esmeralda estella estelle esther ethel etta eugenia eugenie eulalia eunice euphemia eva evangeline evelina ' +
+  'evie fannie fanny felicia fiona flora florence flossie frances francesca freda frederica frieda gabriella gabrielle ' +
+  'genevieve georgia georgiana georgina geraldine germaine gertrude gina gisela gladys glenda gloria grace greta gretchen ' +
+  'griselda guinevere gwen gwendolen gwendolyn hannah harriet hattie hedwig heidi helen helena helga henrietta hermia hermione ' +
+  'hester hetty hilda hildegarde honoria hortense ida imogen ines inez ingrid irene iris irma isabel isabella isabelle ' +
+  'jacqueline jane janet janey janice janie jeanne jeannie jemima jennifer jenny jessica jessie jill jo joan joanna jordan ' +
+  'josephine joyce juanita judith judy julia juliet juliette justina justine karen kate katerina katharine katherine kathleen ' +
+  'kathryn kathy katie katya kitty laetitia lana laura lavinia leah leila lena leonora leticia letitia lettice lettie libby ' +
+  'lila lilian lilla lillian lily linda lisa lise liza lizzie lizzy lois lola loretta lorna lorraine lottie louisa louise lucia ' +
+  'lucile lucille lucinda lucretia lucy ludmila lulu lydia mabel madeleine madeline madge magdalen magdalena maggie maisie ' +
+  'mamie mandy marcella marcia marfa margaret margarita margery margot marguerite maria marian marianna marianne marie marietta ' +
+  'marilla marilyn marina marjorie marta martha mary mathilda matilda maud maude maureen mavis maxine meg melanie melissa ' +
+  'mercedes mildred millicent millie mimi mina minerva minna minnie miranda miriam moira molly mona monica muriel myra myrtle ' +
+  'nadia nadine nance nancy nanette naomi nastasya natalia natalie natasha nell nellie nelly netta nicole nina nora noreen ' +
+  'norma octavia odette olga olivia olympia ophelia pamela patricia patsy patty paula paulina pauline peggy penelope petra ' +
+  'philippa phoebe phyllis polina polly portia priscilla pulcheria rachel ramona rebecca rhoda rita roberta robina rosa rosalie ' +
+  'rosalind rosamond rosamund rosanna rose rosemary rosie rowena roxana roxanne ruth sabina sabrina sadie safie sallie sally ' +
+  'salome samantha sandra sarah selina seraphina serena sheila shirley sibyl sidonie silvia simone sissy sonia sonya sophia ' +
+  'sophie sophy stella stephanie sue susan susanna susannah susie suzanne suzette sybil sylvia tabitha tamara tania tanya ' +
+  'teresa tess tessa thelma theodora theresa therese thomasina tilda tilly trudy una ursula valerie vanessa vera verena ' +
+  'veronica victoria virginia vivien wanda wendy wilhelmina winifred yolanda yvette yvonne zelda zenobia zoe').split(' '));
 
 const reNameish = new RegExp(`^${NAME}$`);
+/** Someone who has no name here: "the girl", "his mother". */
+export const isRole = (name) => /^(?:the|his|her|their|my|our|your) [a-z]/.test(name || '');
+export const knownFirstName = (name) => FIRST_M.has(name.toLowerCase()) || FIRST_F.has(name.toLowerCase());
 
 export function genderOf(name) {
   if (!name || name === NARRATOR) return '?';
@@ -159,6 +207,22 @@ export function splitParts(text, { open = false, singles = false } = {}) {
   return { parts, open: inQ };
 }
 
+/**
+ * Words in quotation marks that nobody says: a nickname, a title, a word being talked about (they called him the “Duke”).
+ * Speech opens its paragraph, or comes after a comma, a colon, a dash or the end of a sentence.
+ */
+export function onlyQuoted(parts, i) {
+  const raw = parts[i].text.trim();
+  const before = parts[i - 1]?.kind === 'n' ? parts[i - 1].text : '';
+  const after = parts[i + 1]?.kind === 'n' ? parts[i + 1].text : '';
+  if (!before.trim() || !/[”"’»]$/.test(raw) || /[,:;)—–-]\s*$|[.!?…]["”’)]*\s*$/.test(before)) return false;
+  const words = raw.replace(/^[“"‘«„]\s*/, '').replace(/\s*[”"’»]$/, '');
+  const n = words.split(/\s+/).length;
+  // “… the ‘duke,’ as they called him”: a comma or a full stop inside the marks that belongs to the sentence around them
+  if (/[.,]$/.test(words)) return n <= 3 && /^[a-z]/.test(words) && /^\s*(?:[a-z,;]|$)/.test(after);
+  return n <= 8 && !/[!?…—–-]$/.test(words);
+}
+
 /** Whether a book writes its dialogue in ‘single’ quotation marks (most British editions) rather than “double”. */
 export function usesSingleQuotes(paragraphs) {
   let single = 0;
@@ -177,6 +241,7 @@ export function usesSingleQuotes(paragraphs) {
 export function newContext(cast = {}) {
   return {
     open: false, // the last paragraph ended inside a quotation
+    cut: false, // and in the middle of a sentence
     openSpeaker: null, // who was speaking then
     recent: [], // speakers of the current conversation, most recent first
     lastSpeechPara: -9, // index of the last paragraph with speech
@@ -219,7 +284,7 @@ function genderFor(name, ctx) {
   return ctx.cast[name]?.g || genderOf(name);
 }
 
-const reTitle = new RegExp(`^${TITLE}\\s+`);
+export const reTitle = new RegExp(`^${TITLE}\\s+`);
 const titleOf = (n) => (reTitle.exec(n)?.[0] || '').replace(/[.\s]/g, '');
 const bareOf = (n) => n.replace(reTitle, '');
 
@@ -342,19 +407,24 @@ export function analyzePage(paragraphs, ctx) {
   const segs = [];
   let qn = 0;
   const firstOfPara = []; // [{ para, seg (index into segs), speaker, how, to (who they talk to) }] for the turns pass
-  for (const raw of paragraphs) {
+  for (const [index, raw] of paragraphs.entries()) {
     const text = raw || '';
     const para = ctx.paraIndex++;
-    const startsOpen = ctx.open;
-    const { parts, open } = splitParts(text, { open: ctx.open, singles: ctx.singles });
+    // Speech that runs on opens its next paragraph with a quotation mark again (or the paragraph was cut in two, by the
+    // end of a page for one). Otherwise a closing mark is missing: the narration after it isn't speech.
+    // (Unless it has one of its own: the rest of a speech after the verses in it.)
+    const startsOpen = ctx.open && (index === 0 || ctx.cut || /^\s*(?:[“"‘«„]|[a-z])/.test(text) || (ctx.singles ? /^[^“"‘«„]*[.!?,;…—–-]’(?!\p{L})/u : /^[^“"‘«„]*[.!?,;…—–-][”"»]/).test(text));
+    const { parts, open } = splitParts(text, { open: startsOpen, singles: ctx.singles });
     const lead = parts[0]?.kind === 'n' ? parts[0].text : ''; // narration before the first quotation
+    const mere = new Set(parts.keys()); // words in quotation marks that nobody says
+    for (const i of parts.keys()) if (parts[i].kind !== 'q' || !onlyQuoted(parts, i)) mere.delete(i);
     const found = new Map(); // part index -> { speaker, how, g }
     let prevQ = null; // the speaker of the paragraph's last quotation so far
     let prevQi = -1;
     const spokenTo = new Set(parts.filter((p) => p.kind === 'q').map((p) => addressee(p.text, ctx)).filter(Boolean));
     let to = spokenTo.size ? [...spokenTo][0] : null;
     parts.forEach((part, i) => {
-      if (part.kind !== 'q') return;
+      if (part.kind !== 'q' || mere.has(i)) return;
       const after = parts[i + 1]?.kind === 'n' ? parts[i + 1].text : '';
       const before = parts[i - 1]?.kind === 'n' ? parts[i - 1].text : '';
       let who = null;
@@ -435,7 +505,8 @@ export function analyzePage(paragraphs, ctx) {
       if (to && to !== f.speaker && !ctx.recent.includes(to)) ctx.recent = [...ctx.recent.slice(0, 1), to, ...ctx.recent.slice(1)].slice(0, 4);
     }
     parts.forEach((part, i) => {
-      if (part.kind === 'q') segs.push({ text: part.text, kind: 'q', para, q: qn++, ...found.get(i) });
+      if (mere.has(i)) segs.push({ text: part.text, kind: 'q', para, speaker: NARRATOR, how: 'quoted', g: null, q: qn++ });
+      else if (part.kind === 'q') segs.push({ text: part.text, kind: 'q', para, q: qn++, ...found.get(i) });
       else segs.push({ text: part.text, kind: 'n', para, speaker: NARRATOR, how: null, g: null, q: null });
     });
     for (const part of parts) if (part.kind === 'n') noteMentions(part.text, ctx);
@@ -454,6 +525,7 @@ export function analyzePage(paragraphs, ctx) {
       }
     }
     ctx.open = open;
+    ctx.cut = open && !/[.!?…:;—–-]["”’»)]*\s*$/.test(text);
     ctx.openSpeaker = open ? prevQ : null;
   }
   turnsBackwards(segs, firstOfPara);
@@ -601,51 +673,51 @@ export const VOICES = [
 export const voiceById = (id) => VOICES.find((v) => v.id === id) || VOICES[0];
 
 /**
- * Gives each character a voice. cast: the book's characters { name: { g, n, v? } } (v: a voice already
- * given, kept so a character always sounds the same). narrator: the narrator's voice id. Voices come from
- * the narrator's accent first, best first, men's voices for men and women's for women; the narrator's own
- * voice is kept for the narrator. Characters met most often are cast first. Returns the cast with v set.
+ * The voices characters are given, men's and women's, in the order they are given: the narrator's accent first, the best
+ * first; the narrator's own voice is the narrator's alone. { m: [ids], f: [ids] }
  */
-export function castVoices(cast, narrator) {
+export function pools(narrator) {
   const nv = voiceById(narrator);
   const order = (g) => [
     ...VOICES.filter((v) => v.g === g && v.accent === nv.accent && v.id !== nv.id),
     ...VOICES.filter((v) => v.g === g && v.accent !== nv.accent),
-  ];
-  const pools = { m: order('m'), f: order('f') };
-  const used = new Set(Object.values(cast).map((c) => c.v).filter((v) => v != null));
-  const names = Object.keys(cast).filter((n) => cast[n].v == null).sort((a, b) => (cast[b].n || 0) - (cast[a].n || 0));
+  ].map((v) => v.id);
+  return { m: order('m'), f: order('f') };
+}
 
-  for (const name of names) {
+/**
+ * Gives characters a voice. cast: the book's characters { name: { g, n, v? } } (n: how much they say, v: a voice already
+ * given, kept so a character always sounds the same). narrator: the narrator's voice id. names: the ones who need one
+ * (everybody). Characters who say most are cast first; when every voice is somebody's, the next one shares with whoever
+ * says least. Returns the cast with v set.
+ */
+export function castVoices(cast, narrator, names = Object.keys(cast)) {
+  const from = pools(narrator);
+  const used = new Map(); // voice -> how much is said with it
+  const say = (v, c) => used.set(v, (used.get(v) || 0) + 1 + (c.n || 0));
+  for (const c of Object.values(cast)) if (c.v != null) say(c.v, c);
+  const without = names.filter((n) => cast[n].v == null).sort((a, b) => (cast[b].n || 0) - (cast[a].n || 0));
+  for (const name of without) {
     const c = cast[name];
-    const g = voiceGender(c) || guessGender(name);
-    const pool = pools[g];
-    const free = pool.find((v) => !used.has(v.id));
-    // more characters than voices: share, spread over the pool
-    const pick = free || pool[(hash(name) % pool.length)];
-    c.v = pick.id;
-    used.add(pick.id);
+    const pool = from[voiceGender(c) || guessGender(name)];
+    c.v = pool.find((v) => !used.has(v)) ?? pool.reduce((a, b) => (used.get(b) < used.get(a) ? b : a));
+    say(c.v, c);
   }
   return cast;
 }
 
-/** A man's or a woman's voice for a character: from the name, or from the narration (learnGenders). */
-export const voiceGender = (c) => (c?.g === 'm' || c?.g === 'f' ? c.g : c?.lg === 'm' || c?.lg === 'f' ? c.lg : null);
+/** A voice for someone without a name ("the girl"): from the other end of the list, one not taken yet by another. */
+export function namelessVoice(narrator, g, taken) {
+  const pool = pools(narrator)[g].reverse();
+  return pool.find((v) => !taken.has(v)) ?? pool[0];
+}
+
+/** A man's or a woman's voice for a character: from the name, from the AI (ag), or from the narration (learnGenders). */
+export const voiceGender = (c) => [c?.g, c?.ag, c?.lg].find((g) => g === 'm' || g === 'f') || null;
 
 // Until the narration says, a character whose name doesn't tell gets a man's voice (most unnamed "the X"
 // characters and bare surnames in fiction are men), unless the name looks like a woman's (Maria, Juliette, Christine).
-const guessGender = (name) => (/^[A-Z][a-z]+(?:a|ette|elle|ine|een)$/.test(name) ? 'f' : 'm');
+export const guessGender = (name) => (/^[A-Z][a-z]+(?:a|ette|elle|ine|een)$/.test(name) ? 'f' : 'm');
 
-/** The voice for a line nobody could put a name to: a man's or a woman's if that is known, else one of each in turn. */
-export function unknownVoice(narrator, g, para) {
-  const nv = voiceById(narrator);
-  const pick = (gg) => VOICES.find((v) => v.g === gg && v.accent === nv.accent && v.id !== nv.id) || VOICES.find((v) => v.g === gg && v.id !== nv.id);
-  if (g === 'm' || g === 'f') return pick(g).id;
-  return pick(nv.g === 'f' ? 'm' : 'f').id;
-}
-
-function hash(s) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return Math.abs(h);
-}
+/** The voice for a line nobody could put a name to: a man's or a woman's if that is known. No main character has it. */
+export const unknownVoice = (narrator, g) => namelessVoice(narrator, g === 'm' || g === 'f' ? g : voiceById(narrator).g === 'f' ? 'm' : 'f', new Set());

@@ -15,11 +15,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 VERSION_CODE="${VERSION_CODE:-1}"
 VERSION_NAME="${VERSION_NAME:-2.${VERSION_CODE}}"
-ABI="${TEST_ABI:-arm64-v8a}" # the processor the natural voice and the speaker model are built for
+ABI="${TEST_ABI:-arm64-v8a}" # the processor the natural voice and the AI that works out who speaks are built for
 # FOLIO_SIGNING_KEY: the password of Bookden's private signing key (a GitHub Actions secret, see the end)
 
 npm ci --no-audit --no-fund
 ./copy-web.sh
+# an app that can't open, or that finds a page's paragraphs worse than before, isn't built
+node check-imports.mjs www/js
+node test/paragraphs.mjs www/js
 rm -rf android
 npx cap add android
 npx capacitor-assets generate --android \
@@ -125,17 +128,17 @@ cp "$NATIVE_DL/jniLibs/$ABI/libsherpa-onnx-jni.so" "$LIBS/"
 unzip -p "$NATIVE_DL/onnxruntime.aar" "jni/$ABI/libonnxruntime.so" > "$LIBS/libonnxruntime.so"
 python3 native/rebind-ort.py "$LIBS/libsherpa-onnx-jni.so" "$LIBS/libonnxruntime.so"
 
-# The small model that works out who is speaking (for a voice per character): llama.cpp, as the
-# llama-cpp-python 0.3.38 source package carries it, built here with a small bridge (native/llm).
+# The AI that works out who is speaking (for a voice per character): llama.cpp, as the llama-cpp-python 0.3.38
+# source package carries it, built here with the engine around it (native/who).
 fetch "https://files.pythonhosted.org/packages/source/l/llama-cpp-python/llama_cpp_python-0.3.38.tar.gz" \
   0570c9736b5e2a239b651da18687238eeba7fc2369dcdfd8cbb009dc1321e23f "$NATIVE_DL/llama-cpp-python.tar.gz"
 tar xzf "$NATIVE_DL/llama-cpp-python.tar.gz" -C "$NATIVE_DL" llama_cpp_python-0.3.38/vendor/llama.cpp
-mkdir -p android/app/src/main/cpp android/app/src/main/java/com/bookden/llm
+mkdir -p android/app/src/main/cpp android/app/src/main/java/com/bookden/who
 mv "$NATIVE_DL/llama_cpp_python-0.3.38/vendor/llama.cpp" android/app/src/main/cpp/llama.cpp
 # the source package keeps a pointer to a git folder it doesn't include; without it the build stops asking git
 rm -f android/app/src/main/cpp/llama.cpp/.git
-cp native/llm/CMakeLists.txt native/llm/llm-core.h native/llm/llm-core.cpp native/llm/llm-jni.cpp android/app/src/main/cpp/
-cp native/llm/java/com/bookden/llm/LocalLlm.java android/app/src/main/java/com/bookden/llm/
+cp native/who/CMakeLists.txt native/who/who-core.h native/who/who-core.cpp native/who/who-jni.cpp android/app/src/main/cpp/
+cp native/who/java/com/bookden/who/WhoSpeaks.java android/app/src/main/java/com/bookden/who/
 rm -rf "$NATIVE_DL"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 NDK_VERSION=$(ls "$SDK/ndk" 2>/dev/null | sort -V | tail -1)
@@ -261,10 +264,10 @@ BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -
 "$BT/apksigner" verify --verbose --print-certs --min-sdk-version 18 ../Bookden.apk | tee verify.txt
 grep -q "v1 scheme (JAR signing): true" verify.txt
 grep -q "v2 scheme (APK Signature Scheme v2): true" verify.txt
-# the natural voice's engine and the small model's bridge are in it (64-bit ARM)
+# the engines of the natural voice and of the AI that works out who speaks are in it (64-bit ARM)
 unzip -l ../Bookden.apk | grep -q "lib/arm64-v8a/libsherpa-onnx-jni.so"
 unzip -l ../Bookden.apk | grep -q "lib/arm64-v8a/libonnxruntime.so"
-unzip -l ../Bookden.apk | grep -q "lib/arm64-v8a/libbookden-llm.so"
+unzip -l ../Bookden.apk | grep -q "lib/arm64-v8a/libbookden-who.so"
 # the right key: its certificate fingerprint (the same SHA-1/SHA-256 Google Cloud and Play know)
 grep -qi "SHA-256 digest: 4ae6e1b2c46c424dc4788ee4da5504fc4dc0140a6b3e57148703c9dd1376cd8e" verify.txt
 

@@ -9,6 +9,7 @@ import android.media.AudioTrack;
 import android.media.PlaybackParams;
 import android.os.Build;
 import android.os.Process;
+import android.os.SystemClock;
 import com.k2fsa.sherpa.onnx.GeneratedAudio;
 import com.k2fsa.sherpa.onnx.OfflineTts;
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig;
@@ -171,7 +172,7 @@ final class NaturalVoice {
     private static final int PLACE_EVERY = 2000; // ms between two reports of how far a line has got (At)
 
     private final Context context;
-    // makes lines into sound, one at a time; while it has any to make, the speaker model waits (SpeakerModel.hold)
+    // makes lines into sound, one at a time; while it has any to make, the AI doesn't begin on a passage (SpeakerModel.hold)
     private final LinkedBlockingDeque<Runnable> toMake = new LinkedBlockingDeque<>();
     private final ThreadPoolExecutor maker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, toMake, (r) -> new Thread(r, "bookden-voice-make")) {
         @Override
@@ -301,6 +302,16 @@ final class NaturalVoice {
         }
     }
 
+    /** A line that somebody else says after all: it isn't made in this voice, unless it has been already. */
+    void drop(String id, float speed) {
+        synchronized (ready) {
+            Future<Clip> f = ready.get(id + "@" + speed);
+            if (f == null || !toMake.remove(f)) return;
+            f.cancel(false);
+            ready.remove(id + "@" + speed);
+        }
+    }
+
     // The sound of the line to be heard now. If it has still to be made, it goes before the lines made ahead and the chapters.
     private Future<Clip> take(Line l) {
         synchronized (ready) {
@@ -353,6 +364,7 @@ final class NaturalVoice {
         ensureLoaded(accent);
         OfflineTts t = tts;
         long t0 = System.nanoTime();
+        long w0 = SystemClock.currentThreadTimeMillis();
         int voice = Math.max(0, Math.min(speakers > 0 ? speakers - 1 : 0, sid));
         float rate = Math.max(0.5f, Math.min(2.0f, speed));
         List<float[]> parts = new ArrayList<>();
@@ -371,7 +383,8 @@ final class NaturalVoice {
             at += s.length;
         }
         long ms = (System.nanoTime() - t0) / 1000000;
-        Phone.noteVoice(context, ms, total * 1000L / RATE);
+        // (this thread works all along: far more time than that is time the phone kept Bookden asleep)
+        if (ms < 4 * (SystemClock.currentThreadTimeMillis() - w0) + 2000) Phone.noteVoice(context, ms, total * 1000L / RATE);
         return Clip.of(out, ms);
     }
 

@@ -150,17 +150,29 @@ export function cleanAuthor(a) {
   return s;
 }
 
+// A full stop that doesn't end the sentence: “Mr. Darcy”, “J. R. R. Tolkien” (but “It is I. He knew it.”)
+const TITLE = /(?:^|[^\p{L}\p{N}])(?:Mr|Mrs|Ms|Mx|Messrs|Mme|Mlle|Dr|Prof|St|Ste|Sr|Sra|Srta|Sig|Rev|Hon|Fr|Capt|Col|Gen|Lt|Lieut|Sgt|Maj|Cmdr|Adm|Gov|Sen|Rep|Pres|Supt|Insp|vs)\. $/u;
+const INITIAL = /(?:^|[^\p{L}\p{N}])(?:(?!I)\p{Lu}|\p{Lu}(?:\. ?\p{Lu})+)\. $/u;
+const STARTS = /^(?:[“"‘'(]|(?:I|It|He|She|We|You|They|The|Then|This|That|There|And|But|So|If|In|On|At|As|For|When|What|Who|Why|How|Now|No|Yes|Not|My|His|Her|Our|Their|A|An)[\s,])/;
+
 // Split text into sentences for read-aloud.
 export function splitSentences(text) {
   const t = (text || '').replace(/\s+/g, ' ').trim();
   if (!t) return [];
+  let parts = null;
   if (globalThis.Intl?.Segmenter) {
     try {
-      const seg = new Intl.Segmenter(undefined, { granularity: 'sentence' });
-      return [...seg.segment(t)].map((s) => s.segment.trim()).filter(Boolean);
+      parts = [...new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(t)].map((s) => s.segment);
     } catch { /* fall through */ }
   }
-  return (t.match(/[^.!?…]+[.!?…]+["”’)\]]*\s*|[^.!?…]+$/g) || [t]).map((s) => s.trim()).filter(Boolean);
+  parts ||= t.match(/[^.!?…]+[.!?…]+["”’)\]]*\s*|[^.!?…]+$/g) || [t];
+  const out = [];
+  for (const s of parts) {
+    const last = out[out.length - 1];
+    if (last && (TITLE.test(last) || (INITIAL.test(last) && !STARTS.test(s)))) out[out.length - 1] += s;
+    else out.push(s);
+  }
+  return out.map((s) => s.trim()).filter(Boolean);
 }
 
 // Break long sentences so speech engines don't stall on them.

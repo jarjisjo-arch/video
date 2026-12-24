@@ -86,10 +86,10 @@ await test('Preparing a chapter', async (app) => {
   const ch = c.chapters.find((x) => x.chapter === 'p4-6');
   const has = await app.chapter(id, 'p4-6');
   expect(ch?.state === 'ready' && has.lines === ch.count && !has.without, `the whole chapter is there: ${has.lines} lines, ${has.without} of them without sound (${has.sounds} different sounds, ${has.voices} voices)`);
-  log(`  ${Math.round(ch.audioMs / 1000)} s of speech, ${(ch.bytes / 1e6).toFixed(1)} MB (${(ch.bytes / 1e6 / (ch.audioMs / 60000)).toFixed(2)} MB a minute); ${c.work?.toFixed(2)} s of work for a second of speech; a question to the model takes ${Math.round(c.askMs / 1000 * 10) / 10} s for 1000 letters and ${Math.round(c.lineMs)} ms a line`);
+  log(`  ${Math.round(ch.audioMs / 1000)} s of speech, ${(ch.bytes / 1e6).toFixed(1)} MB (${(ch.bytes / 1e6 / (ch.audioMs / 60000)).toFixed(2)} MB a minute); ${c.work?.toFixed(2)} s of work for a second of speech; the AI reads 1000 letters in ${(c.readMs / 1000).toFixed(1)} s`);
   expect(ch.bytes / (ch.audioMs / 60000) < 0.9e6, 'kept small (AAC)');
-  if (PACKS.includes('speakers')) expect(ch.settled, 'the speaker model has settled who speaks');
-  log(`  who speaks: ${Object.entries(has.who.reduce((o, w) => { o[w || 'the narrator, or nobody named'] = (o[w || 'the narrator, or nobody named'] || 0) + 1; return o; }, {})).map(([w, n]) => `${w} ${n}`).join(', ')}; ${has.named} settled by the model`);
+  if (PACKS.includes('who')) expect(ch.settled, 'the AI has worked out who speaks');
+  log(`  who speaks: ${Object.entries(has.who.reduce((o, w) => { o[w || 'the narrator, or nobody named'] = (o[w || 'the narrator, or nobody named'] || 0) + 1; return o; }, {})).map(([w, n]) => `${w} ${n}`).join(', ')}; ${has.named} settled by the AI`);
   await app.goPage(4);
   await app.more('Read aloud');
   const t = await app.run(() => Date.now());

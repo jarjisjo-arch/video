@@ -27,7 +27,7 @@ jobs:
         abi: [x86_64, arm64-v8a]
     name: build for ${{ matrix.abi }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       # the same app isn't built twice (when only the test has changed)
@@ -60,13 +60,25 @@ jobs:
           TEST_ABI: ${{ matrix.abi }}
           VERSION_CODE: ${{ github.run_number }}
         run: ./build-android.sh
+      # the phones download the AI from the release, where bookden-voices.yml may still be putting it for this same push
+      - if: matrix.abi == 'arm64-v8a'
+        name: Wait for the AI's download
+        run: |
+          want=$(python3 -c "import json; print(json.load(open('folio-android/voices/packs.json'))['who']['version'])")
+          for i in $(seq 120); do
+            have=$(curl -fsSL --max-time 20 "https://github.com/$GITHUB_REPOSITORY/releases/download/bookden-voices/manifest.json" | python3 -c "import json, sys; print(json.load(sys.stdin)['packs'].get('who', {}).get('version', '-'))" || echo '?')
+            if [ "$have" = "$want" ]; then echo "$want is there"; exit 0; fi
+            sleep 30
+          done
+          echo "::error::the release has $have, not $want: see the run of bookden-voices.yml"
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: Bookden-test-${{ matrix.abi }}
           path: folio-android/Bookden-test.apk
           retention-days: 3
 
-  # an emulated phone, without the speaker model (see folio-android/test/emulator.sh)
+  # an emulated phone, without the AI that works out who speaks (see folio-android/test/emulator.sh)
   phone:
     needs: build
     strategy:
@@ -116,7 +128,7 @@ jobs:
             folio-android/test/emulator.log
           retention-days: 7
 
-  # the ARM build on a real ARM processor, as phones have, with the speaker model (Android in a container: no emulator)
+  # the ARM build on a real ARM processor, as phones have, with the AI that works out who speaks (Android in a container: no emulator)
   arm:
     needs: build
     strategy:

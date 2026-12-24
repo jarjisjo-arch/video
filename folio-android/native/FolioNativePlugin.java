@@ -80,7 +80,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.json.JSONObject;
-import com.bookden.llm.LocalLlm;
+import com.bookden.who.WhoSpeaks;
 
 /**
  * What Bookden needs from Android that a web page can't do inside an app: read aloud with the
@@ -89,7 +89,7 @@ import com.bookden.llm.LocalLlm;
  * before their reading streak ends, translate passages on the phone, and get the reader's
  * permission to keep Bookden's backup in their Google Drive, and read aloud with the natural
  * voice (Kokoro, on the phone) with a voice for each character, which a small on-phone model
- * helps to tell apart (see NaturalVoice, VoicePacks and com.bookden.llm.LocalLlm).
+ * helps to tell apart (see NaturalVoice, VoicePacks and com.bookden.who.WhoSpeaks).
  * Called from folio/js/native.js.
  */
 @CapacitorPlugin(
@@ -316,7 +316,7 @@ public class FolioNativePlugin extends Plugin {
         boolean working = ChapterWorker.get(getContext()).running();
         NaturalVoice v = NaturalVoice.ifMade();
         if (v != null) v.quiet(working);
-        if (!working) llmWork.execute(() -> SpeakerModel.get(getContext()).unload());
+        if (!working) whoWork.execute(() -> SpeakerModel.get(getContext()).unload());
         if (tts != null) {
             tts.stop();
             tts.shutdown();
@@ -936,7 +936,7 @@ public class FolioNativePlugin extends Plugin {
         else clearCachedToken(token, revoke);
     }
 
-    // ---- natural voice: Kokoro on the phone, and a small model that tells who is speaking -------------
+    // ---- natural voice: Kokoro on the phone, and an AI that works out who speaks ----------------------
 
     /** A book is open in the reader: the voice stays loaded. */
     static volatile boolean readerOpen;
@@ -955,10 +955,10 @@ public class FolioNativePlugin extends Plugin {
     private boolean listening; // to the voice, the chapters and the player
     private final ExecutorService voiceWork = Executors.newCachedThreadPool();
     // the model works in the background, behind the voice (whose sentences must be ready in time)
-    private final ExecutorService llmWork = Executors.newSingleThreadExecutor((r) -> new Thread(() -> {
+    private final ExecutorService whoWork = Executors.newSingleThreadExecutor((r) -> new Thread(() -> {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
         r.run();
-    }, "bookden-llm"));
+    }, "bookden-who"));
 
     @Override
     protected void handleOnResume() {
@@ -1008,16 +1008,16 @@ public class FolioNativePlugin extends Plugin {
         return c.getMessage() != null ? c.getMessage() : c.toString();
     }
 
-    /** What this phone can do: { engine, llm, cores, memory (bytes), free (bytes) }. */
+    /** What this phone can do: { engine, who, cores, memory (bytes), free (bytes) }. */
     @PluginMethod
     public void voiceInfo(PluginCall call) {
         voiceWork.execute(() -> {
             JSObject r = new JSObject();
             r.put("engine", NaturalVoice.available());
             if (!NaturalVoice.available()) r.put("engineError", NaturalVoice.LIBRARY_ERROR);
-            boolean llmOk = LocalLlm.available();
-            r.put("llm", llmOk);
-            if (!llmOk) r.put("llmError", LocalLlm.error());
+            boolean whoOk = WhoSpeaks.available();
+            r.put("who", whoOk);
+            if (!whoOk) r.put("whoError", WhoSpeaks.error());
             r.put("cores", Runtime.getRuntime().availableProcessors());
             r.put("threads", Phone.workThreads());
             r.put("work", Phone.voiceWork(getContext()));
@@ -1060,6 +1060,8 @@ public class FolioNativePlugin extends Plugin {
         }
     }
 
+    private boolean hadModel; // the AI that works out who speaks was on the phone at the last look
+
     /** { <pack>: { state, version, done, total, bytes, reason } } for the packs described in `packs`. */
     @PluginMethod
     public void voicePackStatus(PluginCall call) {
@@ -1074,6 +1076,9 @@ public class FolioNativePlugin extends Plugin {
                         d.optString("sha256", ""), d.optString("kind", "zip"), d.optString("file", ""))));
                 }
                 call.resolve(r);
+                boolean has = SpeakerModel.get(getContext()).installed();
+                if (has && !hadModel) chaptersGo(ChapterWorker.get(getContext())); // chapters that waited for it
+                hadModel = has;
             } catch (Exception e) {
                 call.reject("Couldn't check the downloads: " + why(e));
             }
@@ -1106,6 +1111,7 @@ public class FolioNativePlugin extends Plugin {
                 else voice().unload();
                 VoicePacks.delete(getContext(), pack);
                 call.resolve();
+                chaptersGo(ChapterWorker.get(getContext())); // on with what doesn't need it
             } catch (Exception e) {
                 call.reject(why(e));
             }
@@ -1140,7 +1146,11 @@ public class FolioNativePlugin extends Plugin {
         try {
             JSArray items = call.getArray("items", new JSArray());
             List<NaturalVoice.Line> list = new ArrayList<>();
-            for (int i = 0; i < items.length(); i++) list.add(line(items.getJSONObject(i)));
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject o = items.getJSONObject(i);
+                list.add(line(o));
+                if (o.has("was")) voice().drop(o.getString("was"), (float) o.optDouble("speed", 1));
+            }
             voice().prepare(list);
             call.resolve();
         } catch (Exception e) {
@@ -1200,39 +1210,19 @@ public class FolioNativePlugin extends Plugin {
         call.resolve();
     }
 
-    /** Loads the speaker model. */
+    /**
+     * Has the AI read a passage of a chapter, for who says its lines: { book, chapter, key, request }. Resolves
+     * { answer }, from before when it has read the passage already (see SpeakerModel.read).
+     */
     @PluginMethod
-    public void llmLoad(PluginCall call) {
-        llmWork.execute(() -> {
+    public void whoRead(PluginCall call) {
+        final String key = call.getString("key", "");
+        final String request = call.getString("request", "");
+        whoWork.execute(() -> {
             try {
-                long t0 = System.currentTimeMillis();
-                SpeakerModel.get(getContext()).load();
+                ChapterStore store = ChapterStore.get(getContext(), call.getString("book", ""), call.getString("chapter", ""));
                 JSObject r = new JSObject();
-                r.put("loadMs", System.currentTimeMillis() - t0);
-                call.resolve(r);
-            } catch (Throwable e) {
-                String w = why(e);
-                if ("cancelled".equals(w)) call.reject(w, "cancelled");
-                else call.reject("Couldn't load the model: " + w, "load");
-            }
-        });
-    }
-
-    /** Continues a prompt: { prompt, grammar, maxTokens }. Resolves { text, promptTokens, madeTokens, promptMs, madeMs }. */
-    @PluginMethod
-    public void llmRun(PluginCall call) {
-        final String prompt = call.getString("prompt", "");
-        final String grammar = call.getString("grammar", "");
-        final int max = call.getInt("maxTokens", 256);
-        llmWork.execute(() -> {
-            try {
-                SpeakerModel.Answer a = SpeakerModel.get(getContext()).run(prompt, grammar, max, 2, null);
-                JSObject r = new JSObject();
-                r.put("text", a.text);
-                r.put("promptTokens", a.promptTokens);
-                r.put("madeTokens", a.madeTokens);
-                r.put("promptMs", a.promptMs);
-                r.put("madeMs", a.madeMs);
+                r.put("answer", SpeakerModel.get(getContext()).read(store, key, request, null));
                 call.resolve(r);
             } catch (Throwable e) {
                 String w = why(e);
@@ -1241,15 +1231,62 @@ public class FolioNativePlugin extends Plugin {
         });
     }
 
+    /** What the AI answered before for passages of a chapter: { book, chapter, keys } -> { answers: { key: answer } }. */
     @PluginMethod
-    public void llmCancel(PluginCall call) {
+    public void whoKept(PluginCall call) {
+        voiceWork.execute(() -> {
+            try {
+                ChapterStore store = ChapterStore.get(getContext(), call.getString("book", ""), call.getString("chapter", ""));
+                JSObject r = new JSObject();
+                r.put("answers", SpeakerModel.answers(store, call.getArray("keys", new JSArray())));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject(why(e));
+            }
+        });
+    }
+
+    /**
+     * Who says each line of a chapter, from the answers for its passages, and a voice for whoever speaks: { request (see
+     * bookden_who_decide), narrator, pools, cast, nameless } -> { decision, cast: the ones who speak, nameless }. See
+     * ChapterWorker.voices, which does the same for a chapter prepared in the background.
+     */
+    @PluginMethod
+    public void whoDecide(PluginCall call) {
+        voiceWork.execute(() -> {
+            try {
+                String request = call.getString("request", "{}");
+                org.json.JSONArray people = new JSONObject(request).getJSONArray("people");
+                JSONObject decision = new JSONObject(WhoSpeaks.decide(request));
+                JSONObject cast = call.getObject("cast", new JSObject());
+                JSONObject nameless = call.getObject("nameless", new JSObject());
+                ChapterWorker.voices(people, decision, call.getObject("pools"), call.getInt("narrator", 3), cast, nameless);
+                JSONObject speak = new JSONObject();
+                for (int i = 0; i < decision.getJSONArray("who").length(); i++) {
+                    int p = decision.getJSONArray("who").getInt(i);
+                    String name = p < 0 ? "" : people.getJSONObject(p).getString("n");
+                    if (cast.has(name)) speak.put(name, cast.get(name));
+                }
+                JSObject r = new JSObject();
+                r.put("decision", decision);
+                r.put("cast", speak);
+                r.put("nameless", nameless);
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject(why(e));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void whoCancel(PluginCall call) {
         if (!ChapterWorker.get(getContext()).running()) SpeakerModel.get(getContext()).cancel();
         call.resolve();
     }
 
     @PluginMethod
-    public void llmUnload(PluginCall call) {
-        llmWork.execute(() -> {
+    public void whoUnload(PluginCall call) {
+        whoWork.execute(() -> {
             if (!ChapterWorker.get(getContext()).running()) SpeakerModel.get(getContext()).unload();
             call.resolve();
         });
@@ -1308,10 +1345,20 @@ public class FolioNativePlugin extends Plugin {
             JSONObject plan = st.read("plan.json");
             JSONObject lines = st.read("lines.json");
             if (plan != null && lines != null) {
-                plan.remove("asks"); // long, and no use to the reader
+                plan.remove("who"); // long, and no use to the reader
                 r.put("plan", plan);
                 r.put("lines", lines);
             }
+            return r;
+        });
+    }
+
+    /** A book's characters and their voices, for the page and the phone alike: { book, cast } -> { cast }. See ChapterWorker.cast. */
+    @PluginMethod
+    public void chapterCast(PluginCall call) {
+        chapters(call, (w) -> {
+            JSObject r = new JSObject();
+            r.put("cast", w.cast(call.getString("book", ""), call.getObject("cast")));
             return r;
         });
     }

@@ -297,8 +297,14 @@ export class Speaker {
       this.index++;
       this._speak();
     });
-    // Only then the next lines, made into sound while this one is heard (from the next page near the end of this one):
-    // the phone makes one line at a time, in the order they are asked for, and this one is waited for.
+    // Only then the next lines, made into sound while this one is heard: the phone makes one line at a time, in the order
+    // they are asked for, and this one is waited for.
+    this._prepareNext(token);
+  }
+
+  // The next lines, from the next page near the end of this one.
+  _prepareNext(token) {
+    const { engine, rate } = this;
     const next = this.queue.slice(this.index + 1, this.index + 1 + AHEAD);
     engine.prepare(next, rate);
     if (next.length < AHEAD) {
@@ -306,6 +312,11 @@ export class Speaker {
         if (token === this.token && this.engine === engine) engine.prepare(lines.slice(0, AHEAD - next.length), rate);
       }, () => {});
     }
+  }
+
+  /** The next lines may have other voices now (the AI has read on): they are made anew while this one is heard. */
+  voicesChanged() {
+    if (this.status === 'playing' && this.natural && this.engine) this._prepareNext(this.token);
   }
 
   // The word a line has come to. Told now and then, so that little is lost if Bookden is closed in the middle of a line.
@@ -410,6 +421,7 @@ export class Speaker {
       who: (this.engine && this.engine.who?.(this.queue[this.index])) || '',
       natural: !!this.engine,
       preparing: !!this.preparing && this.status === 'playing',
+      asking: !!this.engine?.asking, // that is, the AI is working out who says the line
       index: this.index,
       count: this.queue.length,
       sleepAt: this.sleepAt,

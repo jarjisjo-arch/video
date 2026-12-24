@@ -1,4 +1,4 @@
-package com.bookden.llm;
+package com.bookden.who;
 
 import android.os.Build;
 import java.io.BufferedReader;
@@ -7,24 +7,24 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * Bookden's small on-phone language model (llama.cpp running a Qwen model the reader downloads), used to
- * work out who is speaking each line of dialogue. Built for 64-bit ARM phones with the dot-product and
- * half-precision instructions (most phones from 2018 on); on others it reports itself unavailable instead
- * of loading code the processor can't run.
+ * The AI that works out who says each line of a story, on the phone: ModernBookNLP's model, which the reader downloads,
+ * run by llama.cpp (native/who/who-core.cpp). Built for 64-bit ARM phones with the dot-product and half-precision
+ * instructions (most phones from 2018 on); on others it reports itself unavailable instead of loading code the
+ * processor can't run.
  */
-public final class LocalLlm {
+public final class WhoSpeaks {
 
     private static boolean tried;
     private static String libraryError;
 
-    /** True when this phone can run the model (and its code loaded). */
+    /** True when this phone can run it (and its code loaded). */
     public static synchronized boolean available() {
         if (!tried) {
             tried = true;
             if (!cpuSupported()) libraryError = "cpu";
             else {
                 try {
-                    System.loadLibrary("bookden-llm");
+                    System.loadLibrary("bookden-who");
                 } catch (Throwable e) {
                     libraryError = String.valueOf(e);
                 }
@@ -59,48 +59,48 @@ public final class LocalLlm {
 
     private volatile long handle;
 
-    public synchronized void load(String path, int nCtx, int nThreads) {
+    public synchronized void load(String path, int nThreads) {
         if (!available()) throw new IllegalStateException("This phone can't run the model");
         unload();
-        handle = nativeLoad(path.getBytes(StandardCharsets.UTF_8), nCtx, nThreads);
+        handle = nativeLoad(path.getBytes(StandardCharsets.UTF_8), nThreads);
     }
 
     public boolean loaded() {
         return handle != 0;
     }
 
-    /** Continues the prompt; stats gets { prompt tokens, made tokens, prompt ms, making ms }. */
-    public synchronized String run(String prompt, String grammar, int maxTokens, long[] stats) {
+    /** Reads one passage (see bookden_who_read in who-core.h). stats gets { tokens, ms }. */
+    public synchronized String read(String request, long[] stats) {
         if (handle == 0) throw new IllegalStateException("The model isn't loaded");
-        byte[] out = nativeRun(handle, prompt.getBytes(StandardCharsets.UTF_8), grammar == null ? null : grammar.getBytes(StandardCharsets.UTF_8), maxTokens, stats);
+        byte[] out = nativeRead(handle, request.getBytes(StandardCharsets.UTF_8), stats);
         return out == null ? "" : new String(out, StandardCharsets.UTF_8);
     }
 
-    /** Stops a run in progress (from any thread). */
+    /** Who says each piece of speech, from the answers for a chapter's passages (bookden_who_decide). Needs no model. */
+    public static String decide(String request) {
+        if (!available()) throw new IllegalStateException("This phone can't run the model");
+        byte[] out = nativeDecide(request.getBytes(StandardCharsets.UTF_8));
+        return out == null ? "" : new String(out, StandardCharsets.UTF_8);
+    }
+
+    // freeing waits for these: they may come from another thread
+    private final Object use = new Object();
+
+    /** Stops a reading in progress (from any thread). */
     public void cancel() {
         synchronized (use) {
             if (handle != 0) nativeCancel(handle);
         }
     }
 
-    /** Forgets an earlier cancel(); one that comes after this stops the next run, even before it has begun. */
+    /** Forgets an earlier cancel(); one that comes after this stops the next reading, even before it has begun. */
     public void arm() {
         synchronized (use) {
             if (handle != 0) nativeArm(handle);
         }
     }
 
-    // freeing waits for these: they may come from another thread
-    private final Object use = new Object();
-
-    /** Makes a run wait between its steps (or go on), from any thread. */
-    public void hold(boolean on) {
-        synchronized (use) {
-            if (handle != 0) nativeHold(handle, on);
-        }
-    }
-
-    /** How many of the phone's cores the next run uses. */
+    /** How many of the phone's cores the next reading uses. */
     public synchronized void threads(int n) {
         if (handle != 0) nativeThreads(handle, n);
     }
@@ -113,15 +113,15 @@ public final class LocalLlm {
         }
     }
 
-    private static native long nativeLoad(byte[] path, int nCtx, int nThreads);
+    private static native long nativeLoad(byte[] path, int nThreads);
 
-    private static native byte[] nativeRun(long handle, byte[] prompt, byte[] grammar, int maxTokens, long[] stats);
+    private static native byte[] nativeRead(long handle, byte[] request, long[] stats);
+
+    private static native byte[] nativeDecide(byte[] request);
 
     private static native void nativeCancel(long handle);
 
     private static native void nativeArm(long handle);
-
-    private static native void nativeHold(long handle, boolean on);
 
     private static native void nativeThreads(long handle, int n);
 

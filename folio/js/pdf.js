@@ -1208,6 +1208,7 @@ export function textDirection(str) {
 const DIGITS = /[\d\u0660-\u0669\u06F0-\u06F9]+/g;
 const PAGE_NUMBER = /^(?:page|p\.|\u0635\u0641\u062D\u0629|\u0635)?\s*[-\u2013\u2014(\s]*[\d\u0660-\u0669\u06F0-\u06F9ivxlc]{1,5}[-\u2013\u2014)\s]*$/i;
 const TERMINAL = /[.!?:"\u201D\u2019)\]\u00BB\u00AB\u061F\u06D4\u2026]$/;
+const SHORT = /(?:^|[\s(\u201C\u2018"'])(?:Mr|Mrs|Ms|Dr|St|Mme|Mlle|Messrs|Prof|Capt|Col|Gen|Lt|Sgt|Rev|Hon|\p{Lu})\.$/u; // "Mr." ends no sentence
 const MARKS = /\s+(?=[\u064B-\u065F\u0670\u06D6-\u06ED])/g; // a vowel mark belongs to the letter before it
 // Text that is only vowel marks or accents (drawn above or below a line, but part of it).
 // Tatweel (ـ, which stretches Arabic words to justify lines) counts with them.
@@ -1218,12 +1219,16 @@ const NUMBER = /^[\divxlc\u0660-\u0669\u06F0-\u06F9]{1,5}$/i;
 const TOC_ENTRY = / \u2026 [\divxlc\u0660-\u0669\u06F0-\u06F9]{1,5}$/i;
 
 // A contents line: "Title ........ 12" becomes "Title … 12", the page number last
-// whichever side of the dots it was drawn on.
+// whichever side of the dots it was drawn on. (A few dots in a sentence are only a pause: "at table.... But I".)
 function tidyLeader(t) {
   const m = LEADER.exec(t);
   if (!m) return t;
   const before = t.slice(0, m.index).trim().split(/\s+/).filter(Boolean);
   const after = t.slice(m.index + m[0].length).trim().split(/\s+/).filter(Boolean);
+  if (m[0].replace(/\s/g, '').length < 7) {
+    const [title, page] = after.length === 1 ? [before, after[0]] : [after, before.length === 1 ? before[0] : ''];
+    if (!title.length || !/^(?:[\d\u0660-\u0669\u06F0-\u06F9]{1,5}|[ivxlc]{1,7})$/.test(page)) return t;
+  }
   let num = '';
   if (after.length && NUMBER.test(after[0])) num = after.shift();
   else if (before.length && NUMBER.test(before[before.length - 1])) num = before.pop();
@@ -1430,11 +1435,35 @@ export function buildParagraphs(items, view, { lines = textLines(items), drop = 
     const g = clean[i - 1].y - clean[i].y;
     if (g > 0 && g < body * 3) gaps.push(g);
   }
-  const lineGap = median(gaps) || body * 1.3;
-  const xs = clean.map((l) => l.x).sort((p, q) => p - q);
-  const left = xs[Math.floor(xs.length * 0.15)] ?? xs[0];
-  const ends = clean.map((l) => l.endX).sort((p, q) => p - q);
-  const right = ends[Math.floor(ends.length * 0.85)] ?? ends[ends.length - 1];
+  // The distance from line to line: the smallest one that is common on the page, for on a page of short talk most are the
+  // wider ones between paragraphs. (Lines read from a picture don't stand so exactly: there it is the middle one.)
+  gaps.sort((p, q) => p - q);
+  const near = (g) => gaps.filter((x) => Math.abs(x - g) <= g * 0.025).length;
+  const exact = gaps.find((g) => g > body * 0.9 && near(g) >= Math.max(3, gaps.length * 0.15));
+  const lineGap = exact || median(gaps) || body * 1.3;
+  // Where lines start and end, for text that runs from the left and, mirrored, from the right
+  const edges = {};
+  const edgesOf = (rtl) => (edges[rtl] ||= (() => {
+    const at = (L) => (rtl ? -L.endX : L.x);
+    const to = (L) => (rtl ? -L.x : L.endX);
+    const starts = clean.map(at).sort((p, q) => p - q);
+    const ends = clean.map(to).sort((p, q) => p - q);
+    const usual = starts[Math.floor(starts.length * 0.15)] ?? starts[0];
+    // (where nearly every line is a paragraph of its own, the margin is where only a few of them start)
+    const first = starts.find((x) => x < usual && starts.filter((o) => Math.abs(o - x) < body * 0.3).length >= Math.max(2, starts.length * 0.04)) ?? usual;
+    return { at, to, lefts: [...new Set([usual, first])], right: ends[Math.floor(ends.length * 0.85)] ?? ends[ends.length - 1] };
+  })());
+  // Two lines in a row that are both indented: two paragraphs of a line each, unless a passage is set in as a whole, which
+  // shows by a sentence that goes on from one of its lines to the next.
+  const setIn = (i, at) => {
+    const same = (k) => Math.abs(at(clean[k]) - at(clean[i])) < body * 0.3;
+    let a = i;
+    let b = i;
+    while (a > 0 && same(a - 1)) a--;
+    while (b < clean.length - 1 && same(b + 1)) b++;
+    for (let k = a; k < b; k++) if (!TERMINAL.test(clean[k].text)) return true;
+    return false;
+  };
   const [, y0, , y1] = view || [0, 0, 612, 792];
   const h = Math.abs(y1 - y0) || 792;
   const bottom = Math.min(y0, y1);
@@ -1451,6 +1480,7 @@ export function buildParagraphs(items, view, { lines = textLines(items), drop = 
 
   const paras = [];
   let p = null;
+  let begun = -1; // the line p begins with
   let dir = '';
   for (let i = 0; i < clean.length; i++) {
     const L = clean[i];
@@ -1459,19 +1489,20 @@ export function buildParagraphs(items, view, { lines = textLines(items), drop = 
     if (inMargin && L.text.length < 60) continue; // running heads and page numbers
     if (PAGE_NUMBER.test(L.text) && (i === 0 || i === clean.length - 1)) continue;
     const heading = L.size > body * 1.22 && L.text.length < 140;
-    const rtl = (L.dir || dir) === 'rtl';
     let brk = !p;
     if (p && prev) {
       const gap = prev.y - L.y;
-      if (gap > lineGap * 1.55 || gap < -body) brk = true;
-      if (rtl) {
-        // the same rules, mirrored: indents and short last lines are on the other side
-        if (right - L.endX > body * 0.8 && Math.abs(right - prev.endX) < body * 0.6 && !heading) brk = true;
-        if (prev.x > left + body * 5 && TERMINAL.test(prev.text)) brk = true;
-      } else {
-        if (L.x - left > body * 0.8 && Math.abs(prev.x - left) < body * 0.6 && !heading) brk = true;
-        if (prev.endX < right - body * 5 && TERMINAL.test(prev.text)) brk = true;
-      }
+      const ended = TERMINAL.test(prev.text) && !SHORT.test(prev.text);
+      const { at, to, lefts, right } = edgesOf((L.dir || dir) === 'rtl');
+      if (gap > lineGap * 1.55 || gap < -body || (exact && ended && gap > lineGap * 1.2)) brk = true;
+      // this line is indented, and the one before it wasn't, or was a paragraph of its own
+      if (!heading && lefts.some((x) => at(L) - x > body * 0.8 && Math.abs(at(prev) - x) < body * 0.6)) brk = true;
+      if (!heading && ended && begun === i - 1 && lefts.some((x) => at(L) - x > body * 0.8) && Math.abs(at(L) - at(prev)) < body * 0.3
+        && !setIn(i, at)) brk = true;
+      // the line before ended early: this one's first word would still have fitted in
+      const word = (L.text.search(/\s|$/) + 1) / L.text.length;
+      const free = word < 0.5 ? Math.max(body, word * (to(L) - at(L)) * 1.25) : body * 5;
+      if (ended && to(prev) < right - free) brk = true;
       if (heading !== (p.type === 'h')) brk = true;
       if (TOC_ENTRY.test(prev.text)) brk = true; // contents entries stay one per line
       if (verse) brk = true;
@@ -1480,11 +1511,12 @@ export function buildParagraphs(items, view, { lines = textLines(items), drop = 
       p = { type: heading ? 'h' : 'p', text: '', top: L.y + L.size, order: [] };
       if (verse && !heading) p.verse = true;
       paras.push(p);
+      begun = i;
     }
     p.order.push(...L.order);
     if (L.dir) dir = L.dir;
     if (!p.text) p.text = L.text;
-    else if (/[A-Za-z]-$/.test(p.text) && /^[a-z]/.test(L.text)) p.text = p.text.slice(0, -1) + L.text;
+    else if (/\p{L}[-\u00AD\u2010]$/u.test(p.text) && /^\p{Ll}/u.test(L.text)) p.text = p.text.slice(0, -1) + L.text; // a word cut at the line's end
     else p.text += ' ' + L.text;
   }
   return paras.filter((x) => x.text.trim()).map((x) => ({

@@ -1,36 +1,23 @@
 package com.bookden.reader;
 
 import android.content.Context;
-import com.bookden.llm.LocalLlm;
+import com.bookden.who.WhoSpeaks;
 import java.io.File;
+import java.io.IOException;
 import java.util.function.BooleanSupplier;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
- * The small language model that works out who is speaking (Qwen, run by llama.cpp), one for the whole app: reading
- * aloud asks it about the page ahead, and the worker that prepares chapters about a whole chapter. It gives way to
- * the voice: while a line is being made into sound it waits, so the two don't fight over the phone's processor.
+ * The AI that works out who says each line (see WhoSpeaks), one for the whole app: reading aloud has it read the pages
+ * around the reader, and the worker that prepares chapters a whole chapter. What it answers for a passage is kept with
+ * the chapter (answers.json, under the passage's own key), so whichever asks first, no passage is read twice.
  */
 final class SpeakerModel {
 
-    static final String PACK = "speakers";
+    static final String PACK = "who";
     static final String FILE = "model.gguf";
-    static final int CONTEXT = 2560; // tokens it reads at once: its memory grows with this (about 290 MB)
-
-    static final class Answer {
-        final String text;
-        final long promptTokens;
-        final long madeTokens;
-        final long promptMs;
-        final long madeMs;
-
-        Answer(String text, long[] st) {
-            this.text = text;
-            promptTokens = st[0];
-            madeTokens = st[1];
-            promptMs = st[2];
-            madeMs = st[3];
-        }
-    }
 
     private static volatile SpeakerModel shared;
     private static volatile boolean held;
@@ -40,15 +27,13 @@ final class SpeakerModel {
         return shared;
     }
 
-    /** Makes the model wait between steps (the voice needs the processor), or go on. */
+    /** The voice has lines to make: a passage that isn't begun waits (one that is goes on, giving way to the voice). */
     static void hold(boolean on) {
         held = on;
-        SpeakerModel m = shared;
-        if (m != null) m.llm.hold(on);
     }
 
     private final Context context;
-    private final LocalLlm llm = new LocalLlm();
+    private final WhoSpeaks who = new WhoSpeaks();
     private String loadedPath = "";
     private volatile boolean cancelled;
 
@@ -57,30 +42,49 @@ final class SpeakerModel {
     }
 
     boolean installed() {
-        return LocalLlm.available() && VoicePacks.installedVersion(context, PACK) != null && file().isFile();
+        return WhoSpeaks.available() && VoicePacks.installedVersion(context, PACK) != null && file().isFile();
     }
 
     private File file() {
         return new File(VoicePacks.dir(context, PACK), FILE);
     }
 
-    boolean loaded() {
-        return llm.loaded();
+    /** What it answered for a passage before, or null. */
+    static String answer(ChapterStore store, String key) {
+        synchronized (store) {
+            JSONObject all = store.read("answers.json");
+            return all == null || !all.has(key) ? null : all.optString(key);
+        }
     }
 
-    /** Loads the model when it isn't. Blocks: a few seconds, and before that until the voice has no lines to make. */
-    synchronized void load() {
+    /** What it answered before for these passages: { key: answer }. */
+    static JSONObject answers(ChapterStore store, JSONArray keys) throws JSONException {
+        JSONObject out = new JSONObject();
+        synchronized (store) {
+            JSONObject all = store.read("answers.json");
+            for (int i = 0; all != null && i < keys.length(); i++) if (all.has(keys.getString(i))) out.put(keys.getString(i), all.get(keys.getString(i)));
+        }
+        return out;
+    }
+
+    private static void keep(ChapterStore store, String key, String answer) throws IOException, JSONException {
+        synchronized (store) {
+            JSONObject all = store.read("answers.json");
+            store.write("answers.json", (all == null ? new JSONObject() : all).put(key, answer));
+        }
+    }
+
+    /**
+     * Reads a passage of a chapter, or gives what it answered for it before. Blocks: some seconds, on a slow phone most
+     * of a minute, and before that until the voice has no lines to make. stopped: whether the caller has been told to
+     * stop already (what tells it so then calls cancel, which stops this wherever it has got to).
+     */
+    synchronized String read(ChapterStore store, String key, String request, BooleanSupplier stopped) throws IOException, JSONException {
+        String had = answer(store, key);
+        if (had != null) return had;
         cancelled = false;
-        open();
-    }
-
-    private void open() {
-        if (!LocalLlm.available()) throw new IllegalStateException("This phone can't run it (" + LocalLlm.error() + ")");
-        File f = file();
-        if (!f.isFile()) throw new IllegalStateException("It isn't downloaded");
-        String key = f.getPath() + "|" + VoicePacks.installedVersion(context, PACK);
-        if (llm.loaded() && key.equals(loadedPath)) return;
-        // reading more than a gigabyte in is work too, and as reading aloud begins every line is still waited for
+        who.arm();
+        if (stopped != null && stopped.getAsBoolean()) throw new IllegalStateException("cancelled");
         while (held && !cancelled) {
             try {
                 Thread.sleep(25);
@@ -89,37 +93,34 @@ final class SpeakerModel {
             }
         }
         if (cancelled) throw new IllegalStateException("cancelled");
-        llm.load(f.getPath(), CONTEXT, Phone.workThreads());
+        load();
+        who.threads(Phone.workThreads());
+        long[] st = new long[2];
+        String answer = who.read(request, st);
+        Phone.noteModel(context, st[0], st[1]);
+        keep(store, key, answer);
+        return answer;
+    }
+
+    private void load() {
+        if (!WhoSpeaks.available()) throw new IllegalStateException("This phone can't run it (" + WhoSpeaks.error() + ")");
+        File f = file();
+        if (!f.isFile()) throw new IllegalStateException("It isn't downloaded");
+        String key = f.getPath() + "|" + VoicePacks.installedVersion(context, PACK);
+        if (who.loaded() && key.equals(loadedPath)) return;
+        who.load(f.getPath(), Phone.workThreads());
         loadedPath = key;
-        llm.hold(held);
     }
 
-    /**
-     * Continues a prompt, held to a grammar. Blocks. threads: how many cores to use. stopped: whether the caller has
-     * been told to stop already (what tells it so then calls cancel, which stops this wherever it has got to).
-     */
-    synchronized Answer run(String prompt, String grammar, int maxTokens, int threads, BooleanSupplier stopped) {
-        cancelled = false;
-        llm.arm();
-        if (stopped != null && stopped.getAsBoolean()) throw new IllegalStateException("cancelled");
-        open();
-        if (cancelled) throw new IllegalStateException("cancelled");
-        long[] st = new long[4];
-        llm.threads(threads);
-        String text = llm.run(prompt, grammar, maxTokens, st);
-        Phone.noteModel(context, st[0], st[2], st[1], st[3]);
-        return new Answer(text, st);
-    }
-
-    /** Stops a run in progress (from any thread). */
+    /** Stops a reading in progress (from any thread). */
     void cancel() {
         cancelled = true;
-        llm.cancel();
+        who.cancel();
     }
 
-    /** Frees the model (about 1.5 GB of memory). Waits for a run in progress. */
+    /** Frees the model (about half a gigabyte of memory). Waits for a reading in progress. */
     synchronized void unload() {
-        llm.unload();
+        who.unload();
         loadedPath = "";
     }
 }

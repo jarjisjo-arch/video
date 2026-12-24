@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts an emulated Android phone and waits for it: emulator.sh <API level> [host]
 # Needs the Android SDK and KVM (GitHub's ubuntu-latest has both). host: with the machine's own processor. The
-# emulator's usual one has no AVX2, so the voice is slower there than on a phone, and the speaker model far too slow.
+# emulator's usual one has no AVX2, so the voice is slower there than on a phone, and the AI that works out who speaks far too slow.
 set -euo pipefail
 API="$1"
 SDK="${ANDROID_HOME:?set ANDROID_HOME}"

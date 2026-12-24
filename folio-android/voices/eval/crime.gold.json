@@ -1,0 +1,285 @@
+{
+"aliases": {
+"Raskolnikov": [
+"Raskolnikov",
+"Rodya",
+"Rodion Romanovitch",
+"Rodion"
+],
+"Nastasya": [
+"Nastasya",
+"Nastasya Petrovna"
+],
+"Pulcheria Raskolnikov": [
+"Pulcheria Raskolnikov",
+"his mother",
+"Raskolnikov’s mother",
+"the mother",
+"mother",
+"Pulcheria Alexandrovna",
+"Pulcheria"
+]
+},
+"genders": {
+"Raskolnikov": "m",
+"Nastasya": "f",
+"Pulcheria Raskolnikov": "f"
+},
+"lines": [
+{
+"para": 3,
+"pre": "Get up, why are you asle",
+"speaker": "Nastasya"
+},
+{
+"para": 3,
+"pre": "It’s past nine, I have b",
+"speaker": "Nastasya"
+},
+{
+"para": 5,
+"pre": "From the landlady, eh?” ",
+"speaker": "Raskolnikov"
+},
+{
+"para": 6,
+"pre": "From the landlady, indee",
+"speaker": "Nastasya"
+},
+{
+"para": 8,
+"pre": "Here, Nastasya, take it ",
+"speaker": "Raskolnikov"
+},
+{
+"para": 8,
+"pre": "run and buy me a loaf. A",
+"speaker": "Raskolnikov"
+},
+{
+"para": 9,
+"pre": "The loaf I’ll fetch you ",
+"speaker": "Nastasya"
+},
+{
+"para": 11,
+"pre": "Praskovya Pavlovna means",
+"speaker": "Nastasya"
+},
+{
+"para": 13,
+"pre": "To the police? What does",
+"speaker": "Raskolnikov"
+},
+{
+"para": 14,
+"pre": "You don’t pay her money ",
+"speaker": "Nastasya"
+},
+{
+"para": 15,
+"pre": "The devil, that’s the la",
+"speaker": "Raskolnikov"
+},
+{
+"para": 15,
+"pre": "no, that would not suit ",
+"speaker": "Raskolnikov"
+},
+{
+"para": 15,
+"pre": "I’ll go and talk to her ",
+"speaker": "Raskolnikov"
+},
+{
+"para": 16,
+"pre": "Fool she is and no mista",
+"speaker": "Nastasya"
+},
+{
+"para": 17,
+"pre": "I am doing...” Raskolnik",
+"speaker": "Raskolnikov"
+},
+{
+"para": 18,
+"pre": "What are you doing?”",
+"speaker": "Nastasya"
+},
+{
+"para": 19,
+"pre": "Work...”",
+"speaker": "Raskolnikov"
+},
+{
+"para": 20,
+"pre": "What sort of work?”",
+"speaker": "Nastasya"
+},
+{
+"para": 21,
+"pre": "I",
+"speaker": "Raskolnikov"
+},
+{
+"para": 22,
+"pre": "am thinking,” he answere",
+"speaker": "Raskolnikov"
+},
+{
+"para": 24,
+"pre": "And have you made much m",
+"speaker": "Nastasya"
+},
+{
+"para": 25,
+"pre": "One can’t go out to give",
+"speaker": "Raskolnikov"
+},
+{
+"para": 26,
+"pre": "Don’t quarrel with your ",
+"speaker": "Nastasya"
+},
+{
+"para": 27,
+"pre": "They pay so little for l",
+"speaker": "Raskolnikov"
+},
+{
+"para": 28,
+"pre": "And you want to get a fo",
+"speaker": "Nastasya"
+},
+{
+"para": 30,
+"pre": "Yes, I want a fortune,” ",
+"speaker": "Raskolnikov"
+},
+{
+"para": 31,
+"pre": "Don’t be in such a hurry",
+"speaker": "Nastasya"
+},
+{
+"para": 32,
+"pre": "As you please.”",
+"speaker": "Raskolnikov"
+},
+{
+"para": 33,
+"pre": "Ah, I forgot! A letter c",
+"speaker": "Nastasya"
+},
+{
+"para": 34,
+"pre": "A letter? for me! from w",
+"speaker": "Raskolnikov"
+},
+{
+"para": 35,
+"pre": "I can’t say. I gave thre",
+"speaker": "Nastasya"
+},
+{
+"para": 36,
+"pre": "Then bring it to me, for",
+"speaker": "Raskolnikov"
+},
+{
+"para": 36,
+"pre": "good God!”",
+"speaker": "Raskolnikov"
+},
+{
+"para": 38,
+"pre": "Nastasya, leave me alone",
+"speaker": "Raskolnikov"
+},
+{
+"para": 41,
+"pre": "My dear Rodya,” wrote hi",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 41,
+"pre": "it’s two months since I ",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 42,
+"pre": "everything and have come",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 43,
+"pre": "too, he hoped by his rud",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 44,
+"pre": "the seventeen versts int",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 45,
+"pre": "him, before Marfa Petrov",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 46,
+"pre": "offence through preceden",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 47,
+"pre": "made an offer and begged",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 48,
+"pre": "but she has a passionate",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 49,
+"pre": "afterwards to Dounia. Bu",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 50,
+"pre": "I have mentioned already",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 51,
+"pre": "Petrovitch’s business, w",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 52,
+"pre": "wedding. I am convinced ",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 53,
+"pre": "as I can in a day or two",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 54,
+"pre": "Remember, dear boy, how ",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 55,
+"pre": "Yours till death,",
+"speaker": "Pulcheria Raskolnikov"
+},
+{
+"para": 56,
+"pre": "PULCHERIA RASKOLNIKOV.”",
+"speaker": "Pulcheria Raskolnikov"
+}
+]
+}

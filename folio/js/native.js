@@ -4,7 +4,7 @@
 // passes on PDFs that other apps open with Bookden, reports the back button,
 // translates passages on the phone, asks Google for access to the reader's
 // Drive for the backup there, and reads aloud in the natural voice (Kokoro, with
-// a small model on the phone to tell who is speaking).
+// an AI on the phone that works out who speaks).
 // In a browser none of this runs.
 
 import { t, getLang } from './i18n.js';
@@ -188,10 +188,10 @@ export const nativeGoogle = isNativeApp ? {
   signOut: (token, account) => call('googleSignOut', { token, account }).catch(() => {}),
 } : null;
 
-// ---- the natural voice (Kokoro, on the phone) and the small model that tells who speaks --------------
+// ---- the natural voice (Kokoro, on the phone) and the AI that works out who speaks --------------------
 
 export const nativeVoice = isNativeApp ? {
-  /** { engine, engineError, llm, llmError, cores, threads, memory (bytes), free (bytes) } */
+  /** { engine, engineError, who, whoError, cores, threads, memory (bytes), free (bytes) } */
   info: () => call('voiceInfo'),
   /** The list of packs to download, read from Bookden's release on GitHub. */
   manifest: (url) => call('voiceManifest', { url }).then((r) => JSON.parse(r.text)),
@@ -214,17 +214,21 @@ export const nativeVoice = isNativeApp ? {
   stop: (clear = false) => call('voiceStop', { clear }).catch(() => {}),
   /** A book is open in the reader (its voice stays loaded), or was closed. */
   reader: (open) => call('voiceReader', { open }).catch(() => {}),
-  /** -> { loadMs } */
-  llmLoad: (o = {}) => call('llmLoad', o),
-  /** { prompt, grammar, maxTokens } -> { text, promptTokens, madeTokens, promptMs, madeMs } */
-  llmRun: (o) => call('llmRun', o),
-  llmCancel: () => call('llmCancel').catch(() => {}),
-  llmUnload: () => call('llmUnload').catch(() => {}),
+  /** The AI reads a passage of a chapter for who speaks: { book, chapter, key, request } -> { answer } (see who.js) */
+  whoRead: (o) => call('whoRead', o),
+  /** The answers the phone has kept for passages of a chapter: { book, chapter, keys } -> { answers: { key: answer } } */
+  whoKept: (o) => call('whoKept', o),
+  /** Who says each line, and a voice for everyone: { request, narrator, pools, cast, nameless } -> { decision, cast, nameless } */
+  whoDecide: (o) => call('whoDecide', o),
+  whoCancel: () => call('whoCancel').catch(() => {}),
+  whoUnload: () => call('whoUnload').catch(() => {}),
   // chapters prepared to listen to (ChapterWorker.java)
   chapters: {
     /** { book, chapter, plan, asked } */
     put: (o) => call('chapterPut', o),
-    /** -> { chapters: [...], bytes, mode, running, charging, now, work, askMs, lineMs } */
+    /** A book's characters and their voices, on the phone: { book, cast } puts them there, without cast -> { cast } */
+    cast: (o) => call('chapterCast', o),
+    /** -> { chapters: [...], bytes, mode, running, charging, now, work, readMs } */
     list: (book = '') => call('chapterList', { book }),
     /** { book, chapter, brief } -> { plan, lines: { v, w }, made: [ids] } */
     read: (o) => call('chapterRead', o),

@@ -20,8 +20,9 @@ import org.json.JSONObject;
 
 /**
  * The prepared chapters on the phone. Each has a folder, chapters/&lt;book&gt;/&lt;chapter&gt;/, with the plan Bookden's
- * JavaScript made for it (plan.json: the lines, what to ask the speaker model, the voices), the model's answers as
- * they come (answers.json), and the sound: sound.bin, one line after another, and index.tsv, where each line is.
+ * JavaScript made for it (plan.json: the lines, the passages for the AI that works out who speaks), its answers as they
+ * come (answers.json), and the sound: sound.bin, one line after another, and index.tsv, where each line is. The book's
+ * own folder has its characters and their voices (cast.json, see ChapterWorker.cast).
  * Everything is written as it is made, so work cut short (the phone unplugged, Bookden closed) goes on from there.
  */
 final class ChapterStore {

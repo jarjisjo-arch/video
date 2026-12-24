@@ -1,34 +1,32 @@
 {
-  "comment": "What .github/workflows/bookden-voices.yml tests and publishes on the bookden-voices release. speakers: the model that works out who is speaking (a key of models). publish: the packs to put on the release. Models marked compare are only tested when the workflow is run by hand with all models.",
-  "speakers": "qwen3-1.7b",
-  "publish": ["kokoro-en", "speakers"],
-  "models": {
-    "qwen3-1.7b": {
-      "family": "qwen3",
-      "file": "qwen3-1.7b-q4_k_m.gguf",
-      "urls": [
-        "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
-        "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf",
-        "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf"
-      ]
-    },
-    "qwen2.5-1.5b": {
-      "compare": true,
-      "family": "qwen2",
-      "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-      "urls": [
-        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
-      ]
-    },
-    "qwen3-4b-2507": {
-      "family": "qwen2",
-      "file": "qwen3-4b-instruct-2507-q4_k_m.gguf",
-      "compare": true,
-      "urls": [
-        "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-        "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
-      ]
-    }
+ "comment": "The downloads behind Bookden's natural voice. .github/workflows/bookden-voices.yml makes and tests them and puts them, with a manifest.json that the app reads (manifest.py), on the bookden-voices release. A new version of a pack is made anew; one that is on the release already is only tested. older: packs that earlier versions of the app still ask for, as they are on the release.",
+ "kokoro-en": {
+  "version": "kokoro-v1.0-int8-en",
+  "file": "kokoro-en-v1.zip",
+  "kind": "zip",
+  "installed": 157000000,
+  "license": "Kokoro-82M (Apache-2.0), packaged by sherpa-onnx (Apache-2.0); espeak-ng data (GPL-3.0)"
+ },
+ "who": {
+  "version": "modernbooknlp-t2000-q8",
+  "file": "modernbooknlp-t2000-q8.gguf",
+  "kind": "file",
+  "installs": "model.gguf",
+  "source": "https://huggingface.co/gasmichel/ModernBookNLP/resolve/main/ModernBERT_T2000.safetensors",
+  "sha256": "a32c85b99e6491f559e0c46c6257b18be0a39a06c15c281389ca0934c229cfb2",
+  "base": "https://huggingface.co/answerdotai/ModernBERT-large/resolve/main",
+  "license": "ModernBookNLP by Gaspard Michel (MIT), built on ModernBERT-large (Apache-2.0), trained on the Project Dialogism Novel Corpus by Vishnubhotla, Hammond and Hirst (CC BY 4.0)"
+ },
+ "older": {
+  "speakers": {
+   "url": "qwen3-1.7b-q4_k_m.gguf",
+   "bytes": 1107409472,
+   "sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+   "version": "qwen3-1.7b",
+   "kind": "file",
+   "file": "model.gguf",
+   "family": "qwen3",
+   "license": "Qwen (Apache-2.0)"
   }
+ }
 }

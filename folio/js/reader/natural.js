@@ -2,26 +2,28 @@
 // character. Only in the Android app, and only for English for now.
 //
 // Two packs download from Bookden's release on GitHub, with Android's download manager, like a game's extra
-// content: the voice itself (about 119 MB, required) and a small language model (optional, about 1 GB) that
-// works out who says the lines the words alone don't settle. Both can be removed in Settings.
+// content: the voice itself (about 119 MB, required) and an AI (optional) that reads the story and works out
+// who says each line (who.js). Both can be removed in Settings.
 //
-// BookVoices cuts each page into narration and speech, finds who speaks (speakers.js, then the model) and
-// gives every character a voice that stays theirs for the whole book (saved with the book). NaturalEngine
-// plays the lines for the read-aloud Speaker (tts.js), making the next few into sound ahead of time.
+// BookVoices cuts each page into narration and speech, has the AI read what surrounds it for who speaks (until it
+// has answered, or without it, the words' own guess stands: speakers.js) and gives every character a voice that
+// stays theirs for the whole book (saved with the book). NaturalEngine plays the lines for the read-aloud Speaker
+// (tts.js), making the next few into sound ahead of time.
 
 import { nativeVoice } from '../native.js';
 import { state, setBookLocal } from '../store.js';
 import { splitSentences, chunkForSpeech } from '../util.js';
 import { t } from '../i18n.js';
 import {
-  NARRATOR, newContext, analyzePage, castVoices, unknownVoice, voiceById, VOICES, genderOf, learnGenders, voiceGender,
+  NARRATOR, newContext, analyzePage, castVoices, pools, unknownVoice, namelessVoice, voiceById, genderOf, guessGender, isRole, learnGenders, voiceGender,
 } from './speakers.js';
-import { buildRequest, applyAnswer } from './speakers-llm.js';
+import { whoRequest, applyWho } from './who.js';
 import { spoken, finder, charAt, partAt } from './place.js';
 
 export const MANIFEST_URL = 'https://github.com/jarjisjo-arch/video/releases/download/bookden-voices/manifest.json';
 export const VOICE_PACK = 'kokoro-en';
-export const SPEAKERS_PACK = 'speakers';
+export const SPEAKERS_PACK = 'who';
+const OLD_PACK = 'speakers'; // the chat model that did this before: 1.1 GB, and wrong far more often
 export const DEFAULT_NARRATOR = 3; // Heart, an American woman's voice
 export const SAMPLE = 'It was a bright cold day in April, and the old house by the river was quiet at last.';
 
@@ -64,7 +66,7 @@ function defsOf(man) {
   }));
   if (!list[VOICE_PACK]) out.push({ pack: VOICE_PACK, kind: 'zip' });
   if (!list[SPEAKERS_PACK]) out.push({ pack: SPEAKERS_PACK, kind: 'file', file: 'model.gguf' });
-  return out;
+  return out.filter((d) => d.pack !== OLD_PACK).concat({ pack: OLD_PACK, kind: 'file', file: 'model.gguf' });
 }
 
 /**
@@ -76,13 +78,14 @@ export function refreshNatural({ fresh = false, force = false } = {}) {
   if (!nativeVoice) return Promise.resolve(null);
   if (pending && !fresh && !force) return pending;
   const run = (async () => {
-    const info = !packs?.info || fresh ? await nativeVoice.info().catch(() => packs?.info || { engine: false, llm: false }) : packs.info;
+    const info = !packs?.info || fresh ? await nativeVoice.info().catch(() => packs?.info || { engine: false, who: false }) : packs.info;
     let man = packs?.manifest || savedManifest();
     if (fresh && !man) man = await onlineManifest(null);
     const status = await nativeVoice.status(defsOf(man)).catch(() => packs?.status || {});
     packs = { info, manifest: man, status };
     publish();
-    if (fresh) lookOnline(man);
+    if (fresh || (!packInfo(SPEAKERS_PACK) && Date.now() - looked > 600000)) lookOnline(man);
+    replaceOld().catch((e) => console.warn('speakers pack', e));
     clearTimeout(pollTimer);
     const busy = Object.values(status).filter(isActive);
     if (busy.length) {
@@ -96,11 +99,30 @@ export function refreshNatural({ fresh = false, force = false } = {}) {
   return run;
 }
 
+// Whoever had the AI of before gets the new one in its place, by itself (over Wi-Fi). It is a fraction of the size.
+let replacing = false;
+async function replaceOld() {
+  const old = packs.status[OLD_PACK];
+  if (replacing || !old || (old.state === 'none' && !old.have)) return;
+  if (speakersSupported() && !packInfo(SPEAKERS_PACK)) return; // (the list of packs hasn't been read yet)
+  replacing = true;
+  try {
+    const has = onPhone(old);
+    await nativeVoice.remove(OLD_PACK, true);
+    packs.status[OLD_PACK] = { state: 'none' };
+    if (has && speakersSupported() && packStatus(SPEAKERS_PACK).state === 'none') await downloadPack(SPEAKERS_PACK);
+  } finally {
+    replacing = false;
+  }
+}
+
 // a newer list of packs, when there is one: the packs are looked at again with it
 let looking = false;
+let looked = 0;
 async function lookOnline(was) {
   if (looking) return;
   looking = true;
+  looked = Date.now();
   const man = await onlineManifest(was).catch(() => was);
   looking = false;
   if (!man || JSON.stringify(man) === JSON.stringify(was)) return;
@@ -112,9 +134,11 @@ export const packInfo = (pack) => packs?.manifest?.packs?.[pack] || null;
 export const packStatus = (pack) => packs?.status?.[pack] || { state: 'none' };
 const onPhone = (st) => st.state === 'installed' || (!!st.have && st.state !== 'installing');
 export const voiceInstalled = () => !!packs?.info?.engine && onPhone(packStatus(VOICE_PACK));
-/** The speaker model can run here: the phone's processor can (llm), it has the memory, and it is downloaded. */
-export const speakersSupported = () => !!packs?.info?.llm && (packs.info.memory || 0) >= 5.5e9;
+/** The AI that works out who speaks can run here: the phone's processor can (who), and it has the memory (4 GB). */
+export const speakersSupported = () => !!packs?.info?.who && (packs.info.memory || 0) >= 3.4e9;
 export const speakersInstalled = () => speakersSupported() && onPhone(packStatus(SPEAKERS_PACK));
+/** It is on its way: chapters planned now wait for it. */
+export const speakersComing = () => speakersSupported() && !speakersInstalled() && isActive(packStatus(SPEAKERS_PACK));
 /** An installed pack older than the one online. */
 export const packOutdated = (pack) => {
   const st = packStatus(pack);
@@ -144,7 +168,6 @@ export async function cancelPack(pack) {
 
 export async function removePack(pack) {
   if (pack === VOICE_PACK) voiceLoad = null;
-  else modelLoad = null;
   await nativeVoice.remove(pack, pack === SPEAKERS_PACK);
   return refreshNatural({ fresh: true });
 }
@@ -176,26 +199,11 @@ export function readerOpen(open) {
   nativeVoice?.reader(open);
 }
 
-let modelLoad = null;
 let modelIdle = 0;
-function loadModel() {
-  clearTimeout(modelIdle);
-  if (!modelLoad) {
-    modelLoad = nativeVoice.llmLoad().catch((e) => {
-      modelLoad = null;
-      throw e;
-    });
-  }
-  return modelLoad;
-}
-/** The model takes about 1.5 GB of memory: let it go a while after reading aloud stops. */
+/** The AI takes about half a gigabyte of memory: let it go a while after reading aloud stops. */
 export function releaseModelSoon(ms = 90000) {
   clearTimeout(modelIdle);
-  if (!modelLoad) return;
-  modelIdle = setTimeout(() => {
-    modelLoad = null;
-    nativeVoice?.llmUnload();
-  }, ms);
+  modelIdle = setTimeout(() => nativeVoice?.whoUnload(), ms);
 }
 
 // A letter of a script other than Latin (Arabic, Cyrillic, Chinese, …): the English voice can't read it.
@@ -212,13 +220,29 @@ function roman(r) {
   return n;
 }
 
+// The voice stops at every full stop, and doesn't know most of these.
+const SPOKEN = {
+  Mr: 'Mister', Mrs: 'Mrs', Ms: 'Ms', Messrs: 'Messers', Mme: 'Madame', Mlle: 'Mademoiselle', Dr: 'Doctor', Prof: 'Professor', Capt: 'Captain',
+  Lt: 'Lieutenant', Lieut: 'Lieutenant', Sgt: 'Sergeant', Maj: 'Major', Cmdr: 'Commander', Supt: 'Superintendent', Insp: 'Inspector', Jr: 'Junior', vs: 'versus',
+};
+const SPOKEN_BEFORE_A_NAME = {
+  M: 'Monsieur', St: 'Saint', Ste: 'Sainte', Sr: 'Senor', Sra: 'Senora', Srta: 'Senorita', Sig: 'Signor', Rev: 'Reverend', Hon: 'Honorable', Fr: 'Father',
+  Col: 'Colonel', Gen: 'General', Adm: 'Admiral', Gov: 'Governor', Sen: 'Senator', Rep: 'Representative', Pres: 'President',
+};
+const SHORT = new RegExp(`(?<![\\p{L}\\p{N}.])(${Object.keys(SPOKEN).join('|')})\\.(?=\\s)`, 'gu');
+const SHORT_BEFORE_A_NAME = new RegExp(`(?<![\\p{L}\\p{N}.]|\\p{Lu}\\. )(${Object.keys(SPOKEN_BEFORE_A_NAME).join('|')})\\.(?=\\s\\p{Lu}[^.])`, 'gu');
+
 /**
  * The words as the voice should get them: no quotation marks, emoji or underscores for italics; words in
  * capitals for emphasis ("PLENTY of room", "It IS") as words, not spelled out (short ones like FBI stay
- * capitals); "Chapter VII" as "Chapter 7".
+ * capitals); "Chapter VII" as "Chapter 7"; "Mr. Darcy", "St. Petersburg" and "J. R. R. Tolkien" without a stop.
  */
 export function sayable(text) {
   return String(text || '')
+    .replace(SHORT, (m, w) => SPOKEN[w])
+    .replace(SHORT_BEFORE_A_NAME, (m, w) => SPOKEN_BEFORE_A_NAME[w])
+    .replace(/\bNo\.\s?(?=\d)/g, 'Number ')
+    .replace(/(?<![\p{L}\p{N}])(\p{Lu})\.(?=\s?\p{Lu}(?:\.|\p{Ll}))/gu, '$1 ')
     .replace(/\b(chapter|book|part|volume|act|scene|letter)\s+([IVXLC]{1,7})\b/gi, (m, w, r) => `${w} ${roman(r.toUpperCase())}`)
     .replace(/\b[A-Z][A-Z'’]*[A-Z]\b/g, (w) => (w.length >= 4 && /[AEIOUY]/.test(w)) || EN_WORDS.has(w.toLowerCase()) ? w.toLowerCase() : w)
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
@@ -269,6 +293,7 @@ export const clipId = (say, sid) => `${clipBase(say)}.${sid}`;
 // said she), some between sentences, more between paragraphs.
 export const GAPS = { part: 0, sentence: 130, para: 380, title: 650 };
 const SAYS = 17; // characters the voice says in a second
+const AHEAD_OF_AI = 3; // lines made ahead while the AI is reading
 const PAUSES = /(?:[,;:—–]|[,;:.]?[”’"])\s+/gu; // where a line may be cut in two
 
 /**
@@ -282,8 +307,10 @@ export class NaturalEngine {
     this.made = []; // [made ms, heard ms] for the last lines, to notice a phone too slow for the voice
     this.slowTold = false;
     this.onSlow = null;
-    this.kept = null; // the line that was stopped part-way: the phone still has its sound
+    this.kept = null; // { item, id } of the line that was stopped part-way: the phone still has its sound
     this.cleared = 0;
+    this.turn = 0;
+    this.asking = false; // a line waits for the AI to say whose it is
   }
 
   get accent() { return voiceById(this.narrator).accent; }
@@ -294,10 +321,12 @@ export class NaturalEngine {
     return speakable(sayable(item));
   }
 
-  // A line's voice is settled when it is first made: a later idea of who says it doesn't make it again.
+  /** A line's voice: settled in a prepared chapter; else whoever says it has it, as far as is known by now. */
   sid(item) {
     if (!item || typeof item !== 'object') return this.narrator;
-    if (item.sid == null) item.sid = this.voices ? this.voices.voiceFor(item) : this.narrator;
+    if (item.made != null) return item.sid;
+    const round = this.voices?.round || 0;
+    if (item.sid == null || item.round !== round) Object.assign(item, { sid: this.voices ? this.voices.voiceFor(item) : this.narrator, round });
     return item.sid;
   }
 
@@ -329,13 +358,13 @@ export class NaturalEngine {
   stored(item) { return !!item?.made; }
 
   /** Whether the line's sound is at hand, so it can be played from any word in it. */
-  keeps(item) { return this.stored(item) || (!!item && this.kept === item); }
+  keeps(item) { return this.stored(item) || (!!item && this.kept?.item === item && this.kept.id === this.clip(item).id); }
 
   /** A line cut in two at a character. */
   cut(item, at) {
     const a = item.text.slice(0, at).trimEnd();
     const b = item.text.slice(at);
-    const { made, chapter, ...rest } = item; // neither part has a sound kept
+    const { made, chapter, asked, ...rest } = item; // neither part has a sound kept
     return [{ ...rest, text: a, say: sayable(a), gap: GAPS.part }, { ...rest, text: b, say: sayable(b), at: (item.at || 0) + at }];
   }
 
@@ -389,9 +418,18 @@ export class NaturalEngine {
     return { items, hold: Math.min(5000, Math.round(hold * 1000)), ahead };
   }
 
-  /** Has the next lines made (or, from a prepared chapter, unpacked) while this one is heard. */
+  /**
+   * Has the next lines made (or, from a prepared chapter, unpacked) while this one is heard. While the AI is reading only
+   * the next few: it gets the phone's processor in between.
+   */
   prepare(items, rate) {
-    const list = items.filter((it) => this.handles(it)).map((it) => this.clip(it, rate));
+    const list = (this.voices?.busy ? items.slice(0, AHEAD_OF_AI) : items).filter((it) => this.handles(it)).map((it) => {
+      const clip = this.clip(it, rate);
+      if (typeof it !== 'object') return clip;
+      if (it.asked && it.asked !== clip.id) clip.was = it.asked; // somebody else says it after all: not in that voice
+      it.asked = clip.id;
+      return clip;
+    });
     if (list.length) nativeVoice.prepare(list);
   }
 
@@ -403,11 +441,19 @@ export class NaturalEngine {
    */
   async speak(item, rate, onStart = null, from = 0, onAt = null, begin = null) {
     const text = typeof item === 'object' ? item.text : item;
+    const turn = ++this.turn;
+    if (!this.stored(item)) this.ready().catch(() => {}); // noted as loaded; the line itself waits for it on the phone
+    const wait = this.voices?.settling(item);
+    if (wait) {
+      this.asking = true;
+      await wait;
+      if (turn !== this.turn) return { outcome: 'stopped', char: from };
+      this.asking = false;
+    }
     const clip = this.clip(item, rate);
     if (from > 0) clip.from = partAt(text, from);
     if (begin?.hold && begin.ahead) Object.assign(clip, { hold: begin.hold, ahead: begin.ahead });
     const { cleared } = this;
-    if (!this.stored(item)) this.ready().catch(() => {}); // noted as loaded; the line itself waits for it on the phone
     lineStarted = (id) => {
       if (id !== clip.id) return;
       this.voices?.begin();
@@ -424,7 +470,7 @@ export class NaturalEngine {
     }
     if (r.outcome === 'stopped') {
       if (r.part != null) r.char = charAt(text, r.part);
-      if (r.kept && cleared === this.cleared) this.kept = item;
+      if (r.kept && cleared === this.cleared) this.kept = { item, id: clip.id };
     }
     return r;
   }
@@ -443,6 +489,8 @@ export class NaturalEngine {
   }
 
   stop(clear = false) {
+    this.turn++;
+    this.asking = false;
     if (clear) { this.cleared++; this.kept = null; }
     lineStarted = null;
     nativeVoice?.stop(clear);
@@ -478,55 +526,82 @@ export const stopPreview = () => nativeVoice?.stop(false);
 
 // ---- who says what, in one book ---------------------------------------------------------------------------------
 
-// a request's passage at most: about 1,000 tokens, which leaves room for the rest in the 2,560 the model reads at
-// once (SpeakerModel.java)
-const PASSAGE_CHARS = 3600;
+const PATIENCE = 15000; // ms a line may wait for the AI in all, until it has answered again
+const CERTAIN = new Set(['ai', 'name', 'first-person', 'quoted', 'split']); // “…,” said Jane: nothing to wait for
 
 // what analyzePage carries from one page to the next (everything but the cast, which is the book's)
 const snapshot = (ctx) => ({
-  open: ctx.open, openSpeaker: ctx.openSpeaker, recent: [...ctx.recent], lastSpeechPara: ctx.lastSpeechPara,
+  open: ctx.open, cut: ctx.cut, openSpeaker: ctx.openSpeaker, recent: [...ctx.recent], lastSpeechPara: ctx.lastSpeechPara,
   paraIndex: ctx.paraIndex, mentioned: { ...ctx.mentioned }, singles: ctx.singles, pending: ctx.pending,
 });
 
 /**
- * One book's lines and voices. paragraphs(page) resolves the page's paragraphs as text. Options: narrator (a
- * voice id), characters (a voice for each character, or the narrator reads everything), model ('qwen3' |
- * 'qwen2': the speaker model's family, when it is to be used).
+ * One book's lines and voices. paragraphs(page) resolves the page's paragraphs as text. Options: narrator (a voice id),
+ * characters (a voice for each character, or the narrator reads everything), smart (the AI is to work out who speaks), ai
+ * (it is on the phone; it may be on its way still), pages (how many the book has), chapter(page): the chapter a page is in
+ * ({ key, from, to }), or null where only a few pages at a time should be read (pages that are pictures).
  */
 export class BookVoices {
-  constructor({ book, paragraphs, narrator = DEFAULT_NARRATOR, characters = true, model = null }) {
+  constructor({ book, paragraphs, narrator = DEFAULT_NARRATOR, characters = true, ai = false, smart = ai, pages = Infinity, chapter = null }) {
     this.bookId = book.id;
     this.cast = structuredClone(book.voices?.cast || {});
     this.paragraphs = paragraphs;
     this.narrator = narrator;
     this.characters = characters;
-    this.model = model;
-    this.extras = { ...book.voices?.extras }; // names the model may yet give a line to, and the voice they would have
+    this.smart = smart;
+    this.ai = ai; // (until it turns out that it won't run on this phone)
+    this.count = pages;
+    this.chapter = chapter;
+    this.nameless = new Map(); // "the girl" -> the voice she has
+    this.chapters = new Map(); // chapter -> what the AI is asked about it, and has answered (see questions)
+    this.round = 0; // goes up when lines may have other voices than before
+    this.onVoices = null; // told then, and when the AI has read what it needs for now
     this.prepared = null; // the book's prepared chapters (chapters.js)
     this.pages = new Map(); // page -> { page, segs, items, after, english }
     this.loading = new Map();
     this.quotes = { s: 0, d: 0 }; // paragraphs opening with ‘single’ and “double” quotation marks
-    this.asked = new Set();
-    this.queue = [];
-    this.busy = false;
-    this.begun = false; // the first line can be heard: the speaker model may start
+    this.at = 0; // the page being read
+    this.busy = false; // the AI is reading
+    this.looking = 0; // what it has said before is being fetched
+    this.begun = false; // a line is heard, or waits: the AI may start
+    this.patience = PATIENCE;
+    this.news = []; // who waits for what the AI says next
     this.closed = false;
     this.onCast = null;
     this.dirty = false;
     this.saveTimer = 0;
   }
 
-  persist() {
-    if (!this.dirty) return;
-    this.dirty = false;
+  /** The characters, as they are kept with the book. */
+  kept() {
     const cast = {};
     for (const [name, c] of Object.entries(this.cast)) {
       if (name.startsWith('#')) continue;
       const keep = { g: c.g, n: c.n || 0 };
-      for (const k of ['v', 'lg', 'vm', 'vf', 'fixed']) if (c[k] != null && c[k] !== 0 && c[k] !== false) keep[k] = c[k];
+      for (const k of ['v', 'ai', 'ag', 'lg', 'vm', 'vf', 'fixed']) if (c[k] != null && c[k] !== 0 && c[k] !== false) keep[k] = c[k];
       cast[name] = keep;
     }
-    if (state.books.has(this.bookId)) setBookLocal(this.bookId, { voices: { cast, extras: this.extras } });
+    return cast;
+  }
+
+  persist() {
+    if (!this.dirty) return;
+    this.dirty = false;
+    if (state.books.has(this.bookId)) setBookLocal(this.bookId, { voices: { cast: this.kept() } });
+  }
+
+  /** Takes in what the AI, or a chapter prepared meanwhile, has found out about the characters: { name: { v, ai, ag } }. */
+  merge(cast) {
+    let news = false;
+    for (const [name, c] of Object.entries(cast || {})) {
+      const mine = this.cast[name] || { g: genderOf(name), n: 0 };
+      const now = { ...mine, ...c, g: mine.g, n: Math.max(mine.n || 0, c.n || 0), ...(mine.fixed ? { v: mine.v, fixed: true } : {}) };
+      if (now.v === this.narrator && !now.fixed) delete now.v;
+      if (JSON.stringify(now) === JSON.stringify(this.cast[name])) continue;
+      this.cast[name] = now;
+      news = true;
+    }
+    if (news) this.changed();
   }
 
   // saved within a few seconds of a change (changes keep coming while reading, so the wait doesn't restart)
@@ -548,10 +623,11 @@ export class BookVoices {
     if (kept) return kept;
     const r = await this.analyze(page);
     this.refine(page);
-    // and the page after, so its answers are there before its first lines are made
-    this.analyze(page + 1).then(() => this.refine(page + 1), () => {});
     return r.items;
   }
+
+  /** Whether the book writes its speech in ‘single’ quotation marks. */
+  get singles() { return this.quotes.s > this.quotes.d * 2 && this.quotes.s >= 3; }
 
   analyze(page, { lookBack = true } = {}) {
     if (this.pages.has(page)) return Promise.resolve(this.pages.get(page));
@@ -574,7 +650,7 @@ export class BookVoices {
         if (s.startsWith('‘')) this.quotes.s++;
         else if (s.startsWith('“') || s.startsWith('"')) this.quotes.d++;
       }
-      ctx.singles = this.quotes.s > this.quotes.d * 2 && this.quotes.s >= 3;
+      ctx.singles = this.singles;
       const before = Object.keys(this.cast).length;
       const first = ctx.paraIndex;
       const segs = analyzePage(paras, ctx);
@@ -595,11 +671,14 @@ export class BookVoices {
   learnGenders() {
     this.scanned ||= new Map();
     if (!learnGenders(this.cast, [...this.pages].map(([p, r]) => [p, r.segs]), this.scanned)) return;
-    for (const c of Object.values(this.cast)) {
+    const wrong = Object.keys(this.cast).filter((n) => {
+      const c = this.cast[n];
       const g = voiceGender(c);
-      if (g && c.v != null && !c.fixed && voiceById(c.v).g !== g) delete c.v;
-    }
-    castVoices(this.cast, this.narrator);
+      return g && c.v != null && !c.fixed && voiceById(c.v).g !== g;
+    });
+    for (const n of wrong) delete this.cast[n].v;
+    castVoices(this.cast, this.narrator, this.smart ? wrong : undefined);
+    if (wrong.length) this.round++;
     this.changed();
   }
 
@@ -622,14 +701,11 @@ export class BookVoices {
       const next = items[i + 1];
       const last = !next || next.para !== it.para;
       const ends = /[.!?…][”’"'»)\]]*$/.test(it.text);
-      it.gap = !last ? (ends ? GAPS.sentence : GAPS.part) : ends || it.src.text.length > 90 ? GAPS.para : GAPS.title;
+      // (a sentence the page's end cuts in two goes on without a pause)
+      const cut = !next && !ends && /(?:,|(?:^|\s)\p{Ll}[\p{L}’'-]*|\p{L}[-\u2010])$/u.test(it.text);
+      it.gap = !last ? (ends ? GAPS.sentence : GAPS.part) : cut ? GAPS.part : ends || it.src.text.length > 90 ? GAPS.para : GAPS.title;
     });
     return items;
-  }
-
-  /** Lines not heard yet take the voices as they are now (after the reader changed one). */
-  resettle() {
-    for (const r of this.pages.values()) for (const it of r.items) delete it.sid;
   }
 
   /** The voice for a line. */
@@ -640,46 +716,44 @@ export class BookVoices {
     if (who === NARRATOR) return this.narrator; // "I said": the narrator is the one talking
     if (!who) return unknownVoice(this.narrator, seg.g);
     if (who === '#he' || who === '#she') return unknownVoice(this.narrator, who === '#he' ? 'm' : 'f');
+    if (isRole(who)) return this.voiceOfNameless(who, seg.g);
     let c = this.cast[who];
     if (!c) c = this.cast[who] = { g: genderOf(who), n: 1 };
     if (c.v == null || c.v === this.narrator) {
       delete c.v;
-      castVoices(this.cast, this.narrator);
+      // (without the AI everyone met so far, whoever says most first; with it, it isn't sure yet who speaks at all)
+      castVoices(this.cast, this.narrator, this.smart ? [who] : undefined);
       this.changed();
     }
     return c.v;
   }
 
-  /** The voice a name has, or would have if a line turned out to be theirs. */
-  voiceOfName(name) {
-    if (this.cast[name]) return this.voiceFor({ seg: { kind: 'q', speaker: name } });
-    if (this.extras[name] == null || this.extras[name] === this.narrator) {
-      const all = { ...this.cast };
-      for (const [n, v] of Object.entries(this.extras)) if (v !== this.narrator) all[n] ||= { g: genderOf(n), n: 0, v };
-      const c = all[name] = { g: genderOf(name), n: 0 };
-      castVoices(all, this.narrator);
-      this.extras[name] = c.v;
-      this.changed();
-    }
-    return this.extras[name];
+  /** The voice of someone who has no name here ("the girl", "his mother"). */
+  voiceOfNameless(who, g) {
+    const kind = g === 'm' || g === 'f' ? g : ['m', 'f'].includes(genderOf(who)) ? genderOf(who) : guessGender(who);
+    const has = this.nameless.get(who);
+    if (has != null && has !== this.narrator && voiceById(has).g === kind) return has;
+    const v = namelessVoice(this.narrator, kind, new Set(this.nameless.values()));
+    this.nameless.set(who, v);
+    return v;
   }
 
-  /** Someone a prepared chapter found speaking: one of the book's characters from now on, with that voice. */
-  adopt(name, v, lines = 1) {
-    if (!name || name.startsWith('#')) return;
-    const c = this.cast[name];
-    if (c && (c.v === v || c.fixed)) return;
-    this.cast[name] = { ...(c || { g: genderOf(name), n: lines }), v };
-    delete this.extras[name];
+  /** Someone who speaks in a prepared chapter: one of the book's characters from now on, with the voice they have there. */
+  adopt(name, v) {
+    if (!name || name.startsWith('#') || isRole(name) || this.cast[name]?.v != null) return;
+    this.cast[name] = { ...(this.cast[name] || { g: genderOf(name), n: 1 }), v };
     this.changed();
   }
 
   /** The characters met so far, the ones who speak most first: [{ name, g, n, v }]. */
   characterList() {
-    castVoices(this.cast, this.narrator);
-    return Object.entries(this.cast)
-      .filter(([name]) => !name.startsWith('#'))
-      .map(([name, c]) => ({ name, g: voiceGender(c) || '?', n: c.n || 0, v: c.v }))
+    let names = Object.keys(this.cast).filter((n) => !n.startsWith('#'));
+    // once the AI has read: the ones it has heard speak, and those the reader gave a voice
+    if (this.smart && names.some((n) => this.cast[n].ai)) names = names.filter((n) => this.cast[n].ai || this.cast[n].fixed);
+    castVoices(this.cast, this.narrator, names);
+    return names
+      .map((name) => [name, this.cast[name]])
+      .map(([name, c]) => ({ name, g: voiceGender(c) || '?', n: c.ai || c.n || 0, v: c.v }))
       .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   }
 
@@ -689,110 +763,186 @@ export class BookVoices {
     if (!c) return;
     c.v = v;
     c.fixed = true;
-    this.resettle();
+    this.round++;
     this.changed();
   }
 
   setNarrator(v) {
     this.narrator = v;
     // a character with the narrator's new voice gets another one
-    for (const c of Object.values(this.cast)) if (c.v === v) delete c.v;
-    castVoices(this.cast, v);
-    this.resettle();
+    const without = Object.keys(this.cast).filter((n) => this.cast[n].v === v);
+    for (const n of without) delete this.cast[n].v;
+    castVoices(this.cast, v, without);
+    this.round++;
     this.changed();
   }
 
-  // ---- the model -------------------------------------------------------------------------------------------------
+  // ---- who speaks, from the AI ---------------------------------------------------------------------------------------
+  //
+  // The AI reads the chapter a passage at a time, from the page being read on: about six pages in one go. Until it has
+  // come to a page, the words' own guess stands for it (speakers.js), and a line they leave open waits a little.
 
-  /** Asks the model about the page's lines the words don't settle (in the background, a page at a time). */
+  /** A page is about to be read: what the AI said about it before, if it did, and the AI reads on from it. */
   refine(page) {
-    if (!this.model || this.asked.has(page) || this.closed) return;
-    if (this.prepared?.working(page)) return; // the phone is asking about the whole chapter
-    this.asked.add(page);
-    this.queue.push(page);
+    if (!this.ai || !this.characters || this.closed) return;
+    this.at = page;
+    this.looking++;
+    this.spanOf(page).then((span) => this.questions(span)).catch((e) => { if (e?.code !== 'cancelled') console.warn('who speaks', e); })
+      .finally(() => { this.looking--; this.tell(); });
     this.pump();
   }
 
-  /** A line is being heard: from now on the model may work too (it would hold up the first line). */
+  /** Before reading aloud is asked for: the AI reads the passage a page is in, so that who speaks there is known when it is. */
+  early(page) {
+    if (!this.ai || !this.characters || this.closed || this.prepared?.find(page)) return;
+    this.at = page;
+    this.pump(1);
+  }
+
+  /** A line is being heard: from now on the AI may work too (it would hold up the first line). */
   begin() {
     if (this.begun) return;
     this.begun = true;
     this.pump();
   }
 
-  /** Reading aloud stopped: no more questions until it goes on. What is left to ask is kept. */
+  /** Reading aloud stopped: no more passages until it goes on. */
   rest() { this.begun = false; }
 
-  async pump() {
-    if (this.busy || !this.begun) return;
+  // reads passage after passage while reading aloud goes on; most: so many even when it doesn't
+  async pump(most = 0) {
+    if (this.busy || !(this.begun || most) || !this.ai || !this.at || this.closed) return;
     this.busy = true;
+    clearTimeout(modelIdle);
     try {
-      while (this.queue.length && this.begun && !this.closed) {
-        const r = this.pages.get(this.queue[0]);
-        let over = true;
-        try {
-          if (r?.english) over = await this.ask(r);
-        } catch (e) {
-          if (e?.code === 'cancelled' || this.closed) break;
-          console.warn('speaker model', e);
-          if (e?.code === 'load') { this.model = null; break; } // it won't run here
-        }
-        if (over) this.queue.shift();
+      for (let next, k = 0; (this.begun || k < most) && !this.closed && (next = await this.nextPassage(this.at)); k++) await this.read(next);
+    } catch (e) {
+      if (e?.code !== 'cancelled' && !this.closed) {
+        console.warn('who speaks', e);
+        this.ai = false; // it won't run here: the words' own guess stands
       }
     } finally {
       this.busy = false;
+      this.tell();
+      if (!this.closed) {
+        releaseModelSoon(); // until it is needed again
+        this.onVoices?.();
+      }
     }
+  }
+
+  /** The passage to read next for a page: the one it is in, those after it in its chapter, or the next chapter's first. */
+  async nextPassage(page) {
+    const span = await this.spanOf(page);
+    const c = await this.questions(span);
+    // (the page before is still being heard when the next one's lines are fetched)
+    const i = c.req ? c.req.windows.findIndex((w, k) => !c.answers[k] && w.q.some(([, , p]) => c.req.segs[p].page >= page - 1)) : -1;
+    if (i >= 0) return { span, c, i };
+    if (page < span.to - 1 || span.to >= this.count) return null;
+    const after = await this.spanOf(span.to + 1);
+    const n = await this.questions(after);
+    return n.req && !n.answers[0] ? { span: after, c: n, i: 0 } : null;
+  }
+
+  /** The chapter a page is in, or a few pages around it. */
+  async spanOf(page) {
+    const span = await this.chapter?.(page);
+    if (span) return span;
+    const from = Math.floor((page - 1) / 4) * 4 + 1;
+    const to = Math.min(this.count, from + 3);
+    return { key: `p${from}-${to}`, from, to };
   }
 
   /**
-   * A page cut into passages short enough for the model (whole paragraphs, up to PASSAGE_CHARS), each with the end
-   * of what came before it: [{ before: [segment], part: [segment] }].
+   * What the AI is asked about a chapter: { req (whoRequest; null when nobody speaks in it), answers: [for each passage;
+   * the ones the phone has kept from before are there] }. A page before the chapter and one after it are read along.
    */
-  passages(r) {
-    const prev = this.pages.get(r.page - 1);
-    const parts = [];
-    let cur = [];
-    let size = 0;
-    for (const s of r.segs) {
-      if (size + s.text.length > PASSAGE_CHARS && cur.length && s.para !== cur[cur.length - 1].para) {
-        parts.push(cur);
-        cur = [];
-        size = 0;
-      }
-      cur.push(s);
-      size += s.text.length;
+  questions(span) {
+    if (!this.chapters.has(span.key)) {
+      const c = this.compose(span);
+      this.chapters.set(span.key, c);
+      c.catch(() => this.chapters.delete(span.key));
     }
-    if (cur.length) parts.push(cur);
-    return parts.map((part, i) => ({ part, before: i ? parts[i - 1].slice(-6) : prev ? prev.segs.slice(-6) : [] }));
+    return this.chapters.get(span.key);
   }
 
-  /** Asks about a page, passage by passage. Resolves whether that is all of it (not when reading stopped meanwhile). */
-  async ask(r) {
-    const parts = this.passages(r);
-    for (r.asked ||= 0; r.asked < parts.length; r.asked++) {
-      if (!this.begun || this.closed) return false;
-      const { before, part } = parts[r.asked];
-      const req = buildRequest([...before, ...part], this.cast, { model: this.model, askFrom: before.length });
-      if (!req) continue;
-      await loadModel();
-      if (!this.begun || this.closed) return false;
-      const out = await nativeVoice.llmRun({ prompt: req.prompt, grammar: req.grammar, maxTokens: req.maxTokens });
-      if (!applyAnswer(req, out.text, this.cast)) continue;
-      for (const s of part) {
-        if (s.how !== 'model' || !s.speaker) continue;
-        const c = this.cast[s.speaker] ||= { g: genderOf(s.speaker), n: 0 };
-        c.n = (c.n || 0) + 1;
-      }
-      castVoices(this.cast, this.narrator);
-      this.changed();
+  async compose(span) {
+    const segs = [];
+    let from = 0;
+    let to = 0;
+    for (let p = Math.max(1, span.from - 1); p <= Math.min(this.count, span.to + 1); p++) {
+      if (this.closed) throw Object.assign(new Error('closed'), { code: 'cancelled' });
+      const r = await this.analyze(p).catch(() => null);
+      if (p === span.from) from = segs.length;
+      if (r?.english) segs.push(...r.segs);
+      if (p === span.to) to = segs.length;
+      await new Promise((ok) => { setTimeout(ok); }); // a page at a time, between other work
     }
-    return true;
+    const c = { req: whoRequest(segs, this.cast, { from, to, singles: this.singles }), answers: [] };
+    if (!c.req) return c;
+    const { answers } = await nativeVoice.whoKept({ book: this.bookId, chapter: span.key, keys: c.req.windows.map((w) => w.k) });
+    c.answers = c.req.windows.map((w) => (answers?.[w.k] ? JSON.parse(answers[w.k]) : null));
+    if (c.answers.some(Boolean)) await this.decide(c);
+    return c;
+  }
+
+  /** Has the AI read a passage. The phone keeps its answer with the chapter: for the next time, and for when it is prepared. */
+  async read({ span, c, i }) {
+    const { k, ...request } = c.req.windows[i];
+    const { answer } = await nativeVoice.whoRead({ book: this.bookId, chapter: span.key, key: k, request: JSON.stringify(request) });
+    c.answers[i] = JSON.parse(answer);
+    await this.decide(c);
+  }
+
+  // who says each line of a chapter, from the AI's answers so far, and a voice for whoever turns out to speak
+  async decide(c) {
+    const { people, turns } = c.req;
+    const r = await nativeVoice.whoDecide({
+      request: JSON.stringify({ people, turns, answers: c.answers.filter(Boolean) }),
+      narrator: this.narrator, pools: pools(this.narrator), cast: this.kept(), nameless: Object.fromEntries(this.nameless),
+    });
+    if (this.closed) return;
+    applyWho(c.req, r.decision);
+    c.req.windows.forEach((w, i) => { if (c.answers[i]) for (const [, , k] of w.q) c.req.segs[k].read = true; });
+    if (c.answers.length && c.answers.every(Boolean)) for (const x of c.req.segs) x.read = true;
+    this.nameless = new Map(Object.entries(r.nameless || {}));
+    this.merge(r.cast);
+    this.round++;
+    this.patience = PATIENCE;
+    this.tell();
+    this.onVoices?.();
+  }
+
+  tell() {
+    for (const ok of this.news.splice(0)) ok();
+  }
+
+  /**
+   * Whether the AI has still to say who says a line the words leave open: null, or a promise for when it has (or has had
+   * long enough). The line waits, so the AI needn't wait for a line to be heard first.
+   */
+  settling(item) {
+    const seg = item?.seg;
+    if (seg?.kind !== 'q' || !this.characters || !this.ai || seg.read || CERTAIN.has(seg.how)) return null;
+    if (!this.looking) this.begin();
+    const open = () => this.ai && (this.busy || this.looking) && !this.closed && !seg.read && !CERTAIN.has(seg.how) && this.patience > 0;
+    if (!open()) return null;
+    return (async () => {
+      while (open()) {
+        const t0 = performance.now();
+        let timer = 0;
+        await new Promise((ok) => { this.news.push(ok); timer = setTimeout(ok, this.patience); });
+        clearTimeout(timer);
+        if (!this.looking) this.begin(); // it hasn't been asked about this line before
+        if (open()) this.patience -= performance.now() - t0;
+      }
+    })();
   }
 
   close() {
     this.closed = true;
-    this.queue = [];
-    if (this.busy) nativeVoice?.llmCancel();
+    if (this.busy) nativeVoice?.whoCancel();
+    this.tell();
     clearTimeout(this.saveTimer);
     this.saveTimer = 0;
     this.persist();
@@ -800,4 +950,4 @@ export class BookVoices {
 }
 
 /** The narrator's voice and the voices on offer, for menus: [{ id, name, g, accent }]. */
-export const NATURAL_VOICES = VOICES;
+export { VOICES as NATURAL_VOICES } from './speakers.js';

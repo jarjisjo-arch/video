@@ -1,17 +1,16 @@
 // Chapters prepared to listen to (Android app, natural voice). Bookden reads a chapter's text here and writes a plan
-// for it: every line, who says it as far as the words tell, what to ask the speaker model about the rest, and a voice
-// for everyone. The phone then works through the plan by itself, with Bookden closed or the screen off
-// (folio-android/native/ChapterWorker.java): the model first, over the whole chapter, then every line made into
-// sound. Reading aloud plays what is prepared, without a pause and without loading the voice.
+// for it: every line, and the chapter as the AI that works out who speaks is to read it (who.js). The phone then works
+// through the plan by itself, with Bookden closed or the screen off (folio-android/native/ChapterWorker.java): the AI
+// reads the whole chapter, everyone who speaks in it gets a voice, then every line is made into sound. Reading aloud
+// plays what is prepared, without a pause and without loading the voice.
 
 import { nativeVoice } from '../native.js';
 import { onBookDeleted } from '../store.js';
 import { speakable, clipBase, hash } from './natural.js';
-import { buildRequest, byTurns, genderAsked } from './speakers-llm.js';
-import { voiceGender, voiceById } from './speakers.js';
+import { voiceById, pools } from './speakers.js';
 import { spoken } from './place.js';
 
-export const PLAN_VERSION = 1; // goes up when a plan made by an older Bookden no longer fits
+export const PLAN_VERSION = 2; // goes up when a plan made by an older Bookden no longer fits (PLAN in ChapterWorker.java)
 const api = nativeVoice?.chapters || null;
 export const chaptersSupported = !!api;
 
@@ -69,13 +68,17 @@ export const spanAt = (spans, page) => spans.find((c) => page >= c.from && page 
 const breathe = () => new Promise((r) => setTimeout(r));
 
 /** Names the voices a book is read with: the narrator, and the ones the reader picked. A chapter planned with others is out of date. */
-export const voicesKey = (bv) => hash(JSON.stringify([bv.narrator, bv.characters, !!bv.model,
+export const voicesKey = (bv) => hash(JSON.stringify([bv.narrator, bv.characters, !!bv.smart,
   Object.entries(bv.cast).filter(([, c]) => c.fixed).map(([name, c]) => [name, c.v]).sort((a, b) => (a[0] < b[0] ? -1 : 1))]));
 
 /**
- * The plan for a chapter (see ChapterWorker.java): { version, key, title, name, from, to, narrator, characters, accent,
- * start, lines, segs, asks, voices, genders, … }, or null when there is nothing in it the voice can read. bv: the
- * book's BookVoices. place: where the reader is (work starts there). onPage(n): progress, for books read from pictures.
+ * The plan for a chapter (see ChapterWorker.java), or null when there is nothing in it the voice can read:
+ *   { version, key, title, name, from, to, narrator, characters, accent, start, lines: [{ p, a, o (where it stands), t, s
+ *     (what is said), h (its sound's name), q (its piece of speech, or -1), g }], segs: [{ v, w }] (the voice and the name
+ *     the words alone give each piece of speech), pools: { m, f } (the voices there are), who: { people, turns, windows,
+ *     segs: [which of segs each piece it is asked about is, or -1] } or null without the AI, … }.
+ * bv: the book's BookVoices. place: where the reader is (work starts there). onPage(n): progress, for books read from
+ * pictures.
  */
 export async function planChapter(bv, span, { title = '', place = null, onPage = null, alive = () => true } = {}) {
   const pages = [];
@@ -109,36 +112,29 @@ export async function planChapter(bv, span, { title = '', place = null, onPage =
     }
   }
   if (!chars) return null;
-  const asks = [];
-  const voices = {};
-  const genders = {};
-  if (bv.model && bv.characters) {
-    for (const r of pages) {
-      if (!r.english) continue;
-      for (const { before, part } of bv.passages(r)) {
-        const req = buildRequest([...before, ...part], bv.cast, { model: bv.model, askFrom: before.length });
-        if (!req) continue;
-        const of = req.ask.map((s) => (byTurns(s) || !at.has(s) ? null : { q: at.get(s), g: genderAsked(s) }));
-        if (!of.some(Boolean)) continue;
-        for (const n of req.names) {
-          voices[n] ??= bv.voiceOfName(n);
-          const g = voiceGender(bv.cast[n]);
-          if (g) genders[n] = g;
-        }
-        asks.push({ prompt: req.prompt, grammar: req.grammar, max: req.maxTokens, lines: of });
-      }
-      await breathe();
-    }
+  let who = null;
+  if (bv.smart && bv.characters) {
+    const { req } = await bv.questions(span);
+    if (!alive()) return null;
+    if (req) who = { people: req.people, turns: req.turns, windows: req.windows, segs: req.segs.map((x) => at.get(x) ?? -1) };
   }
   const plan = {
     version: PLAN_VERSION, title, name: span.name, from: span.from, to: span.to, narrator: bv.narrator, characters: bv.characters,
-    accent: voiceById(bv.narrator).accent, model: !!asks.length, count: lines.length, chars, segs, asks, voices, genders, lines,
+    accent: voiceById(bv.narrator).accent, model: !!who, count: lines.length, chars, segs, pools: pools(bv.narrator), who, lines,
   };
-  plan.asksKey = hash(JSON.stringify(asks));
-  plan.key = hash(JSON.stringify(plan)); // the same text, voices and questions: nothing new to do
   plan.voicesKey = voicesKey(bv);
+  plan.key = hash(JSON.stringify(plan)); // the same text, voices and passages: nothing new to do
   plan.start = Math.min(start, lines.length - 1);
   return plan;
+}
+
+/**
+ * Makes one of the book's characters as the phone has them (with whoever turned out to speak in a chapter it prepared
+ * meanwhile) and as they are here.
+ */
+export async function shareCast(bv) {
+  const r = await api.cast({ book: bv.bookId, cast: bv.kept() }).catch((e) => { console.warn('characters', e); return null; });
+  if (r?.cast) bv.merge(r.cast);
 }
 
 // ---- how long and how large ------------------------------------------------------------------------------------------
@@ -155,9 +151,9 @@ export const listenBytes = (chars) => (chars / CHARS_A_SECOND) * BYTES_A_SECOND;
 export function prepareMs(chars, { model = false } = {}) {
   const s = chapters?.info || {};
   const voice = (chars / CHARS_A_SECOND) * 1000 * (s.work || 0.6);
-  // the model reads the chapter once, with a third again for the questions, and names a line every 250 characters or so
-  const asks = model ? ((chars * 1.35) / 1000) * (s.askMs || 3800) + (chars / 250) * (s.lineMs || 800) : 0;
-  return voice + asks;
+  // the AI reads the chapter once, with a little of what stands before each passage again
+  const reads = model ? ((chars * 1.25 + 4000) / 1000) * (s.readMs || 2700) : 0;
+  return voice + reads;
 }
 
 // ---- what is on the phone ----------------------------------------------------------------------------------------------
@@ -260,13 +256,7 @@ export class PreparedChapters {
     return chapters?.list.find((c) => c.book === book && c.settled && page >= c.from && page <= c.to && fitsNow(c, ns)) || null;
   }
 
-  /** Whether the phone is preparing the chapter a page is in right now. */
-  working(page) {
-    const book = bookKey(this.bookId);
-    return !!chapters?.list.some((c) => c.book === book && c.state === 'working' && page >= c.from && page <= c.to);
-  }
-
-  async load(c) {
+  async load(c, bv) {
     let o = this.open.get(c.chapter);
     if (!o || o.key !== c.key) {
       const r = await api.read({ book: this.bookId, chapter: c.chapter });
@@ -277,6 +267,7 @@ export class PreparedChapters {
         o.byPage.get(l.p).push(i);
       });
       this.open.set(c.chapter, o);
+      await shareCast(bv); // who turned out to speak in it
     } else if (!o.whole) {
       // still being prepared: which sounds there are by now
       const r = await api.read({ book: this.bookId, chapter: c.chapter, brief: true });
@@ -289,7 +280,7 @@ export class PreparedChapters {
   async pageItems(page, bv) {
     if (!chapters) await refreshChapters();
     const c = this.find(page);
-    const o = c && await this.load(c);
+    const o = c && await this.load(c, bv);
     if (!o) return null;
     const raws = await bv.paragraphs(page);
     const src = new Map();
@@ -364,10 +355,12 @@ export async function prepareChapter({ book, bv, span, place = null, alive = () 
   setPlanning(now);
   try {
     return await inTurn(async () => {
+      await shareCast(bv);
       const plan = await planChapter(bv, span, { title: book.title, place, alive, onPage: (page) => setPlanning({ ...now, page }) });
       if (!alive()) return null;
       if (!plan) return false;
       noteHeard(book.id, span.key, false);
+      await shareCast(bv);
       await putChapter(book.id, span, plan, { asked: true });
       return true;
     });
@@ -399,6 +392,7 @@ export function planAhead({ book, bv, spans, page, place = null, readable = null
     }
     if (chapterMode() === 'tap') return;
     if (!(await bv.analyze(page)).english) return; // not a book for this voice
+    await shareCast(bv);
     for (const span of chaptersAhead(spans, page, (c) => chapterOf(book.id, c.key)?.chars || 0)) {
       if (!go()) return;
       const c = chapterOf(book.id, span.key);
@@ -408,7 +402,7 @@ export function planAhead({ book, bv, spans, page, place = null, readable = null
       const here = page >= span.from && page <= span.to;
       const plan = await planChapter(bv, span, { title: book.title, place: here ? place || { page, para: 0, n: 0 } : null, alive: go });
       if (!go()) return;
-      if (plan) await putChapter(book.id, span, plan);
+      if (plan) { await shareCast(bv); await putChapter(book.id, span, plan); }
     }
   });
 }

@@ -62,9 +62,9 @@ final class Phone {
         blend(c, "voice", makeMs / (float) audioMs, 0.06f);
     }
 
-    static void noteModel(Context c, long promptTokens, long promptMs, long madeTokens, long madeMs) {
-        if (promptTokens > 100 && promptMs > 0) blend(c, "read", promptMs / (float) promptTokens, 0.2f);
-        if (madeTokens > 5 && madeMs > 0) blend(c, "write", madeMs / (float) madeTokens, 0.2f);
+    /** The AI that works out who speaks has read a passage: ms for a token, averaged over the last few. */
+    static void noteModel(Context c, long tokens, long ms) {
+        if (tokens > 100 && ms > 0) blend(c, "who", ms / (float) tokens, 0.3f);
     }
 
     /** Seconds of work for a second of speech; 0 when not measured yet. */
@@ -72,11 +72,10 @@ final class Phone {
         return prefs(c).getFloat("voice", 0);
     }
 
-    /** How long the speaker model takes over a request of this many characters and lines asked about (ms). */
-    static long modelMs(Context c, int promptChars, int lines) {
-        float read = prefs(c).getFloat("read", 0);
-        float write = prefs(c).getFloat("write", 0);
-        return (long) (promptChars / 4.2f * (read > 0 ? read : 16f) + lines * 10 * (write > 0 ? write : 80f));
+    /** How long that AI takes over a passage of this many characters (ms). */
+    static long modelMs(Context c, int chars) {
+        float token = prefs(c).getFloat("who", 0);
+        return (long) (chars / 4.5f * (token > 0 ? token : 12f));
     }
 
     // ---- battery and heat ----------------------------------------------------------------------------

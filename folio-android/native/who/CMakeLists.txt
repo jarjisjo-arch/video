@@ -1,8 +1,8 @@
-# Bookden's on-phone language model: llama.cpp (unpacked next to this file by build-android.sh) and a small
-# JNI bridge, built for 64-bit ARM phones with the dot-product instructions (2018 and later; Bookden checks
+# The AI that works out who speaks: llama.cpp (unpacked next to this file by build-android.sh) and a small
+# engine around it, built for 64-bit ARM phones with the dot-product instructions (2018 and later; Bookden checks
 # the phone's processor before it loads this).
 cmake_minimum_required(VERSION 3.22.1)
-project(bookden_llm C CXX)
+project(bookden_who C CXX)
 set(CMAKE_CXX_STANDARD 17)
 
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -21,7 +21,7 @@ if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
 endif()
 add_subdirectory(llama.cpp)
 
-add_library(bookden-llm SHARED llm-core.cpp llm-jni.cpp)
-target_include_directories(bookden-llm PRIVATE llama.cpp/include llama.cpp/ggml/include)
-target_link_libraries(bookden-llm PRIVATE llama ggml log)
-target_compile_options(bookden-llm PRIVATE -O3)
+add_library(bookden-who SHARED who-core.cpp who-jni.cpp)
+target_include_directories(bookden-who PRIVATE llama.cpp/include llama.cpp/ggml/include llama.cpp/vendor)
+target_link_libraries(bookden-who PRIVATE llama ggml log)
+target_compile_options(bookden-who PRIVATE -O3)

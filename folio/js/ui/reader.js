@@ -12,8 +12,8 @@ import {
 import { ReaderEngine, AutoScroller, mergeLineRects } from '../reader/engine.js';
 import { Speaker, ttsSupported, getVoices, sortVoices } from '../reader/tts.js';
 import {
-  NaturalEngine, BookVoices, naturalState, refreshNatural, voiceInstalled, speakersInstalled, packInfo, readerOpen, warmVoice, looksEnglish,
-  releaseModelSoon, onVoiceInterrupted, SPEAKERS_PACK,
+  NaturalEngine, BookVoices, naturalState, refreshNatural, voiceInstalled, speakersInstalled, readerOpen, warmVoice, looksEnglish,
+  speakersComing, releaseModelSoon, onVoiceInterrupted, onNaturalState,
 } from '../reader/natural.js';
 import {
   chaptersSupported, chapterSpans, spanAt, PreparedChapters, prepareChapter, planAhead, refreshChapters, onChapters, chapterOf,
@@ -205,6 +205,7 @@ export function Reader({ bookId }) {
   cb.current = {
     listen: () => startSpeaking(),
     plan: () => planNow(),
+    voices: () => (speakerRef.current ? reloadVoice() : planSoon(1000)),
     player(what) {
       const sp = speakerRef.current;
       if (!sp) return;
@@ -502,11 +503,17 @@ export function Reader({ bookId }) {
   }, []);
 
   // ---- a book you listen to: the voice ready before you ask, and the next chapters prepared -----------------------
-  // what the phone has, known before the menus are opened
+  // what the phone has, known before the menus are opened; once the AI has come, the chapters are planned with it
   useEffect(() => {
-    if (!nativeVoice) return;
+    if (!nativeVoice) return undefined;
     if (!naturalState()) refreshNatural().catch(() => {});
     refreshChapters().catch(() => {});
+    let had = speakersInstalled();
+    return onNaturalState(() => {
+      const has = speakersInstalled();
+      if (has && !had) cb.current.voices();
+      had = has;
+    });
   }, []);
   const listened = () => stopRef.current?.by === 'voice' && Date.now() - (stopRef.current.ms || 0) < 21 * 86400000;
   useEffect(() => {
@@ -522,8 +529,9 @@ export function Reader({ bookId }) {
     return () => { live = false; clearTimeout(timer); };
   }, [phase, outlined]);
   /**
-   * The voice loaded before it is asked for, so that reading aloud starts at once. Not for a prepared chapter, which plays
-   * without it, nor for a page it can't read, nor where memory is short.
+   * The voice loaded before it is asked for, so that reading aloud starts at once, and the AI already reading the page and
+   * what follows, so that it knows by then who says each line. Not for a prepared chapter, which plays without them, nor
+   * for a page they can't read, nor where memory is short.
    */
   async function voiceEarly() {
     const ns = naturalSettings();
@@ -531,7 +539,18 @@ export function Reader({ bookId }) {
     if (!nativeVoice || !doc || !ns.enabled || !voiceInstalled() || (naturalState()?.info?.memory || 0) < 5.5e9) return;
     if (chapterOf(bookId, spanAt(spansRef.current, pageRef.current)?.key)?.state === 'ready') return;
     const paras = await pageParagraphs(doc, pageRef.current).catch(() => []);
-    if (docRef.current === doc && looksEnglish(paras.map((x) => x.text).join(' '))) warmVoice(ns.narrator);
+    if (docRef.current !== doc || !looksEnglish(paras.map((x) => x.text).join(' '))) return;
+    await warmVoice(ns.narrator);
+    const nat = docRef.current === doc && !paras.need && await naturalVoice().catch(() => null);
+    if (nat && docRef.current === doc) nat.voices.early(pageRef.current);
+  }
+  /** Whether a chapter's pages have text. Pages that are pictures take long to read: only what is needed of them. */
+  async function hasText(doc, span) {
+    for (const p of new Set([Math.min(span.from + 1, span.to), Math.floor((span.from + span.to) / 2)])) {
+      const paras = await pageParagraphs(doc, p).catch(() => ({ need: 'empty' }));
+      if (!paras.need || paras.ocr) return true;
+    }
+    return false;
   }
   // reading aloud goes on into another chapter: the ones after it
   const spanKey = tts?.status === 'playing' && !tts.preparing ? spanAt(spans, tts.page)?.key : null;
@@ -818,16 +837,23 @@ export function Reader({ bookId }) {
     if (!naturalState()) await refreshNatural().catch(() => null);
     const doc = docRef.current;
     if (!voiceInstalled() || !doc) return null;
-    const model = ns.characters && ns.smart && speakersInstalled() ? (packInfo(SPEAKERS_PACK)?.family || 'qwen3') : null;
+    const ai = ns.characters && ns.smart && speakersInstalled();
+    const smart = ai || (ns.characters && ns.smart && speakersComing());
+    const wants = `${smart} ${ai}`; // (bv.ai goes when the AI won't run here)
     let bv = voicesRef.current;
-    if (!bv || bv.narrator !== ns.narrator || bv.characters !== ns.characters || bv.wants !== model) {
+    if (!bv || bv.narrator !== ns.narrator || bv.characters !== ns.characters || bv.wants !== wants) {
       bv?.close();
       bv = voicesRef.current = new BookVoices({
         book: bookRef.current,
         paragraphs: async (p) => (await readableParagraphs(doc, p)).map((x) => x.text),
-        narrator: ns.narrator, characters: ns.characters, model,
+        narrator: ns.narrator, characters: ns.characters, smart, ai, pages: doc.numPages,
+        chapter: async (p) => {
+          const span = outlinedRef.current && spanAt(spansRef.current, p);
+          return span && await hasText(doc, span) ? span : null;
+        },
       });
-      bv.wants = model; // (bv.model goes when the model won't run here)
+      bv.wants = wants;
+      bv.onVoices = () => { if (voicesRef.current === bv) speakerRef.current?.voicesChanged(); };
       bv.prepared = new PreparedChapters({ bookId, settings: () => ({ narrator: bv.narrator, characters: bv.characters }) });
     }
     const engine = new NaturalEngine({ narrator: ns.narrator, voices: bv });
@@ -889,16 +915,9 @@ export function Reader({ bookId }) {
     if (!nat || docRef.current !== doc) return;
     const bv = nat.voices;
     const here = spanAt(spansRef.current, pageRef.current);
-    // pages that are pictures take long to read: only when the reader asks for the chapter
-    const readable = async (span) => {
-      for (const p of new Set([Math.min(span.from + 1, span.to), Math.floor((span.from + span.to) / 2)])) {
-        const paras = await pageParagraphs(doc, p).catch(() => ({ need: 'empty' }));
-        if (!paras.need || paras.ocr) return true;
-      }
-      return false;
-    };
     await planAhead({
-      book: bookRef.current, bv, spans: spansRef.current, page: pageRef.current, place: here && placeIn(here), readable,
+      book: bookRef.current, bv, spans: spansRef.current, page: pageRef.current, place: here && placeIn(here),
+      readable: (span) => hasText(doc, span), // chapters that are pictures only when the reader asks for them
       alive: () => docRef.current === doc && voicesRef.current === bv,
     }).catch((e) => console.warn('plan chapters', e));
   }
@@ -1337,7 +1356,7 @@ export function Reader({ bookId }) {
             </button>
             <button class="icon-btn sm" type="button" aria-label=${t('Next sentence')} onClick=${() => speakerRef.current?.skip(1)}><${Icon} name="skip-forward" /></button>
             ${tts.preparing
-              ? html`<p class="tts-now tts-preparing" aria-live="polite"><span class="spinner xs"></span>${t('Getting the voice ready…')}</p>`
+              ? html`<p class="tts-now tts-preparing" aria-live="polite"><span class="spinner xs"></span>${t(tts.asking ? 'Working out who speaks…' : 'Getting the voice ready…')}</p>`
               : html`<p class="tts-now"><span>${t('Page {page}', { page: tts.page })}${tts.who ? html`<b class="tts-who"><bdi>${tts.who.charAt(0).toUpperCase() + tts.who.slice(1)}</bdi></b>` : null}</span><bdi>${tts.sentence}</bdi></p>`}
           </div>
           <div class="tts-row tts-tools">

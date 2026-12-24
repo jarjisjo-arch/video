@@ -9,7 +9,7 @@ import { fmtBytes, fmtDuration } from '../util.js';
 import { batteryState, openAppSettings } from '../native.js';
 import {
   chaptersSupported, chaptersState, onChapters, refreshChapters, planningNow, chapterOf, bookKey, fitsNow, voicesKey,
-  chapterMode, setChapterMode, stopChapters, removeChapter, prepareMs, listenMinutes, CHARS_A_PAGE,
+  chapterMode, setChapterMode, stopChapters, removeChapter, prepareMs, listenMinutes, CHARS_A_PAGE, PLAN_VERSION,
 } from '../reader/chapters.js';
 
 /** What the phone has prepared and is doing, kept up to date: { info, list }, or null before the first look. */
@@ -26,6 +26,13 @@ export function useChapters() {
 const failed = () => toast(t('That didn’t work. Try again.'), { kind: 'error' });
 const about = (ms) => fmtDuration(Math.max(60000, ms));
 
+/** What the phone is doing for the chapter it works on, and how long it will still take: "Making the voice · about 12 min left". */
+function doing(now) {
+  if (now.wait === 'heat') return t('Waiting for the phone to cool down');
+  const left = now.leftMs > 0 ? ` · ${t('about {time} left', { time: about(now.leftMs) })}` : '';
+  return t(now.phase === 'speakers' ? 'Working out who speaks' : 'Making the voice') + left;
+}
+
 // ---- one chapter -------------------------------------------------------------------------------------------------
 
 /** What to say about a chapter: { state, line, part (0 to 1, while it is worked on) }. key: the voices of now. */
@@ -38,14 +45,16 @@ export function chapterView(bookId, span, ns, key = null) {
   }
   if (!c) return { state: 'none', line: '' };
   const now = s.info.now;
-  if (c.state === 'working' && now) {
-    const doing = now.wait === 'heat' ? t('Waiting for the phone to cool down') : now.phase === 'speakers' ? t('Working out who speaks') : t('Making the voice');
-    const left = now.leftMs > 0 && !now.wait ? ` · ${t('about {time} left', { time: about(now.leftMs) })}` : '';
-    return { state: 'working', line: doing + left, part: now.part || 0, auto: now.auto };
-  }
+  if (c.state === 'working' && now) return { state: 'working', line: doing(now), part: now.part || 0, auto: now.auto };
+  if (c.version !== PLAN_VERSION) return { state: 'old', line: t('Made by an older Bookden, which knew less well who speaks') };
   if (c.state === 'failed') return { state: 'failed', line: t('It couldn’t be prepared.') };
   if (c.state === 'waiting') {
-    return { state: 'waiting', line: t({ charging: 'Waiting until the phone charges', battery: 'Waiting: the battery is low', snooze: 'Stopped for now', tap: 'Not prepared yet' }[c.why] || 'Next in line') };
+    return {
+      state: 'waiting', line: t({
+        charging: 'Waiting until the phone charges', battery: 'Waiting: the battery is low', snooze: 'Stopped for now', tap: 'Not prepared yet',
+        ai: 'Waiting for the AI that works out who speaks to download',
+      }[c.why] || 'Next in line'),
+    };
   }
   if (!fitsNow(c, ns) || (key && c.voicesKey !== key)) return { state: 'old', line: t('The voices have changed since') };
   if (c.state === 'partial') return { state: 'partial', line: t('Partly prepared') };
@@ -109,7 +118,7 @@ function ChaptersSheet({ book, spans, page, settings, voices, onPrepare, onListe
   const i = Math.max(0, spans.findIndex((c) => page >= c.from && page <= c.to));
   const here = spans[i];
   const view = chapterView(book.id, here, ns, key);
-  const size = guess(here, ns.characters && ns.smart && !!voices?.model);
+  const size = guess(here, !!voices?.smart);
   const buttons = html`<${ChapterButtons} key="prepare" book=${book} span=${here} view=${view} onPrepare=${onPrepare} big />`;
   const listen = html`
     <button key="listen" class=${'btn btn-sm' + (view.state === 'ready' ? ' btn-primary' : '')} type="button" onClick=${() => { close(); onListen(); }}>
@@ -207,13 +216,16 @@ export function ChapterSettings({ onMode = null, inSheet = false, model = false 
         <div class="ch-card">
           <h4 class="ch-name"><bdi>${now.name}</bdi></h4>
           <p class="ch-line"><bdi>${now.title}</bdi></p>
+          <p class="ch-line" aria-live="polite">${doing(info.now)}</p>
           <${Meter} part=${info.now.part || 0} />
           <div class="ch-actions"><button class="btn btn-sm" type="button" onClick=${stop}><${Icon} name="stop" /><span>${t('Stop')}</span></button></div>
         </div>` : null}
       ${info.work > 0 ? html`<p class="set-text set-hint">${t('On this phone, an hour of listening takes about {time} to prepare.', { time: about(prepareMs(HOUR_CHARS, { model })) })}</p>` : null}
-      ${battery && !battery.free && chapterMode() !== 'tap' ? html`
+      ${battery && !battery.free && (chapterMode() !== 'tap' || info.stalledMs > 0) ? html`
         <div class="ch-tip">
-          <p class="set-text"><${Icon} name="info" /><span>${t('Your phone may stop Bookden soon after the screen turns off. To let it finish, open its settings, tap Battery and choose Unrestricted.')}</span></p>
+          <p class="set-text"><${Icon} name="info" /><span>${info.stalledMs > 0
+            ? t('Your phone stopped Bookden for {time} in the last day while it was preparing chapters. To let it go on with the screen off, open its settings, tap Battery and choose Unrestricted.', { time: about(info.stalledMs) })
+            : t('Your phone may stop Bookden soon after the screen turns off. To let it finish, open its settings, tap Battery and choose Unrestricted.')}</span></p>
           <button class="btn btn-sm" type="button" onClick=${openAppSettings}><${Icon} name="settings" /><span>${t('Open Bookden’s settings')}</span></button>
         </div>` : null}
       ${!inSheet ? [...books].map(([book, b]) => html`

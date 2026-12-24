@@ -11,7 +11,7 @@ await test('Listening', async (app) => {
   unplugged(); // and no permission for notifications: the player on the lock screen doesn't need it
   await app.start();
   shot('library');
-  await app.download(...PACKS); // with the speaker model working on the page ahead at the same time
+  await app.download(...PACKS); // with the AI that works out who speaks reading the pages ahead at the same time
   const id = await app.addBook();
   await app.goPage(2);
   const stop = () => app.run(async (b) => (await import('/js/store.js')).state.books.get(b).progress.stop, id);
@@ -31,8 +31,9 @@ await test('Listening', async (app) => {
   log(`  ${s.lines} lines; silence between them: ${s.middle} ms in the middle, ${s.longest} ms at most`);
   expect(s.longest < 700, 'no silence while the lines after the first are still being made');
   log('  made ahead:', plays.filter((p) => p.end).map((p) => `${(p.makeMs / Math.max(1, p.audioMs)).toFixed(2)}`).join(' '), '(seconds of work for a second of speech)');
-  const ml = await app.run(() => window.__rec.calls.find((c) => c.method === 'llmLoad'));
-  if (ml) log(`  the speaker model was called for ${ml.call - first.start} ms after the first sound, and ${ml.end ? `there ${ml.end - ml.call} ms later (it waits for the voice)` : 'is still waiting for the voice'}`);
+  const reads = () => app.run(() => window.__rec.calls.filter((c) => c.method === 'whoRead'));
+  const read = (await reads())[0];
+  if (read) log(`  the AI was given its first passage ${read.call - first.start} ms after the first sound, and ${read.end ? `had read it ${read.end - read.call} ms later${read.error ? ': ' + read.error : ''}` : 'is still reading it, or waiting for the voice'}`);
   expect(plays.filter((p) => p.outcome === 'done').length >= 4, 'several lines were read to their end');
   const pl = player();
   expect(pl?.state === 'PLAYING' && /Six Chapters|novel/i.test(pl.text), 'the phone knows it is playing: ' + JSON.stringify(pl));
@@ -87,8 +88,9 @@ await test('Listening', async (app) => {
   const late = plays.map((p) => ({ text: p.text, over: (p.end || now) - (p.start || now) - (p.audioMs || p.text.length * 80 + 1000) })).sort((a, b) => b.over - a.over)[0];
   expect(late.over < 2500, `reading never fell asleep: no line took more than ${Math.round(late.over)} ms longer than its sound (“${late.text.slice(0, 40)}”)`);
   expect(k.longest < 2500, 'no long silence');
-  const model = (await app.run(() => window.__rec.calls.filter((c) => c.method === 'llmRun' && c.end))).map((c) => Math.round((c.end - c.call) / 1000));
-  if (model.length) log(`  the speaker model meanwhile answered ${model.length} times, in ${model.join(', ')} s`);
+  const passages = await reads();
+  if (passages.length) log(`  the AI read ${passages.filter((c) => c.end && !c.error).length} passages so far, in ${passages.filter((c) => c.end).map((c) => Math.round((c.end - c.call) / 1000)).join(', ')} s`);
+  if (PACKS.includes('who')) expect(passages.some((c) => c.end && !c.error), 'the AI has read ahead while the voice was speaking');
 
   log('stopped from the lock screen');
   sh('cmd media_session dispatch stop');

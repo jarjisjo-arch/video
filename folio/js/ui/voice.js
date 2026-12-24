@@ -1,5 +1,5 @@
 // The natural voice's screens: its part of Settings (download, narrator, a voice for each character, the
-// speaker model), the same in a sheet from the reader, and the sheet of a book's characters and their voices.
+// AI that works out who speaks), the same in a sheet from the reader, and the sheet of a book's characters and their voices.
 
 import { html, useState, useEffect } from '../lib.js';
 import { Icon } from '../icons.js';
@@ -220,15 +220,15 @@ export function NaturalVoiceSettings() {
         ${ns.characters && speakersSupported() ? html`
           <div class="nv-smart">
             ${sst.state === 'installed' ? html`
-              <${Switch} id="nv-smart" label=${t('Smarter speaker detection')}
-                hint=${t('A small model on your phone works out who says the lines the words alone don’t settle. It uses more battery while reading aloud.')}
+              <${Switch} id="nv-smart" label=${t('AI reads the story first')}
+                hint=${t('It works out who says each line, so the right voice reads it. Off, Bookden goes by the words next to a line and is often wrong.')}
                 checked=${ns.smart} onChange=${(v) => setNatural({ smart: v })} />
               <div class="set-row">
-                <span class="set-label set-hint">${t('Speaker model · {size}', { size: size(sst.bytes || spack?.bytes) })}</span>
-                <button class="btn btn-sm btn-quiet" type="button" onClick=${() => remove(SPEAKERS_PACK, t('the speaker model'))}><${Icon} name="trash" /><span>${t('Remove')}</span></button>
+                <span class="set-label set-hint">${t('The AI · {size} on this phone', { size: size(sst.bytes || spack?.bytes) })}</span>
+                <button class="btn btn-sm btn-quiet" type="button" onClick=${() => remove(SPEAKERS_PACK, t('the AI that works out who speaks'))}><${Icon} name="trash" /><span>${t('Remove')}</span></button>
               </div>` : spack ? html`
-              <${PackDownload} pack=${SPEAKERS_PACK} label=${t('Smarter speaker detection')}
-                hint=${t('A small model on your phone works out who says the lines the words alone don’t settle. Optional.')} />` : null}
+              <${PackDownload} pack=${SPEAKERS_PACK} label=${t('AI that works out who speaks')}
+                hint=${t('It reads the story first, on your phone, so each line gets the right voice. Without it Bookden goes by the words next to a line and is often wrong.')} />` : null}
           </div>` : null}
         <div class="set-row">
           <span class="set-label set-hint">${t('Natural voice · {size} on this phone', { size: size(vst.bytes) })}${packOutdated(VOICE_PACK) ? html`<br />${t('A newer version is available.')}` : null}</span>
@@ -239,7 +239,7 @@ export function NaturalVoiceSettings() {
         </div>`}
       ${isActive(vst) && installed ? html`<${PackDownload} pack=${VOICE_PACK} label=${t('Natural voice')} hint="" />` : null}
       ${installed && ns.enabled ? html`<${ChapterSettings} model=${ns.characters && ns.smart && speakersInstalled()} />` : null}
-      <p class="set-text set-hint nv-credits">${t('The voice is Kokoro (Apache 2.0), played by sherpa-onnx and eSpeak NG (GPL 3.0). Speaker model: Qwen (Apache 2.0). Everything runs on your phone; nothing you read is sent anywhere.')}</p>
+      <p class="set-text set-hint nv-credits">${t('The voice is Kokoro (Apache 2.0), played by sherpa-onnx and eSpeak NG (GPL 3.0). The AI is ModernBookNLP by Gaspard Michel (MIT), built on ModernBERT (Apache 2.0), run by llama.cpp (MIT) and trained on the Project Dialogism Novel Corpus by Vishnubhotla, Hammond and Hirst (CC BY 4.0). Everything runs on your phone; nothing you read is sent anywhere.')}</p>
     </div>`;
 }
 

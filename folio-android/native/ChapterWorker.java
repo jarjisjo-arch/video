@@ -2,12 +2,18 @@ package com.bookden.reader;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Log;
+import com.bookden.who.WhoSpeaks;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.json.JSONArray;
@@ -15,10 +21,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Prepares chapters to listen to, with no need of Bookden's screen: first the speaker model goes over the whole
- * chapter and says who speaks the lines the words alone don't settle, then every line is made into sound and kept.
- * The two never run together, so each has the phone's processor to itself. It runs inside ChapterService (a
- * notification with its progress) or ChapterJob (Android starts it when the phone is charging).
+ * Prepares chapters to listen to, with no need of Bookden's screen: first the AI reads the whole chapter and works out
+ * who says each line, then everyone who speaks gets a voice and every line is made into sound and kept. The two never
+ * run together, so each has the phone's processor to itself. It runs inside ChapterService (a notification with its
+ * progress) or ChapterJob (Android starts it when the phone is charging).
  *
  * What to prepare is a list kept on the phone: chapters the reader asked for, then the ones that come next in the
  * book being listened to. Those are prepared by themselves while the phone charges, at any time, or not at all
@@ -27,6 +33,7 @@ import org.json.JSONObject;
 final class ChapterWorker {
 
     private static final String TAG = "BookdenChapters";
+    static final int PLAN = 2; // the plans this can work through (PLAN_VERSION in folio/js/reader/chapters.js)
     private static final String[] ABOUT = {"title", "name", "from", "to", "narrator", "characters", "count", "chars", "version", "model", "key", "voicesKey"};
     private static ChapterWorker shared;
 
@@ -145,19 +152,13 @@ final class ChapterWorker {
     private synchronized void putNow(ChapterStore store, String b, String c, JSONObject plan, boolean asked) throws IOException, JSONException {
         if (plan != null) {
             JSONObject old = store.read("plan.json");
-            boolean sameAsks = old != null && old.optString("asksKey").equals(plan.optString("asksKey"));
-            boolean samePlan = old != null && old.optString("key").equals(plan.optString("key"));
-            if (!sameAsks) new File(store.dir, "answers.json").delete();
-            if (!samePlan) {
+            if (old == null || !old.optString("key").equals(plan.optString("key"))) {
                 new File(store.dir, "lines.json").delete();
                 new File(store.dir, "done.json").delete();
                 store.write("plan.json", plan);
-                // nothing (more) to ask the speaker model: who says what is settled now, and lines made for an
-                // earlier plan can be heard straight away
-                JSONObject answers = store.read("answers.json");
-                JSONArray asks = plan.optJSONArray("asks");
-                int open = asks == null ? 0 : asks.length() - (answers == null ? 0 : answers.length());
-                if (open <= 0 || !SpeakerModel.get(context).installed()) store.write("lines.json", settle(plan, answers).json);
+                // nothing (more) for the AI to read: who says what is settled now, and lines made for an earlier plan can
+                // be heard straight away
+                if (toRead(plan, store).isEmpty()) settleNow(b, store, plan);
             }
             // the few facts the screens show, without reading the whole plan each time
             JSONObject was = store.read("about.json");
@@ -203,6 +204,33 @@ final class ChapterWorker {
         ChapterStore.delete(ChapterStore.dir(context, b, c));
     }
 
+    // ---- the book's characters ---------------------------------------------------------------------------
+
+    private File castFile(String book) {
+        return new File(new File(ChapterStore.base(context), book), "cast.json");
+    }
+
+    /**
+     * A book's characters and their voices, { name: { v, g, n, ai (how much the AI has heard them say), … } }. from: as
+     * Bookden's page has them, or null. Whoever turned out to speak in a chapter prepared since is added to them, and what
+     * comes of it is kept here and returned: page and phone give everyone the same voice.
+     */
+    synchronized JSONObject cast(String book, JSONObject from) throws IOException, JSONException {
+        File f = castFile(ChapterStore.safe(book));
+        JSONObject here = ChapterStore.readJson(f);
+        if (from == null) return here == null ? new JSONObject() : here;
+        for (Iterator<String> it = here == null ? null : here.keys(); it != null && it.hasNext(); ) {
+            String name = it.next();
+            JSONObject a = here.getJSONObject(name);
+            JSONObject b = from.optJSONObject(name);
+            if (b == null) from.put(name, a);
+            else if (a.has("ai") && !b.has("ai") && !b.optBoolean("fixed")) for (String k : new String[] {"ai", "ag", "v"}) if (a.has(k)) b.put(k, a.get(k));
+        }
+        f.getParentFile().mkdirs();
+        ChapterStore.writeJson(f, from);
+        return from;
+    }
+
     /** Removes everything prepared (for one book, or all of them with book ""). */
     void removeAll(String book) {
         String b = book == null || book.isEmpty() ? "" : ChapterStore.safe(book);
@@ -218,6 +246,7 @@ final class ChapterWorker {
             if (!b.isEmpty() && !d.getName().equals(b)) continue;
             File[] chapters = d.listFiles(File::isDirectory);
             for (File ch : chapters == null ? new File[0] : chapters) ChapterStore.delete(ch);
+            VoicePacks.deleteTree(d);
         }
     }
 
@@ -240,6 +269,9 @@ final class ChapterWorker {
 
     // why a chapter has to wait: null when it can go on
     private String why(JSONObject it, boolean charging, int level) {
+        JSONObject about = ChapterStore.get(context, it.optString("book"), it.optString("chapter")).read("about.json");
+        if (about == null || about.optInt("version") != PLAN) return "old"; // planned by an older Bookden: it is planned again when the book is opened
+        if (about.optBoolean("model") && !SpeakerModel.get(context).installed()) return "ai"; // still to be downloaded
         if (!it.optBoolean("auto")) return charging || level > 10 ? null : "battery";
         String mode = mode();
         if ("tap".equals(mode)) return "tap";
@@ -284,7 +316,7 @@ final class ChapterWorker {
         return thread != null && !stopping;
     }
 
-    /** Whether it still needs the voice or the speaker model: told to stop, it finishes the line it is making. */
+    /** Whether it still needs the voice or the AI: told to stop, it finishes the line it is making. */
     synchronized boolean running() {
         return thread != null;
     }
@@ -317,13 +349,17 @@ final class ChapterWorker {
             again = true; // it may be on its way out: it looks at this before it goes
             return;
         }
-        thread = new Thread(this::work, "bookden-chapters");
-        thread.start();
+        Thread t = new Thread(this::work, "bookden-chapters");
+        thread = t;
+        t.start();
+        Thread clock = new Thread(() -> watchClock(t), "bookden-chapters-clock");
+        clock.setDaemon(true);
+        clock.start();
     }
 
     /**
-     * Stops after the line being made (or at once, while the speaker model works). What is made stays. For everyone who
-     * looks it has stopped now: a long line can take some seconds.
+     * Stops after the line being made (or at once, while the AI reads). What is made stays. For everyone who looks it has
+     * stopped now: a long line can take some seconds.
      */
     void stop(String why) {
         synchronized (this) {
@@ -347,6 +383,33 @@ final class ChapterWorker {
         try {
             t.join(30000);
         } catch (InterruptedException ignored) {}
+    }
+
+    // Notices when the phone has put the work to sleep: a look every few seconds that comes much too late. (Many phones do
+    // that some time after the screen goes off, notification or not; Settings says so, and what helps.)
+    private void watchClock(Thread work) {
+        final long every = 5000;
+        for (long t = SystemClock.elapsedRealtime(); work.isAlive(); ) {
+            try {
+                work.join(every);
+            } catch (InterruptedException e) {
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (now - t > every + 60000) noteStall(now - t - every);
+            t = now;
+        }
+    }
+
+    private void noteStall(long ms) {
+        Log.i(TAG, "the phone stopped the work for " + ms / 1000 + " s");
+        long now = System.currentTimeMillis();
+        prefs().edit().putLong("stalled", stalledMs() + ms).putLong("stalledAt", now).apply();
+    }
+
+    /** How long the phone has kept the work stopped (ms), as of the last day it did. */
+    private long stalledMs() {
+        return System.currentTimeMillis() - prefs().getLong("stalledAt", 0) < 24 * 3600000L ? prefs().getLong("stalled", 0) : 0;
     }
 
     private void work() {
@@ -422,67 +485,51 @@ final class ChapterWorker {
 
         NaturalVoice voice = NaturalVoice.get(context);
         JSONArray lines = plan.getJSONArray("lines");
-        JSONArray asks = plan.optJSONArray("asks");
-        if (asks == null) asks = new JSONArray();
         SpeakerModel model = SpeakerModel.get(context);
-        JSONObject answers = store.read("answers.json");
-        if (answers == null) answers = new JSONObject();
 
         // how long each part should take, for the progress and the time left
-        float work = Phone.voiceWork(context) > 0 ? Phone.voiceWork(context) : 0.6f;
-        double perChar = 1000 / 17.0 * work; // ms of work for a character
+        double perChar = 1000 / 17.0 * voiceWork(); // ms of work for a character
         long chars = 0;
         for (int i = 0; i < lines.length(); i++) if (!lines.getJSONObject(i).has("x")) chars += lines.getJSONObject(i).getString("s").length();
-        boolean useModel = plan.optBoolean("model") && model.installed();
-        double[] askMs = new double[asks.length()];
-        double askAll = 0;
-        for (int i = 0; useModel && i < asks.length(); i++) {
-            JSONObject a = asks.getJSONObject(i);
-            askMs[i] = Phone.modelMs(context, a.getString("prompt").length(), a.getJSONArray("lines").length());
-            askAll += askMs[i];
-        }
-        double all = askAll + chars * perChar;
+        List<JSONObject> passages = model.installed() ? toRead(plan, store) : new ArrayList<>();
+        double reading = 0; // ms, for the AI to read them
+        for (JSONObject w : passages) reading += Phone.modelMs(context, w.getString("t").length());
+        double all = reading + chars * perChar;
 
-        // 1. who speaks: the model, over the whole chapter
+        // 1. who speaks: the AI reads the whole chapter
         double done = 0;
-        if (useModel && answers.length() < asks.length()) {
+        if (!passages.isEmpty()) {
             s.phase = "speakers";
-            if (!voice.busy() && !FolioNativePlugin.readerOpen) voice.unload(); // room for the model
-            for (int i = 0; i < asks.length(); i++) {
-                String key = String.valueOf(i);
-                if (!answers.has(key)) {
-                    s.part = done / all;
-                    s.leftMs = (long) (all - done);
-                    tell(false, false);
+            if (!voice.busy() && !FolioNativePlugin.readerOpen) voice.unload(); // room for it
+            for (JSONObject w : passages) {
+                double takes = Phone.modelMs(context, w.getString("t").length());
+                s.part = done / all;
+                s.leftMs = (long) (all - done);
+                tell(false, false);
+                while (true) {
                     pause(it, s);
-                    JSONObject a = asks.getJSONObject(i);
-                    String text = "";
                     try {
-                        text = model.run(a.getString("prompt"), a.getString("grammar"), a.getInt("max"), Phone.workThreads(), () -> stopping).text;
+                        model.read(store, w.getString("k"), w.toString(), () -> stopping);
+                        break;
                     } catch (IllegalStateException e) {
                         if (stopping) throw new Stopped(stopWhy);
-                        if ("cancelled".equals(e.getMessage())) { // told to stop, and to go on before it had: asked again
-                            i--;
-                            continue;
-                        }
-                        Log.w(TAG, "speaker model: " + e.getMessage()); // the words' own answer stands for these lines
+                        if ("cancelled".equals(e.getMessage())) continue; // told to stop, and to go on before it had: asked again
+                        Log.w(TAG, "who speaks: " + e.getMessage()); // the words' own answer stands for these lines
+                        break;
                     }
-                    answers.put(key, text);
-                    store.write("answers.json", answers);
                 }
-                done += askMs[i];
+                done += takes;
             }
             model.unload(); // and room for the voice
         }
 
         // 2. a voice for each line
-        Settled settled = settle(plan, answers);
-        store.write("lines.json", settled.json);
+        Settled settled = settleNow(b, store, plan);
         store.keepOnly(settled.ids);
+        done = reading;
 
         // 3. the sound, from where the reader is to the end, then the part before
         s.phase = "voice";
-        done = askAll;
         String accent = plan.optString("accent", "us");
         int first = Math.max(0, Math.min(lines.length() - 1, plan.optInt("start")));
         for (int k = 0; k < lines.length(); k++) {
@@ -493,7 +540,7 @@ final class ChapterWorker {
             String text = l.getString("s");
             if (store.find(id) == null) {
                 s.part = done / all;
-                s.leftMs = (long) ((all - done) / perChar * 1000 / 17.0 * (Phone.voiceWork(context) > 0 ? Phone.voiceWork(context) : 0.6f));
+                s.leftMs = (long) ((all - done) / perChar * 1000 / 17.0 * voiceWork());
                 tell(false, false);
                 pause(it, s);
                 store.add(id, voice.makeForChapter(text, settled.voices[i], accent));
@@ -514,21 +561,71 @@ final class ChapterWorker {
         tell(false, true);
     }
 
+    private float voiceWork() {
+        float work = Phone.voiceWork(context);
+        return work > 0 ? work : 0.6f;
+    }
+
     // ---- who says each line ---------------------------------------------------------------------------------
+
+    /** The chapter's passages the AI hasn't read yet. */
+    private static List<JSONObject> toRead(JSONObject plan, ChapterStore store) throws JSONException {
+        List<JSONObject> out = new ArrayList<>();
+        JSONObject who = plan.optJSONObject("who");
+        JSONArray windows = who == null ? null : who.optJSONArray("windows");
+        JSONObject answers = store.read("answers.json");
+        for (int i = 0; windows != null && i < windows.length(); i++) {
+            JSONObject w = windows.getJSONObject(i);
+            if (answers == null || !answers.has(w.getString("k"))) out.add(w);
+        }
+        return out;
+    }
+
+    /** What the AI makes of the chapter as a whole, from its answers for the passages; null without any. */
+    private static JSONObject decide(JSONObject plan, ChapterStore store) throws JSONException {
+        JSONObject who = plan.optJSONObject("who");
+        JSONObject answers = store.read("answers.json");
+        if (who == null || answers == null || !WhoSpeaks.available()) return null;
+        JSONArray windows = who.getJSONArray("windows");
+        JSONArray given = new JSONArray();
+        for (int i = 0; i < windows.length(); i++) {
+            String a = answers.optString(windows.getJSONObject(i).getString("k"));
+            if (!a.isEmpty()) given.put(new JSONObject(a));
+        }
+        if (given.length() == 0) return null;
+        JSONObject q = new JSONObject().put("people", who.getJSONArray("people")).put("turns", who.getJSONArray("turns")).put("answers", given);
+        return new JSONObject(WhoSpeaks.decide(q.toString()));
+    }
+
+    // who says what, as far as it is known, and a voice for each line; the book's characters gain the ones who speak
+    private synchronized Settled settleNow(String book, ChapterStore store, JSONObject plan) throws IOException, JSONException {
+        JSONObject cast = cast(book, null);
+        String before = cast.toString();
+        JSONObject decision = null;
+        try {
+            decision = decide(plan, store);
+        } catch (IllegalStateException | JSONException e) {
+            Log.w(TAG, "who speaks", e);
+        }
+        Settled settled = settle(plan, decision, cast);
+        if (!cast.toString().equals(before)) cast(book, cast);
+        store.write("lines.json", settled.json);
+        return settled;
+    }
 
     static final class Settled {
         int[] voices; // for each line
         final Set<String> ids = new HashSet<>(); // the sounds the chapter needs
-        JSONObject json; // { v: [the voice of each line], w: [who says it, or ""], named: lines the model named }
+        JSONObject json; // { v: [the voice of each line], w: [who says it, or ""], named: pieces of speech the AI gave to someone }
     }
 
     /**
-     * Puts the model's answers into the plan. plan: { narrator, voices: { name: voice }, genders: { name: "m" | "f" },
-     * segs: [{ v, w }] (each piece of speech, with the voice and the name the words alone give it), lines: [{ q (its
-     * piece of speech, or -1), h, … }], asks: [{ lines: [{ q, g }] }] }. An answer is taken when it names someone,
-     * and someone of the right gender where the words say "he" or "she". (speakers-llm.js applyAnswer does the same.)
+     * A voice for each line. plan: { narrator, pools: { m: [voices], f: [voices] }, segs: [{ v, w }] (each piece of
+     * speech, with the voice and the name the words alone give it), lines: [{ q (its piece of speech, or -1), h, … }],
+     * who: { people: [{ n, d, r }], segs: [which piece of the plan's each piece it was asked about is], … } }.
+     * decision: what the AI made of it (bookden_who_decide), or null: then the words' own answer stands.
      */
-    static Settled settle(JSONObject plan, JSONObject answers) throws JSONException {
+    static Settled settle(JSONObject plan, JSONObject decision, JSONObject cast) throws JSONException {
         JSONArray segs = plan.optJSONArray("segs");
         int n = segs == null ? 0 : segs.length();
         int[] v = new int[n];
@@ -537,28 +634,21 @@ final class ChapterWorker {
             v[i] = segs.getJSONObject(i).getInt("v");
             w[i] = segs.getJSONObject(i).optString("w");
         }
-        JSONObject voices = plan.optJSONObject("voices");
-        JSONObject genders = plan.optJSONObject("genders");
-        JSONArray asks = plan.optJSONArray("asks");
+        int narrator = plan.getInt("narrator");
         int named = 0;
-        for (int i = 0; asks != null && voices != null && answers != null && i < asks.length(); i++) {
-            JSONObject got;
-            try {
-                got = new JSONObject(answers.optString(String.valueOf(i), "{}"));
-            } catch (JSONException e) {
-                continue; // cut short
-            }
-            JSONArray of = asks.getJSONObject(i).getJSONArray("lines");
-            for (int k = 0; k < of.length(); k++) {
-                JSONObject line = of.optJSONObject(k);
-                String name = got.optString(String.valueOf(k + 1));
-                if (line == null || name.isEmpty() || !voices.has(name)) continue;
-                String want = line.optString("g");
-                String is = genders == null ? "" : genders.optString(name);
-                if (!want.isEmpty() && !is.isEmpty() && !want.equals(is)) continue;
-                int q = line.getInt("q");
-                v[q] = voices.getInt(name);
-                w[q] = name;
+        JSONObject who = plan.optJSONObject("who");
+        if (who != null && decision != null) {
+            JSONArray people = who.getJSONArray("people");
+            JSONArray of = who.getJSONArray("segs");
+            JSONArray says = decision.getJSONArray("who");
+            int[] voice = voices(people, decision, plan.getJSONObject("pools"), narrator, cast, new JSONObject());
+            for (int i = 0; i < says.length(); i++) {
+                int p = says.getInt(i);
+                int at = of.getInt(i);
+                if (p < 0 || at < 0) continue;
+                String name = people.getJSONObject(p).getString("n");
+                v[at] = voice[p];
+                w[at] = name.startsWith("#") ? "" : name;
                 named++;
             }
         }
@@ -567,7 +657,6 @@ final class ChapterWorker {
         out.voices = new int[lines.length()];
         JSONArray lv = new JSONArray();
         JSONArray lw = new JSONArray();
-        int narrator = plan.getInt("narrator");
         for (int i = 0; i < lines.length(); i++) {
             JSONObject l = lines.getJSONObject(i);
             int q = l.optInt("q", -1);
@@ -578,6 +667,82 @@ final class ChapterWorker {
         }
         out.json = new JSONObject().put("v", lv).put("w", lw).put("named", named);
         return out;
+    }
+
+    /**
+     * A voice for each of the people named in a chapter: the ones who speak in it, as the AI has it (decision, see
+     * bookden_who_decide). Whoever has a voice keeps it, unless it turns out to be a man's for a woman or the other way
+     * round (and the reader didn't choose it), or was only a guess from the words and somebody else's now. The others
+     * choose in the order of how much they say: a voice nobody in the book has, or else one that isn't heard in this
+     * chapter, from whoever says least. Someone without a name ("the girl") chooses from the end of the list.
+     * cast (the book's characters) and nameless ({ "the girl": her voice }) gain the ones who speak.
+     */
+    static int[] voices(JSONArray people, JSONObject decision, JSONObject pools, int narrator, JSONObject cast, JSONObject nameless) throws JSONException {
+        JSONArray says = decision.getJSONArray("who");
+        JSONArray genders = decision.getJSONArray("g");
+        int[] out = new int[people.length()];
+        int[] lines = new int[out.length];
+        String[] g = new String[out.length];
+        for (int i = 0; i < says.length(); i++) if (says.getInt(i) >= 0) lines[says.getInt(i)]++;
+        Arrays.fill(out, narrator); // (whoever tells the story, when they speak in it)
+        Map<Integer, Integer> used = new HashMap<>(); // voice -> how much is said with it in the book
+        for (Iterator<String> it = cast.keys(); it.hasNext(); ) {
+            JSONObject c = cast.optJSONObject(it.next());
+            if (c != null && c.has("v") && (c.has("ai") || c.optBoolean("fixed"))) used.merge(c.getInt("v"), 1 + c.optInt("ai"), Integer::sum);
+        }
+        Set<Integer> here = new HashSet<>();
+        List<Integer> others = new ArrayList<>();
+        for (int p = 0; p < out.length; p++) {
+            JSONObject x = people.getJSONObject(p);
+            String name = x.getString("n");
+            if (lines[p] == 0 || name.startsWith("#")) continue;
+            boolean role = x.optInt("r") != 0;
+            JSONObject c = role ? null : cast.optJSONObject(name);
+            g[p] = genders.optString(p);
+            // what the AI made of a man or woman it has heard say more than here stands
+            if (c != null && c.has("ag") && c.optInt("ai") > lines[p] && x.optString("g").isEmpty()) g[p] = c.getString("ag");
+            int v = role ? nameless.optInt(name, -1) : c == null ? -1 : c.optInt("v", -1);
+            boolean fits = g[p].isEmpty() || has(pools.getJSONArray(g[p]), v);
+            boolean own = role ? !here.contains(v) : c != null && (c.has("ai") || !used.containsKey(v) && !here.contains(v));
+            if (v >= 0 && v != narrator && (fits && own || c != null && c.optBoolean("fixed"))) {
+                out[p] = v;
+                here.add(v);
+            } else others.add(p);
+        }
+        others.sort((a, b) -> lines[b] - lines[a]);
+        for (int p : others) {
+            JSONObject x = people.getJSONObject(p);
+            JSONArray pool = pools.getJSONArray(g[p].isEmpty() ? x.optString("d", "m") : g[p]);
+            long least = Long.MAX_VALUE;
+            for (int k = 0; k < pool.length(); k++) {
+                int v = pool.getInt(x.optInt("r") != 0 ? pool.length() - 1 - k : k);
+                long cost = (here.contains(v) ? 1000000000L : 0) + (used.containsKey(v) ? used.get(v) : 0);
+                if (cost >= least) continue;
+                least = cost;
+                out[p] = v;
+            }
+            here.add(out[p]);
+            if (x.optInt("r") == 0) used.merge(out[p], 1 + lines[p], Integer::sum);
+        }
+        for (int p = 0; p < out.length; p++) {
+            JSONObject x = people.getJSONObject(p);
+            String name = x.getString("n");
+            if (lines[p] == 0 || name.startsWith("#")) continue;
+            if (x.optInt("r") != 0) {
+                nameless.put(name, out[p]);
+                continue;
+            }
+            JSONObject c = cast.optJSONObject(name);
+            if (c == null) cast.put(name, c = new JSONObject());
+            c.put("v", out[p]).put("ai", Math.max(c.optInt("ai"), lines[p]));
+            if (!g[p].isEmpty()) c.put("ag", g[p]);
+        }
+        return out;
+    }
+
+    private static boolean has(JSONArray a, int v) {
+        for (int i = 0; a != null && i < a.length(); i++) if (a.optInt(i) == v) return true;
+        return false;
     }
 
     // ---- for the screens --------------------------------------------------------------------------------------
@@ -621,7 +786,7 @@ final class ChapterWorker {
         }
         JSONObject r = new JSONObject().put("chapters", out).put("bytes", bytes).put("mode", mode()).put("running", working())
             .put("charging", Phone.charging(context)).put("work", Phone.voiceWork(context))
-            .put("askMs", Phone.modelMs(context, 1000, 0)).put("lineMs", Phone.modelMs(context, 0, 1));
+            .put("readMs", Phone.modelMs(context, 1000)).put("stalledMs", stalledMs());
         if (s != null) {
             r.put("now", new JSONObject().put("book", s.book).put("chapter", s.chapter).put("phase", s.phase).put("part", s.part)
                 .put("leftMs", s.leftMs).put("wait", s.wait).put("auto", s.auto));

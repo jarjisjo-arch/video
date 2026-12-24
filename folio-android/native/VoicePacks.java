@@ -26,8 +26,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * The extra downloads behind Bookden's natural voice (the Kokoro voice, the small Qwen model that works
- * out who is speaking), fetched inside the app the first time a reader turns them on, the way a game
+ * The extra downloads behind Bookden's natural voice (the Kokoro voice, the AI that works out who is
+ * speaking), fetched inside the app the first time a reader turns them on, the way a game
  * downloads its extra content. Android's download manager does the downloading (it carries on in the
  * background, shows its progress in a notification and can wait for Wi-Fi); then the file is checked
  * against its SHA-256 and unpacked into the app's own storage. Removing a pack frees the space.
