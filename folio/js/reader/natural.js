@@ -564,6 +564,7 @@ export class BookVoices {
     this.busy = false; // the AI is reading
     this.looking = 0; // what it has said before is being fetched
     this.begun = false; // a line is heard, or waits: the AI may start
+    this.rests = 0; // goes up when reading aloud is stopped
     this.patience = PATIENCE;
     this.news = []; // who waits for what the AI says next
     this.closed = false;
@@ -807,7 +808,11 @@ export class BookVoices {
   }
 
   /** Reading aloud stopped: no more passages until it goes on. */
-  rest() { this.begun = false; }
+  rest() {
+    this.begun = false;
+    this.rests++;
+    this.tell(); // no line waits for the AI any more
+  }
 
   // reads passage after passage while reading aloud goes on; most: so many even when it doesn't
   async pump(most = 0) {
@@ -927,12 +932,14 @@ export class BookVoices {
     if (!this.looking) this.begin();
     const open = () => this.ai && (this.busy || this.looking) && !this.closed && !seg.read && !CERTAIN.has(seg.how) && this.patience > 0;
     if (!open()) return null;
+    const { rests } = this;
     return (async () => {
       while (open()) {
         const t0 = performance.now();
         let timer = 0;
         await new Promise((ok) => { this.news.push(ok); timer = setTimeout(ok, this.patience); });
         clearTimeout(timer);
+        if (rests !== this.rests) return; // reading aloud was stopped meanwhile
         if (!this.looking) this.begin(); // it hasn't been asked about this line before
         if (open()) this.patience -= performance.now() - t0;
       }

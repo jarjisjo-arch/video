@@ -20,9 +20,10 @@ ABI="${TEST_ABI:-arm64-v8a}" # the processor the natural voice and the AI that w
 
 npm ci --no-audit --no-fund
 ./copy-web.sh
-# an app that can't open, or that finds a page's paragraphs worse than before, isn't built
+# an app that can't open, or that tells a page's paragraphs and what people say apart worse than before, isn't built
 node check-imports.mjs www/js
 node test/paragraphs.mjs www/js
+node test/speech.mjs www/js
 rm -rf android
 npx cap add android
 npx capacitor-assets generate --android \

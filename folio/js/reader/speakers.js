@@ -181,11 +181,25 @@ export function splitParts(text, { open = false, singles = false } = {}) {
     if (c === '"') return opensAfter(i);
     return false;
   };
+  // In ‘single-quote’ books the closing mark is also the apostrophe: don’t, the servants’ hall, goin’ home, give ’em up. A
+  // closing one nearly always has the sentence's own mark before it. Right after a letter it is an apostrophe when such a
+  // closing one follows before anything else opens; where none does, it closes a few words (the ‘duke’), and in a long
+  // speech that goes on in the next paragraph it is an apostrophe if the word before it can have one.
+  const word = (i) => /[\p{L}\p{N}]/u.test(text[i] || '');
+  const closesAt = (i) => {
+    if (!word(i - 1)) return !(word(i + 1) && /[\s([{‘“—–-]/.test(text[i - 1] || ' '));
+    if (word(i + 1)) return false;
+    for (let j = i + 1; j < text.length; j++) {
+      if (text[j] === '‘' && opensAfter(j)) return true;
+      if (text[j] === '’' && /[.,!?;:…—–”"»)-]/.test(text[j - 1]) && !word(j + 1)) return false;
+    }
+    if (!/^’\s+\p{L}/u.test(text.slice(i, i + 20))) return true;
+    const long = (open && !start) || text.slice(start, i).split(/\s+/).length > 8;
+    return !(long && /(?:[sxz]|in|(?:^|[^\p{L}])\p{L}{1,3})$/iu.test(text.slice(Math.max(0, i - 12), i)));
+  };
   const isCloseAt = (i) => {
     const c = text[i];
-    // in ‘single-quote’ books, ’ closes a quote unless it sits inside a word (don’t, o’clock)
-    if (singles) return c === '’' && !(/[A-Za-z]/.test(text[i - 1] || '') && /[A-Za-z]/.test(text[i + 1] || ''));
-    return c === '”' || c === '»' || c === '"';
+    return singles ? c === '’' && closesAt(i) : c === '”' || c === '»' || c === '"';
   };
   for (let i = 0; i < text.length; i++) {
     if (!inQ && isOpenAt(i)) {

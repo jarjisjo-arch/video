@@ -16,7 +16,7 @@ const { whoRequest } = await import(path.join(js, 'who.js'));
 
 // how many lines in a hundred must be given to the right person at least: in novels the AI has never seen, and in the
 // chapters kept here
-const LEAST = { novels: 91, crime: 100, brown: 90, alice: 90, emma: 90 };
+const LEAST = { novels: 91, crime: 100, single: 100, brown: 95, alice: 95, emma: 95 };
 
 const [bin, model, novels] = process.argv.slice(2);
 if (!bin || !model) {
@@ -35,6 +35,13 @@ function kept(name) {
   const all = pages.flat();
   const lines = gold.lines.filter((g) => g.speaker !== '*').map((g) => ({ k: g.para, at: all[g.para].indexOf(g.pre), text: g.pre, who: g.speaker }));
   return { name, pages, before: [], people: Object.fromEntries(Object.entries(gold.aliases).map(([n, aliases]) => [n, { aliases, g: gold.genders?.[n] || '' }])), lines };
+}
+
+// the same in ‘single’ quotation marks, the way British editions write speech, where the closing mark is also the
+// apostrophe ("the Svidrigrailovs’ house")
+function inSingles(chapter) {
+  const single = (t) => t.replace(/‘([^‘’“”]*)’(?!\p{L})/gu, '\u0001$1\u0002').replace(/“/g, '‘').replace(/”/g, '’').replace(/\u0001/g, '“').replace(/\u0002/g, '”');
+  return { ...chapter, name: `${chapter.name}, ‘single’ marks`, pages: chapter.pages.map((p) => p.map(single)) };
 }
 
 // ---- the AI, as the phone runs it -------------------------------------------------------------------------------------
@@ -141,6 +148,10 @@ for (const name of ['crime', 'brown', 'alice', 'emma']) {
   const r = await mark(kept(name));
   print(r);
   least(name, r);
+  if (name !== 'crime') continue;
+  const single = await mark(inSingles(kept(name)));
+  print(single);
+  least('single', single);
 }
 if (novels) {
   console.log('== chapters of novels the AI has never seen');
