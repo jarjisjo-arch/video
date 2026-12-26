@@ -42,8 +42,8 @@ p{margin:0}
 <p class="ar" lang="ar" dir="rtl">لعبة ألغاز مطابقة الجواهر، بدون إعلانات وبدون دفع للفوز، وتعمل بدون إنترنت. مجانية على Google Play.</p>
 </main>
 <script>
-// Inside apps such as Instagram, a plain store link can do nothing on Android.
-// Ask Android to open the Play app; if the page is still showing, use the web link.
+// The button is a normal link. Inside some Android apps a store link does nothing,
+// so if this page is still showing after a moment, ask Android to open the Play app.
 (function(){
   var ua=navigator.userAgent, a=document.getElementById('get'), web=a.href;
   if(/iPhone|iPad|iPod/.test(ua)){
@@ -51,16 +51,16 @@ p{margin:0}
     return;
   }
   if(!/Android/.test(ua)) return;
-  a.addEventListener('click',function(e){
-    e.preventDefault();
+  a.addEventListener('click',function(){
     var left=false;
-    function gone(){ if(document.hidden) left=true; }
+    function gone(){ left=true; }
+    window.addEventListener('pagehide',gone);
     document.addEventListener('visibilitychange',gone);
     setTimeout(function(){
+      window.removeEventListener('pagehide',gone);
       document.removeEventListener('visibilitychange',gone);
-      if(!left && !document.hidden) location.href=web;
-    },1500);
-    location.href='intent://details?id=com.gemfinity.game#Intent;scheme=market;package=com.android.vending;S.browser_fallback_url='+encodeURIComponent(web)+';end';
+      if(!left) location.href='intent://details?id=com.gemfinity.game#Intent;scheme=market;package=com.android.vending;S.browser_fallback_url='+encodeURIComponent(web)+';end';
+    },2500);
   });
 })();
 </script>
