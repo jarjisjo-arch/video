@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemfinity: free match-3 game for Android</title>
+<meta name="description" content="A match-3 gem puzzle with no ads and no pay to win. 81 levels, plays offline. Free on Google Play.">
+<meta property="og:title" content="Gemfinity: free match-3 game for Android">
+<meta property="og:description" content="No ads. Never pay to win. Plays offline. Free on Google Play.">
+<meta property="og:image" content="https://jarjisjo-arch.github.io/video/gemfinity/icon.jpg">
+<link rel="icon" href="icon.jpg">
+<style>
+@font-face{font-family:Title;src:url(title.ttf);font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:#1b0f35;color:#f6f1ff;font:600 17px/1.5 system-ui,sans-serif;text-align:center}
+main{max-width:460px;margin:0 auto;padding:28px 20px 40px}
+.icon{width:104px;height:104px;border-radius:24px;display:block;margin:0 auto 12px}
+h1{font:400 44px/1 Title,system-ui,sans-serif;color:#ffcf4a;margin:0 0 8px}
+p{margin:0}
+.sub{color:#d6cbf0}
+.btn{display:block;margin:22px 0 10px;padding:18px 16px;border-radius:16px;background:#ffcf4a;color:#1b0f35;font-size:21px;font-weight:800;text-decoration:none}
+.btn:active{background:#f0b91f}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.help{font-size:15px;color:#d6cbf0}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:26px 0}
+.shots img{width:100%;height:auto;display:block;border-radius:12px}
+.ar{color:#d6cbf0}
+</style>
+</head>
+<body>
+<main>
+<img class="icon" src="icon.jpg" alt="" width="104" height="104">
+<h1>Gemfinity</h1>
+<p class="sub">Match-3 with no ads and no pay to win.<br>81 levels. Plays offline.</p>
+<a class="btn" id="get" href="https://play.google.com/store/apps/details?id=com.gemfinity.game">Get it free on Google Play</a>
+<p class="help" id="help">For Android phones. If the button doesn't open, search <b>Gemfinity</b> in the Google Play app.</p>
+<div class="shots">
+<img src="s1.jpg" alt="Gemfinity game board" width="480" height="853">
+<img src="s2.jpg" alt="Gemfinity level map" width="480" height="853">
+<img src="s3.jpg" alt="Gemfinity gem styles" width="480" height="853">
+</div>
+<p class="ar" lang="ar" dir="rtl">لعبة ألغاز مطابقة الجواهر، بدون إعلانات وبدون دفع للفوز، وتعمل بدون إنترنت. مجانية على Google Play.</p>
+</main>
+<script>
+// Inside apps such as Instagram, a plain store link can do nothing on Android.
+// Ask Android to open the Play app; if the page is still showing, use the web link.
+(function(){
+  var ua=navigator.userAgent, a=document.getElementById('get'), web=a.href;
+  if(/iPhone|iPad|iPod/.test(ua)){
+    document.getElementById('help').textContent='Gemfinity is on Android only for now. Send this page to a friend with an Android phone.';
+    return;
+  }
+  if(!/Android/.test(ua)) return;
+  a.addEventListener('click',function(e){
+    e.preventDefault();
+    var left=false;
+    function gone(){ if(document.hidden) left=true; }
+    document.addEventListener('visibilitychange',gone);
+    setTimeout(function(){
+      document.removeEventListener('visibilitychange',gone);
+      if(!left && !document.hidden) location.href=web;
+    },1500);
+    location.href='intent://details?id=com.gemfinity.game#Intent;scheme=market;package=com.android.vending;S.browser_fallback_url='+encodeURIComponent(web)+';end';
+  });
+})();
+</script>
+</body>
+</html>
