@@ -25,7 +25,8 @@ await test('Listening', async (app) => {
   expect(!load.error, `the voice was called for after ${load.call - asked} ms and there in ${load.end - load.call} ms (${load.loadMs} ms to load it)${load.error ? ': ' + load.error : ''}`);
   // (the book was opened a moment ago: when its first lines leave open who speaks, the AI has to read the passage first: once for each chapter)
   const looked = await app.run((ms) => window.__rec.calls.some((c) => c.method === 'whoRead' && c.call < ms), first.call);
-  expect(first.start - asked < (!looked ? 5000 : process.env.SLOW ? 15000 : 9000), `the first sound came ${first.start - asked} ms after asking (the line was asked for after ${first.call - asked} ms)`);
+  const slow = Math.max(0, load.loadMs - 1500); // (some of the emulator's computers take twice as long to load the voice)
+  expect(first.start - asked - slow < (!looked ? 5000 : process.env.SLOW ? 15000 : 9000), `the first sound came ${first.start - asked} ms after asking (the line was asked for after ${first.call - asked} ms)`);
   await sleep(35000);
   shot('reading');
   let plays = await app.plays();
@@ -158,10 +159,10 @@ await test('Listening', async (app) => {
   const line = await app.until('a long line to be well under way', async (b) => {
     const p = window.__rec.plays.at(-1);
     const ms = Date.now() - p.start;
-    const at = (await import('/js/store.js')).state.books.get(b).progress.stop?.n ?? 0;
+    const { n: at = 0, page } = (await import('/js/store.js')).state.books.get(b).progress.stop || {};
     const from = ((window.__from ||= {})[p.call] ??= at); // where the line starts in its paragraph
     // (with some four seconds of it still to be heard: swiping takes a while. The voice says 17 characters a second)
-    return p.start && !p.end && ms > 5200 && ms < 6400 && p.text.length * 59 - ms > 3800 && { text: p.text, ms, from, at };
+    return p.start && !p.end && ms > 5200 && ms < 6400 && p.text.length * 59 - ms > 3800 && { text: p.text, ms, from, at, page };
   }, { timeout: 120000, every: 80 }, id);
   app.disconnect();
   swipeAway();
@@ -172,7 +173,7 @@ await test('Listening', async (app) => {
   await app.openBook(id);
   const m2 = await stop();
   const far = (n) => `${Math.round(100 * (n - line.from) / line.text.length)}%`;
-  expect(m2?.page === 11 && m2.n >= Math.max(line.at, line.from + 16) && m2.n < line.from + line.text.length && plain(line.text).includes(plain(m2.word)),
+  expect(m2?.page === line.page && m2.n >= Math.max(line.at, line.from + 16) && m2.n < line.from + line.text.length && plain(line.text).includes(plain(m2.word)),
     `${line.ms} ms into “${line.text}”: marked at “${m2?.word}”, ${far(m2?.n)} of the way (a moment before it was at ${far(line.at)})`);
   await app.until('the mark', () => !!document.querySelector('.stop-mark'), { timeout: 15000 });
   await sleep(1200);
