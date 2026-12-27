@@ -69,7 +69,7 @@ The last two come from Google's ML Kit library: compare them with the "Data disc
 | Type | What it is for | If it were stopped | What to record |
 |---|---|---|---|
 | `mediaPlayback` | Reading the book aloud with the screen off or in another app, started by the user with Read aloud, with a player on the lock screen | The reading would break off in the middle of a sentence | Tap Read aloud, lock the phone, pause and play on the lock screen |
-| `mediaProcessing` (Android 15 and newer) | Making a chapter the user asked for into speech on the phone (Prepare this chapter to listen), with a notification that shows the progress and a Stop button | The chapter wouldn't be ready when the user wants to listen | ⋯ → Prepare this chapter to listen → Prepare, leave the app, show the notification |
+| `mediaProcessing` (Android 15 and newer) | Making a chapter or pages the user asked for into speech on the phone (Prepare to listen), with a notification that shows the progress and a Stop button | The chapter wouldn't be ready when the user wants to listen | ⋯ → Prepare to listen → Prepare this chapter, leave the app, show the notification |
 | `dataSync` (Android 14 and older; choose **Local file processing**) | The same work on phones that don't have `mediaProcessing` yet | The same | The same recording |
 
 ## 5. Store listing (Grow users → Store presence → Main store listing)

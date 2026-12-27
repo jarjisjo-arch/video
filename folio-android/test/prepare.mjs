@@ -16,7 +16,7 @@ await test('Preparing a chapter', async (app) => {
   await app.goPage(5);
 
   log('asked for in the reader');
-  await app.more('Prepare this chapter to listen');
+  await app.more('Prepare to listen');
   await app.until('the sheet', () => !!document.querySelector('.ch-card'));
   await sleep(800);
   shot('sheet');
@@ -127,7 +127,7 @@ await test('Preparing a chapter', async (app) => {
     log("Android's time for background work runs out");
     sh('device_config put activity_manager media_processing_fgs_timeout_duration 20000');
     await app.goPage(14); // a long chapter: a short one can be ready before the time runs out
-    await app.more('Prepare this chapter to listen');
+    await app.more('Prepare to listen');
     await app.until('the sheet', () => !!document.querySelector('.ch-card'));
     await app.tap('.ch-card .btn-primary');
     for (let i = 0; ; i++) {

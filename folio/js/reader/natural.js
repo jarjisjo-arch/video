@@ -867,7 +867,8 @@ export class BookVoices {
 
   /**
    * What the AI is asked about a chapter: { req (whoRequest; null when nobody speaks in it), answers: [for each passage;
-   * the ones the phone has kept from before are there] }. A page before the chapter and one after it are read along.
+   * the ones the phone has kept from before are there] }. A page before the chapter and one after it are read along
+   * (two before pages that begin inside a chapter: span.along).
    */
   questions(span) {
     if (!this.chapters.has(span.key)) {
@@ -882,7 +883,7 @@ export class BookVoices {
     const segs = [];
     let from = 0;
     let to = 0;
-    for (let p = Math.max(1, span.from - 1); p <= Math.min(this.count, span.to + 1); p++) {
+    for (let p = Math.max(1, span.from - (span.along || 1)); p <= Math.min(this.count, span.to + 1); p++) {
       if (this.closed) throw Object.assign(new Error('closed'), { code: 'cancelled' });
       const r = await this.analyze(p).catch(() => null);
       if (p === span.from) from = segs.length;

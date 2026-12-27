@@ -17,11 +17,11 @@ import {
 } from '../reader/natural.js';
 import {
   chaptersSupported, chapterSpans, spanAt, PreparedChapters, prepareChapter, planAhead, refreshChapters, onChapters, chapterOf,
-  chapterMode, noteHeard,
+  chapterMode, noteHeard, heardPast, preparePages, pagesReady, planningNow, choiceOf,
 } from '../reader/chapters.js';
 import { linesOf, placeOf, placeFromRange, findPlace } from '../reader/place.js';
 import { naturalSettings, openNaturalSheet, openBookVoices, voiceLabel } from './voice.js';
-import { openChapters, chapterView } from './chapters.js';
+import { openChapters, chapterView, orderView, pagesName } from './chapters.js';
 import { ReadingTracker, readingPace } from '../stats.js';
 import { askPasswordFor, relinkFile, pickFiles } from '../importer.js';
 import { leaveReader, takeJump, takeListen } from './app.js';
@@ -537,7 +537,7 @@ export function Reader({ bookId }) {
     const ns = naturalSettings();
     const doc = docRef.current;
     if (!nativeVoice || !doc || !ns.enabled || !voiceInstalled() || (naturalState()?.info?.memory || 0) < 5.5e9) return;
-    if (chapterOf(bookId, spanAt(spansRef.current, pageRef.current)?.key)?.state === 'ready') return;
+    if (pagesReady(bookId, pageRef.current, pageRef.current, ns)) return;
     const paras = await pageParagraphs(doc, pageRef.current).catch(() => []);
     if (docRef.current !== doc || !looksEnglish(paras.map((x) => x.text).join(' '))) return;
     await warmVoice(ns.narrator);
@@ -562,7 +562,15 @@ export function Reader({ bookId }) {
     hearing.current = spanKey;
     planSoon();
   }, [spanKey, outlined]);
-  // a chapter the reader asked for is ready
+  // chosen pages needn't end where a chapter does
+  const heardPage = tts?.status === 'playing' && !tts.preparing ? tts.page : 0;
+  const lastHeard = useRef(0);
+  useEffect(() => {
+    if (!heardPage || !chaptersSupported) return;
+    heardPast(bookId, lastHeard.current, heardPage);
+    lastHeard.current = heardPage;
+  }, [heardPage]);
+  // a chapter the reader asked for is ready, or all of the pages they chose
   useEffect(() => {
     if (!chaptersSupported) return undefined;
     const asked = new Set();
@@ -570,7 +578,12 @@ export function Reader({ bookId }) {
       for (const c of s1?.list || []) {
         const id = `${c.book}/${c.chapter}`;
         if (c.state === 'working' && !s1.info.now?.auto) asked.add(id);
-        else if (c.state === 'ready' && asked.delete(id) && !document.hidden) toast(t('“{name}” is ready to listen to', { name: c.name }), { kind: 'ok', duration: 6000 });
+        else if (c.state === 'ready' && asked.has(id)) {
+          const same = c.order ? s1.list.filter((x) => x.book === c.book && x.order === c.order) : [c];
+          if (c.order && (planningNow()?.key === c.order || same.some((x) => x.state === 'working' || x.state === 'waiting'))) continue; // more of them to come
+          for (const x of same) asked.delete(`${x.book}/${x.chapter}`);
+          if (!document.hidden) toast(t('“{name}” is ready to listen to', { name: c.name }), { kind: 'ok', duration: 6000 });
+        }
       }
     });
   }, []);
@@ -882,22 +895,42 @@ export function Reader({ bookId }) {
     if (pg < span.from || pg > span.to) return null;
     return at && at.page >= span.from && at.page <= span.to && at.page >= pg - 1 ? at : { page: pg, para: 0, n: 0 };
   }
+  /** Where listening goes on: the page being heard, or the one with the word reading stopped at, or the page on the screen. */
+  function placeNow() {
+    const at = stopRef.current;
+    const pg = pageRef.current;
+    if (speakerRef.current?.status === 'playing' && tts?.page) return { page: tts.page };
+    return at && Math.abs(at.page - pg) === 1 && stopVisible() ? at : { page: pg };
+  }
 
   /** Reads a chapter through and has the phone prepare it, now. */
-  async function prepareSpan(span) {
+  const prepareSpan = (span) => prepareNow(span && ((nat) => prepareChapter({ book: bookRef.current, bv: nat.voices, span, place: placeIn(span) })), span?.name);
+
+  /** The same for pages the reader chose. */
+  function preparePagesNow(from, to) {
+    const name = pagesName(from, to);
+    const at = { para: 0, n: 0, ...placeNow() };
+    prepareNow(async (nat) => {
+      const r = await preparePages({ book: bookRef.current, bv: nat.voices, spans: spansRef.current, from, to, name, place: at.page >= from && at.page <= to ? at : null });
+      if (r === 'ready') toast(t('“{name}” is ready to listen to', { name }), { kind: 'ok', duration: 6000 });
+      return r;
+    }, name);
+  }
+
+  async function prepareNow(start, name) {
     const nat = await naturalVoice().catch(() => null);
-    if (!nat || !span) { openNaturalSheet(); return; }
+    if (!nat || !start) { openNaturalSheet(); return; }
     // its progress is shown in a notification, where Android asks for that
     const note = await notificationsState();
     if (!note.granted && note.canAsk) await requestNotifications();
     if (!docRef.current) return; // the book was closed meanwhile
-    const work = prepareChapter({ book: bookRef.current, bv: nat.voices, span, place: placeIn(span) });
+    const work = start(nat);
     reading.current = work;
     try {
-      if (await work === false) toast(t('There’s nothing in “{name}” the natural voice can read.', { name: span.name }));
+      if (await work === false) toast(t('There’s nothing in “{name}” the natural voice can read.', { name }));
     } catch (e) {
       console.warn('prepare chapter', e);
-      toast(t('The chapter couldn’t be prepared. Try again.'), { kind: 'error' });
+      toast(t('“{name}” couldn’t be prepared. Try again.', { name }), { kind: 'error' });
     }
     if (reading.current === work) reading.current = null;
     if (docRef.current) planSoon();
@@ -928,8 +961,14 @@ export function Reader({ bookId }) {
     if (!voiceInstalled() || !ns.enabled) { openNaturalSheet(); return; }
     const nat = await naturalVoice().catch(() => null);
     openChapters({
-      book, spans: spansRef.current, page: pageRef.current, settings: ns, voices: nat?.voices || null, onPrepare: prepareSpan,
-      onListen: () => { if (speakerRef.current?.status !== 'playing') startSpeaking(); }, onMode: () => planSoon(1000),
+      book, spans: spansRef.current, page: placeNow().page, pages: total, settings: ns, voices: nat?.voices || null, onPrepare: prepareSpan,
+      onPages: preparePagesNow, onMode: () => planSoon(1000),
+      // from where the reader is, or from the beginning of what was chosen when that is somewhere else
+      onListen: (from, to) => {
+        const pg = placeNow().page;
+        if (pg < from || pg > to) startSpeaking(null, from);
+        else if (speakerRef.current?.status !== 'playing') startSpeaking();
+      },
     });
   }
 
@@ -944,7 +983,8 @@ export function Reader({ bookId }) {
     else nativePlayer.show({ title: bookRef.current.title, text: text.slice(text.indexOf('|') + 1), playing: st.status === 'playing' });
   }
 
-  async function startSpeaking(text = null) {
+  /** Reads aloud: a passage (text), from a page's beginning (page), or from where the reader is. */
+  async function startSpeaking(text = null, page = 0) {
     if (!ttsSupported()) { toast(t('Read aloud isn’t supported in this browser.')); return; }
     if (!speakerRef.current) {
       speakerRef.current = new Speaker({
@@ -987,6 +1027,10 @@ export function Reader({ bookId }) {
     setSel(null);
     document.getSelection()?.removeAllRanges();
     if (text) sp.start(pageRef.current, { text });
+    else if (page) {
+      goPage(page);
+      sp.start(page, { from: { page, para: 0, n: 0 } });
+    }
     else {
       const at = stopRef.current;
       const from = await startingPlace();
@@ -1074,7 +1118,7 @@ export function Reader({ bookId }) {
           onSelect: () => openBookVoices({ voices: voicesRef.current, onChange: reloadVoice, onPreview: () => speakerRef.current?.pause() }),
         } : null,
         natOn ? { label: t('A voice for each character'), checked: ns.characters, onSelect: () => setNat({ characters: !ns.characters }) } : null,
-        natOn ? { label: t('Prepare chapters…'), icon: 'download', hint: chapterHint(), onSelect: chaptersSheet } : null,
+        natOn ? { label: t('Prepare to listen…'), icon: 'download', hint: chapterHint(), onSelect: chaptersSheet } : null,
         natOn ? { label: t('Natural voice settings…'), icon: 'settings', onSelect: openNaturalSheet } : null,
       ] : [{ label: t('Get the natural voice…'), icon: 'sparkles', onSelect: openNaturalSheet }];
       if (natOn) {
@@ -1157,11 +1201,16 @@ export function Reader({ bookId }) {
     else document.documentElement.requestFullscreen?.().catch(() => toast(t('Full screen isn’t available here.')));
   }
 
-  /** The chapter you are in, in a word: ready, how far, or nothing. */
+  /** What is prepared where you are, in a word: ready, how far, to be prepared again (by an older Bookden), or nothing. */
   function chapterHint() {
-    const span = spanAt(spansRef.current, pageRef.current);
-    const v = span && chapterView(bookId, span, naturalSettings());
-    return !v ? '' : v.state === 'ready' ? t('Ready') : v.state === 'working' ? `${Math.round(v.part * 100)}%` : '';
+    const ns = naturalSettings();
+    const pg = pageRef.current;
+    const span = spanAt(spansRef.current, pg);
+    if (!span) return '';
+    if (pagesReady(bookId, pg, pg, ns)) return t('Ready');
+    const views = [...choiceOf(bookId).orders.filter((o) => pg >= o.from && pg <= o.to).map((o) => orderView(bookId, spansRef.current, o, ns, null, { left: true })), chapterView(bookId, span, ns)];
+    const v = views.find((x) => x.state === 'working');
+    return v ? `${Math.round(v.part * 100)}%` : views.some((x) => x.state === 'old') ? t('Prepare again') : '';
   }
 
   async function moreMenu(e) {
@@ -1170,7 +1219,7 @@ export function Reader({ bookId }) {
     if (!tts) voiceEarly(); // Read aloud is in this menu
     openMenu(anchor, [
       ttsSupported() ? { label: t(tts ? 'Stop reading aloud' : 'Read aloud'), icon: 'headphones', onSelect: () => (tts ? speakerRef.current?.stop() : startSpeaking()) } : null,
-      chaptersSupported && voiceInstalled() && naturalSettings().enabled ? { label: t('Prepare this chapter to listen'), icon: 'download', hint: chapterHint(), onSelect: chaptersSheet } : null,
+      chaptersSupported && voiceInstalled() && naturalSettings().enabled ? { label: t('Prepare to listen…'), icon: 'download', hint: chapterHint(), onSelect: chaptersSheet } : null,
       stop && stop.page !== page ? { label: t('Go to where you stopped'), hint: t('Page {page}', { page: stop.page }), icon: 'bookmark-fill', onSelect: goToStop } : null,
       { label: t(auto ? 'Stop auto-scroll' : 'Auto-scroll'), icon: 'auto-scroll', onSelect: () => (auto ? stopAuto() : startAuto()) },
       { label: t('Search this book'), icon: 'search', onSelect: () => openSearch() },

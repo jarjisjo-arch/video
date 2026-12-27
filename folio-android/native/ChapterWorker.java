@@ -26,7 +26,8 @@ import org.json.JSONObject;
  * run together, so each has the phone's processor to itself. It runs inside ChapterService (a notification with its
  * progress) or ChapterJob (Android starts it when the phone is charging).
  *
- * What to prepare is a list kept on the phone: chapters the reader asked for, then the ones that come next in the
+ * What to prepare is a list kept on the phone: chapters and pages the reader asked for (pages that go across chapters come
+ * as several pieces with the same "order"), then the ones that come next in the
  * book being listened to. Those are prepared by themselves while the phone charges, at any time, or not at all
  * (mode: "charging", "any", "tap").
  */
@@ -34,7 +35,7 @@ final class ChapterWorker {
 
     private static final String TAG = "BookdenChapters";
     static final int PLAN = 2; // the plans this can work through (PLAN_VERSION in folio/js/reader/chapters.js)
-    private static final String[] ABOUT = {"title", "name", "from", "to", "narrator", "characters", "count", "chars", "version", "model", "key", "voicesKey"};
+    private static final String[] ABOUT = {"title", "name", "from", "to", "narrator", "characters", "count", "chars", "version", "model", "key", "voicesKey", "order"};
     private static ChapterWorker shared;
 
     static synchronized ChapterWorker get(Context c) {
@@ -145,6 +146,8 @@ final class ChapterWorker {
             // being prepared with an older plan: that stops first (whoever puts a chapter starts the work again)
             JSONObject old = store.read("plan.json");
             if (old == null || !old.optString("key").equals(plan.optString("key"))) stopAndWait("changed");
+        } else if (plan != null && asked && s != null && s.auto) {
+            stopAndWait("asked"); // what the reader asks for doesn't wait for what is prepared by itself, which goes on after it
         }
         putNow(store, b, c, plan, asked);
     }
@@ -166,6 +169,10 @@ final class ChapterWorker {
             for (String k : ABOUT) if (plan.has(k)) about.put(k, plan.get(k));
             about.put("asked", asked || (was != null && was.optBoolean("asked")));
             store.write("about.json", about);
+        } else if (asked) {
+            // prepared by itself before, and now asked for: it stays until it has been heard
+            JSONObject about = store.read("about.json");
+            if (about != null && !about.optBoolean("asked")) store.write("about.json", about.put("asked", true));
         }
         if (store.read("plan.json") == null) throw new IOException("There is no plan for that chapter");
         new File(store.dir, "failed.json").delete();
@@ -178,6 +185,8 @@ final class ChapterWorker {
         }
         if (!isDone(store)) {
             JSONObject it = new JSONObject().put("book", b).put("chapter", c).put("auto", !asked && !wasAsked);
+            String order = plan == null ? "" : plan.optString("order");
+            if (!order.isEmpty()) it.put("order", order);
             int at = items.size();
             if (asked) for (at = 0; at < items.size() && !items.get(at).optBoolean("auto"); ) at++;
             items.add(at, it);
@@ -479,7 +488,8 @@ final class ChapterWorker {
         ChapterStore store = ChapterStore.get(context, b, c);
         JSONObject plan = store.read("plan.json");
         if (plan == null) throw new IOException("There is no plan");
-        Status s = new Status(b, c, plan.optString("title"), plan.optString("name"), it.optBoolean("auto"));
+        JSONObject about = store.read("about.json"); // (the same plan may have come again under another name)
+        Status s = new Status(b, c, plan.optString("title"), (about == null ? plan : about).optString("name"), it.optBoolean("auto"));
         now = s;
         tell(false, true);
 
@@ -531,6 +541,9 @@ final class ChapterWorker {
         // 3. the sound, from where the reader is to the end, then the part before
         s.phase = "voice";
         String accent = plan.optString("accent", "us");
+        List<ChapterStore> others = store.others();
+        int made = 0;
+        int borrowed = 0;
         int first = Math.max(0, Math.min(lines.length() - 1, plan.optInt("start")));
         for (int k = 0; k < lines.length(); k++) {
             int i = (first + k) % lines.length();
@@ -543,19 +556,28 @@ final class ChapterWorker {
                 s.leftMs = (long) ((all - done) / perChar * 1000 / 17.0 * voiceWork());
                 tell(false, false);
                 pause(it, s);
-                store.add(id, voice.makeForChapter(text, settled.voices[i], accent));
+                if (store.borrow(id, others)) borrowed++;
+                else {
+                    store.add(id, voice.makeForChapter(text, settled.voices[i], accent));
+                    made++;
+                }
             }
             done += text.length() * perChar;
         }
+        Log.i(TAG, c + " is ready: " + made + " lines made, " + borrowed + " taken from other parts of the book");
         store.close();
         store.write("done.json", new JSONObject().put("at", System.currentTimeMillis()));
         s.part = 1;
         s.leftMs = 0;
-        lastReady = b + "/" + c;
         synchronized (this) {
             List<JSONObject> items = list();
             items.removeIf((x) -> same(x, b, c));
             saveList(items);
+            // pages the reader chose are ready when all of their pieces are
+            String order = it.optString("order");
+            boolean more = false;
+            for (JSONObject x : items) more |= !order.isEmpty() && x.optString("book").equals(b) && x.optString("order").equals(order);
+            if (!more) lastReady = b + "/" + c;
         }
         if (SpeechCodec.trouble != null) Log.w(TAG, "sound kept without loss: " + SpeechCodec.trouble);
         tell(false, true);

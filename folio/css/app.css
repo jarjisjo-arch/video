@@ -1770,6 +1770,14 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 .ch-h { margin: 0; font-size: 16px; font-weight: 700; color: var(--fg); }
 .ch-set .ch-card { margin: 6px 0; }
 .ch-set .input-select { width: auto; max-width: 100%; }
+.ch-card .segmented { margin-bottom: 8px; }
+.ch-card .segmented button { flex: 1; }
+.ch-card .ch-pick { width: 100%; max-width: none; text-overflow: ellipsis; }
+.ch-counts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 6px; }
+.ch-counts .chip { min-width: 48px; height: 44px; justify-content: center; }
+.ch-counts .ch-number { flex: 1 1 84px; }
+.ch-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; }
+.ch-list + .ch-h { margin-top: 4px; }
 .ch-tip { padding: 4px 14px 14px; margin: 6px 0; border-radius: 16px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .tts-now .tts-who { margin-inline-start: 2px; font-weight: 750; color: var(--chrome-fg); }
 .tts-now .tts-who::before { content: '· '; color: var(--chrome-fg-2); }

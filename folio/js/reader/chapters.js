@@ -1,4 +1,4 @@
-// Chapters prepared to listen to (Android app, natural voice). Bookden reads a chapter's text here and writes a plan
+// Chapters, and pages the reader chooses, prepared to listen to (Android app, natural voice). Bookden reads a chapter's text here and writes a plan
 // for it: every line, and the chapter as the AI that works out who speaks is to read it (who.js). The phone then works
 // through the plan by itself, with Bookden closed or the screen off (folio-android/native/ChapterWorker.java): the AI
 // reads the whole chapter, everyone who speaks in it gets a voice, then every line is made into sound. Reading aloud
@@ -59,6 +59,19 @@ export function chapterSpans(outline, pages, { label = (a, b) => `${a}–${b}`, 
     marks.forEach((m, i) => add(m.name, m.page, (marks[i + 1]?.page ?? pages + 1) - 1));
   }
   return out.map((c) => ({ ...c, key: `p${c.from}-${c.to}` }));
+}
+
+/**
+ * Pages the reader chose, cut where chapters begin: the AI reads a chapter at a time, and a chapter that is chosen whole
+ * is that chapter, however it was asked for. [{ key, name, from, to, along }], along: how many pages before a piece that
+ * begins inside a chapter the AI reads too, to know who is there.
+ */
+export function piecesOf(spans, from, to) {
+  return spans.filter((c) => c.to >= from && c.from <= to).map((c) => {
+    const a = Math.max(from, c.from);
+    const b = Math.min(to, c.to);
+    return { key: `p${a}-${b}`, name: c.name, from: a, to: b, ...(a > c.from ? { along: 2 } : {}) };
+  });
 }
 
 export const spanAt = (spans, page) => spans.find((c) => page >= c.from && page <= c.to) || null;
@@ -214,13 +227,90 @@ export async function removeChapter(bookId, key = '') {
   return refreshChapters();
 }
 
+/**
+ * What is prepared of a stretch of pages: a chapter or chosen pages that hold all of it, ready and as it would be made
+ * now; else what there is of exactly these pages, or null.
+ */
+export function coverOf(bookId, piece, ns, key = null) {
+  const book = bookKey(bookId);
+  const good = (c) => c.state === 'ready' && fitsNow(c, ns) && (!key || c.voicesKey === key);
+  const own = chapterOf(bookId, piece.key);
+  if (own && good(own)) return own;
+  return chapters?.list.find((c) => c.book === book && c.from <= piece.from && c.to >= piece.to && good(c)) || own;
+}
+
+/** Whether every one of these pages is ready to listen to, whichever way it was prepared. */
+export function pagesReady(bookId, from, to, ns, key = null) {
+  for (let p = from; p <= to;) {
+    const c = coverOf(bookId, { key: '', from: p, to: p }, ns, key);
+    if (!c) return false;
+    p = c.to + 1;
+  }
+  return true;
+}
+
 /** Has the phone prepare a chapter. asked: the reader asked for it (it starts at once, on battery too). */
 export async function putChapter(bookId, span, plan, { asked = false } = {}) {
   await api.put({ book: bookId, chapter: span.key, plan, asked });
   return refreshChapters();
 }
 
-if (api) onBookDeleted((id) => removeChapter(id).catch(() => {}));
+if (api) {
+  onBookDeleted((id) => {
+    removeChapter(id).catch(() => {});
+    setChoice(id, null);
+  });
+}
+
+// ---- what the reader chose, for each book ----------------------------------------------------------------------------------
+
+const CHOICES_KEY = 'bookden-listen-choices';
+let choices = null;
+function allChoices() {
+  if (!choices) {
+    try { choices = JSON.parse(localStorage.getItem(CHOICES_KEY)) || {}; } catch { choices = {}; }
+  }
+  return choices;
+}
+const NO_CHOICE = { by: 'chapter', count: 10, only: false, orders: [] };
+
+/**
+ * How a book is prepared, kept on this phone, as the sound is: { by: 'chapter' | 'count' | 'range' (what was chosen last),
+ * count: how many pages, only: nothing but what is chosen, orders: the pages asked for, newest first: [{ from, to, keys:
+ * the pieces made for it, none: the pieces without anything to read }] }.
+ */
+export const choiceOf = (bookId) => ({ ...NO_CHOICE, ...allChoices()[bookKey(bookId)] });
+export function setChoice(bookId, patch) {
+  const all = allChoices();
+  const id = bookKey(bookId);
+  if (patch) all[id] = { ...choiceOf(bookId), ...patch };
+  else delete all[id];
+  try { localStorage.setItem(CHOICES_KEY, JSON.stringify(all)); } catch { /* storage blocked */ }
+  publish();
+}
+const sameOrder = (a, b) => a.from === b.from && a.to === b.to;
+export const orderKey = (o) => `p${o.from}-${o.to}`;
+export const orderOf = (bookId, from, to) => choiceOf(bookId).orders.find((o) => o.from === from && o.to === to) || null;
+const setOrder = (bookId, order) => setChoice(bookId, { orders: [order, ...choiceOf(bookId).orders.filter((o) => !sameOrder(o, order))].slice(0, 60) });
+const dropOrder = (bookId, order) => setChoice(bookId, { orders: choiceOf(bookId).orders.filter((o) => !sameOrder(o, order)) });
+
+/** Takes away pages that were chosen, with the sound made for them (not what other pages asked for need too). */
+export async function removeOrder(bookId, order) {
+  dropOrder(bookId, order);
+  const wanted = new Set(choiceOf(bookId).orders.flatMap((o) => o.keys));
+  for (const key of order.keys) if (!wanted.has(key) && chapterOf(bookId, key)) await api.remove({ book: bookId, chapter: key });
+  return refreshChapters();
+}
+
+/** From now on only what the reader chooses is prepared in this book, or its next chapters too. */
+export async function setOnlyChosen(bookId, only) {
+  setChoice(bookId, { only });
+  if (!only) return;
+  for (const c of chapters?.list || []) {
+    if (c.book === bookKey(bookId) && !c.asked && c.state !== 'ready') await api.remove({ book: bookId, chapter: c.chapter });
+  }
+  await refreshChapters();
+}
 
 // Chapters heard to their end: their sound goes once the reader is two chapters on.
 const HEARD_KEY = 'bookden-heard-chapters';
@@ -231,12 +321,20 @@ function heardChapters() {
   }
   return heard;
 }
+/** Whether it was heard to its end since it was prepared. */
+export const wasHeard = (bookId, key) => heardChapters().has(`${bookKey(bookId)}/${key}`);
 export function noteHeard(bookId, key, yes = true) {
   const id = `${bookKey(bookId)}/${key}`;
   const set = heardChapters();
   if (yes === set.has(id)) return;
   if (yes) set.add(id); else set.delete(id);
   try { localStorage.setItem(HEARD_KEY, JSON.stringify([...set].slice(-200))); } catch { /* storage blocked */ }
+}
+
+/** Reading aloud went from one page to the next: what ends there has been heard. */
+export function heardPast(bookId, was, page) {
+  if (page !== was + 1) return;
+  for (const c of chapters?.list || []) if (c.book === bookKey(bookId) && c.to === was) noteHeard(bookId, c.chapter);
 }
 
 // ---- reading what is prepared -------------------------------------------------------------------------------------------
@@ -249,12 +347,15 @@ export class PreparedChapters {
     this.open = new Map(); // chapter key -> { plan, lines, made: Set, whole }
   }
 
-  /** The chapter a page is in, when it is prepared far enough to read from (who speaks is settled). */
-  find(page) {
+  /** What a page can be read from: chapters or chosen pages prepared far enough (who speaks is settled), the furthest first. */
+  all(page) {
     const book = bookKey(this.bookId);
     const ns = this.settings();
-    return chapters?.list.find((c) => c.book === book && c.settled && page >= c.from && page <= c.to && fitsNow(c, ns)) || null;
+    const far = (c) => (c.state === 'ready' ? 2 : Math.min(1, c.made / (c.count || 1)));
+    return (chapters?.list || []).filter((c) => c.book === book && c.settled && page >= c.from && page <= c.to && fitsNow(c, ns)).sort((a, b) => far(b) - far(a));
   }
+
+  find(page) { return this.all(page)[0] || null; }
 
   async load(c, bv) {
     let o = this.open.get(c.chapter);
@@ -279,8 +380,15 @@ export class PreparedChapters {
 
   async pageItems(page, bv) {
     if (!chapters) await refreshChapters();
-    const c = this.find(page);
-    const o = c && await this.load(c, bv);
+    for (const c of this.all(page)) {
+      const items = await this.itemsFrom(c, page, bv);
+      if (items) return items;
+    }
+    return null;
+  }
+
+  async itemsFrom(c, page, bv) {
+    const o = await this.load(c, bv);
     if (!o) return null;
     const raws = await bv.paragraphs(page);
     const src = new Map();
@@ -332,6 +440,8 @@ export function chaptersAhead(spans, page, sizes = () => 0) {
   return out;
 }
 
+const clampTo = (span, page) => (page > span.from && page <= span.to ? page : span.from);
+
 // Chapters are read through one at a time; one the reader asks for goes before the ones planned by themselves.
 let last = Promise.resolve();
 let asking = 0;
@@ -371,6 +481,66 @@ export async function prepareChapter({ book, bv, span, place = null, alive = () 
 }
 
 /**
+ * The reader chose pages: the ones that aren't ready yet are read through and prepared at once, from where the reader is.
+ * name: what to call them. Resolves true, 'ready' when there was nothing left to do, false when there is nothing in them
+ * the natural voice can read, null when the book was closed on the way.
+ */
+export async function preparePages({ book, bv, spans, from, to, name, place = null, alive = () => true }) {
+  asking++;
+  const order = { from, to, keys: [], none: [] };
+  const now = { book: bookKey(book.id), key: orderKey(order), page: from, from, to };
+  setPlanning(now);
+  try {
+    return await inTurn(async () => {
+      await refreshChapters();
+      await shareCast(bv);
+      const ns = { narrator: bv.narrator, characters: bv.characters };
+      const key = voicesKey(bv);
+      const pieces = piecesOf(spans, from, to);
+      const here = Math.max(0, pieces.findIndex((c) => place && place.page >= c.from && place.page <= c.to));
+      order.keys = (orderOf(book.id, from, to)?.keys || []).filter((k) => chapterOf(book.id, k));
+      setOrder(book.id, order);
+      let there = 0;
+      let read = 0;
+      for (const piece of [...pieces.slice(here), ...pieces.slice(0, here)]) {
+        const c = coverOf(book.id, piece, ns, key);
+        if (c?.state === 'ready' && fitsNow(c, ns) && c.voicesKey === key) {
+          // there already: from now on it is something the reader asked for, and stays until it has been heard
+          noteHeard(book.id, c.chapter, false);
+          if (!c.asked) await api.put({ book: book.id, chapter: c.chapter, asked: true });
+          there++;
+          continue;
+        }
+        const before = read;
+        const plan = await planChapter(bv, piece, {
+          title: book.title, place: place && place.page >= piece.from && place.page <= piece.to ? place : null, alive,
+          onPage: (page) => { read = before + page - piece.from; setPlanning({ ...now, page: Math.min(to, from + read) }); },
+        });
+        if (!alive()) return null;
+        read = before + piece.to - piece.from + 1;
+        if (!plan) order.none.push(piece.key);
+        else {
+          Object.assign(plan, { name, order: now.key });
+          noteHeard(book.id, piece.key, false);
+          await shareCast(bv);
+          await api.put({ book: book.id, chapter: piece.key, plan, asked: true });
+          if (!order.keys.includes(piece.key)) order.keys.push(piece.key);
+        }
+        setOrder(book.id, { ...order });
+      }
+      await refreshChapters();
+      if (order.keys.length) return there === pieces.length ? 'ready' : true;
+      if (there) return 'ready';
+      dropOrder(book.id, order);
+      return false;
+    });
+  } finally {
+    asking--;
+    setPlanning(null);
+  }
+}
+
+/**
  * Plans the chapters ahead and hands them to the phone, which prepares them when it may (while it charges, unless the
  * reader chose otherwise). Chapters already there are left alone, unless the reader has picked other voices since;
  * ones two chapters behind are removed (those the reader asked for, once they have been heard). A page at a time
@@ -390,7 +560,7 @@ export function planAhead({ book, bv, spans, page, place = null, readable = null
       if (c.book !== bookKey(book.id) || i < 2 || c.to >= spans[i - 1].from || c.state === 'working') continue;
       if (!c.asked || heardChapters().has(`${c.book}/${c.chapter}`)) await removeChapter(book.id, c.chapter);
     }
-    if (chapterMode() === 'tap') return;
+    if (chapterMode() === 'tap' || choiceOf(book.id).only) return;
     if (!(await bv.analyze(page)).english) return; // not a book for this voice
     await shareCast(bv);
     for (const span of chaptersAhead(spans, page, (c) => chapterOf(book.id, c.key)?.chars || 0)) {
@@ -398,6 +568,7 @@ export function planAhead({ book, bv, spans, page, place = null, readable = null
       const c = chapterOf(book.id, span.key);
       if (c && c.state !== 'partial' && c.state !== 'failed' && fitsNow(c, ns) && c.voicesKey === key) continue;
       if (c?.state === 'failed' && fitsNow(c, ns)) continue; // the reader can try it again
+      if (!c && pagesReady(book.id, clampTo(span, page), span.to, ns, key)) continue; // the reader has chosen these pages
       if (readable && !(await readable(span))) continue;
       const here = page >= span.from && page <= span.to;
       const plan = await planChapter(bv, span, { title: book.title, place: here ? place || { page, para: 0, n: 0 } : null, alive: go });

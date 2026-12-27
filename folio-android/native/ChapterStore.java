@@ -11,18 +11,21 @@ import java.io.OutputStreamWriter;
 import java.io.RandomAccessFile;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The prepared chapters on the phone. Each has a folder, chapters/&lt;book&gt;/&lt;chapter&gt;/, with the plan Bookden's
- * JavaScript made for it (plan.json: the lines, the passages for the AI that works out who speaks), its answers as they
- * come (answers.json), and the sound: sound.bin, one line after another, and index.tsv, where each line is. The book's
- * own folder has its characters and their voices (cast.json, see ChapterWorker.cast).
+ * The prepared chapters on the phone, and pages the reader chose, which are kept as chapters are. Each has a folder,
+ * chapters/&lt;book&gt;/&lt;chapter&gt;/, with the plan Bookden's JavaScript made for it (plan.json: the lines, the passages
+ * for the AI that works out who speaks), its answers as they come (answers.json), and the sound: sound.bin, one line after
+ * another, and index.tsv, where each line is. The book's own folder has its characters and their voices (cast.json, see
+ * ChapterWorker.cast).
  * Everything is written as it is made, so work cut short (the phone unplugged, Bookden closed) goes on from there.
  */
 final class ChapterStore {
@@ -146,8 +149,8 @@ final class ChapterStore {
         return sounds.get(id);
     }
 
-    synchronized java.util.List<String> ids() {
-        return new java.util.ArrayList<>(sounds.keySet());
+    synchronized List<String> ids() {
+        return new ArrayList<>(sounds.keySet());
     }
 
     synchronized int count() {
@@ -162,6 +165,42 @@ final class ChapterStore {
     /** Keeps a line's sound. It counts once its place in the index is written, after the sound itself. */
     synchronized void add(String id, NaturalVoice.Clip clip) throws IOException {
         if (sounds.containsKey(id)) return;
+        SpeechCodec.Packed p = SpeechCodec.encode(clip.samples);
+        append(id, p.data, clip.samples.length, clip.from, clip.to, p.codec);
+    }
+
+    /**
+     * Keeps a copy of a line's sound from another part of the book that has it: pages the reader chose can be part of a
+     * chapter that is prepared, and the other way round. False when none of them has it.
+     */
+    boolean borrow(String id, List<ChapterStore> others) throws IOException {
+        for (ChapterStore o : others) {
+            Sound s = o.find(id);
+            if (s == null) continue;
+            byte[] data = new byte[s.length];
+            try (RandomAccessFile f = new RandomAccessFile(new File(o.dir, "sound.bin"), "r")) {
+                f.seek(s.at);
+                f.readFully(data);
+            } catch (IOException e) {
+                continue; // removed meanwhile
+            }
+            synchronized (this) {
+                if (!sounds.containsKey(id)) append(id, data, s.samples, s.from, s.to, s.codec);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** The other prepared parts of the same book that have any sound. */
+    List<ChapterStore> others() {
+        List<ChapterStore> out = new ArrayList<>();
+        File[] all = dir.getParentFile().listFiles(File::isDirectory);
+        for (File d : all == null ? new File[0] : all) if (!d.equals(dir) && new File(d, "index.tsv").isFile()) out.add(get(d));
+        return out;
+    }
+
+    private void append(String id, byte[] data, int count, int from, int to, int codec) throws IOException {
         if (out == null) {
             dir.mkdirs();
             out = new RandomAccessFile(new File(dir, "sound.bin"), "rw");
@@ -172,10 +211,9 @@ final class ChapterStore {
             index = new OutputStreamWriter(new FileOutputStream(idx, true), StandardCharsets.UTF_8);
             if (midLine) index.write('\n');
         }
-        SpeechCodec.Packed p = SpeechCodec.encode(clip.samples);
-        out.write(p.data);
-        Sound s = new Sound(end, p.data.length, clip.samples.length, clip.from, clip.to, p.codec);
-        end += p.data.length;
+        out.write(data);
+        Sound s = new Sound(end, data.length, count, from, to, codec);
+        end += data.length;
         index.write(id + "\t" + s.at + "\t" + s.length + "\t" + s.samples + "\t" + s.from + "\t" + s.to + "\t" + s.codec + "\n");
         index.flush();
         sounds.put(id, s);

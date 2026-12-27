@@ -1,5 +1,5 @@
 # Tries Bookden on Android 14, 15 and 16, in the emulator and on ARM processors: reading aloud with the phone locked,
-# chapters prepared in the background, and the next chapters while the phone charges (folio-android/test). Nothing is
+# chapters prepared in the background, pages the reader chooses, and the next chapters while the phone charges (folio-android/test). Nothing is
 # published from here.
 name: Bookden on test phones
 
@@ -85,7 +85,7 @@ jobs:
       fail-fast: false
       matrix:
         android: [36]
-        part: [listen, prepare, charge]
+        part: [listen, prepare, choose, charge]
     name: ${{ matrix.part }}, emulated, API ${{ matrix.android }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -135,7 +135,7 @@ jobs:
       fail-fast: false
       matrix:
         android: ['14.0.0', '15.0.0'] # (16.0.0 doesn't start here: it needs ashmem or an Android kernel for its pictures)
-        part: [listen, prepare, charge]
+        part: [listen, prepare, choose, charge]
         cpus: ['4']
         include:
           - { android: '15.0.0', part: listen, cpus: '2' } # a phone half as fast

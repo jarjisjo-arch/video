@@ -38,7 +38,7 @@ await test('While the phone charges', async (app) => {
   expect(/ChapterJob/.test(job()) && /CHARGING/.test(job()), 'Android is asked to begin when the phone charges');
   const planned = files('plan.json').length;
   expect(planned >= 2, `${planned} chapters are planned on the phone; ${say(kept())}`);
-  await app.more('Prepare this chapter to listen');
+  await app.more('Prepare to listen');
   await app.until('the sheet', () => !!document.querySelector('.ch-card'));
   await sleep(800);
   shot('waiting');
@@ -119,7 +119,7 @@ await test('While the phone charges', async (app) => {
   const has = whole && await app.chapter(id, whole.chapter);
   expect(has && has.lines === whole.count && !has.without, `the first chapter is whole: ${has?.lines} lines, ${has?.without} of them without sound`);
   await app.openBook(id);
-  await app.more('Prepare this chapter to listen');
+  await app.more('Prepare to listen');
   await app.until('the sheet', () => !!document.querySelector('.ch-card'));
   await sleep(1200);
   shot('sheet-later');
