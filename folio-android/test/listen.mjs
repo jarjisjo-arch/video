@@ -23,9 +23,9 @@ await test('Listening', async (app) => {
   const first = await app.until('the first sound', () => window.__rec.plays.find((p) => p.start), { timeout: 90000, every: 100 });
   const load = await app.run(() => window.__rec.calls.find((c) => c.method === 'voiceLoad'));
   expect(!load.error, `the voice was called for after ${load.call - asked} ms and there in ${load.end - load.call} ms (${load.loadMs} ms to load it)${load.error ? ': ' + load.error : ''}`);
-  // (the book was opened a moment ago: when its first lines leave open who speaks, the AI has to read what is around them first)
+  // (the book was opened a moment ago: when its first lines leave open who speaks, the AI has to read the passage first: once for each chapter)
   const looked = await app.run((ms) => window.__rec.calls.some((c) => c.method === 'whoRead' && c.call < ms), first.call);
-  expect(first.start - asked < (looked ? 9000 : 5000), `the first sound came ${first.start - asked} ms after asking (the line was asked for after ${first.call - asked} ms)`);
+  expect(first.start - asked < (!looked ? 5000 : process.env.SLOW ? 15000 : 9000), `the first sound came ${first.start - asked} ms after asking (the line was asked for after ${first.call - asked} ms)`);
   await sleep(35000);
   shot('reading');
   let plays = await app.plays();

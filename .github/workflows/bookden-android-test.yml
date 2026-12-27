@@ -146,6 +146,7 @@ jobs:
       PHONE_CONTAINER: 1
       # one of them with the moving signs left on the screen, which the processor has to draw here (see phone.mjs)
       MOTION: ${{ matrix.android == '14.0.0' && matrix.part == 'listen' && '1' || '' }}
+      SLOW: ${{ matrix.cpus == '2' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
