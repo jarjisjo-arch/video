@@ -190,7 +190,9 @@ function ChaptersSheet({ book, spans, page, pages, settings, voices, onPrepare, 
     else if (from > to) wrong = t('The last page comes before the first.');
   }
   const order = by === 'chapter' || wrong ? null : orderOf(book.id, from, to);
-  const view = wrong ? null : by === 'chapter' ? chapterView(book.id, chapter, ns, key) : orderView(book.id, spans, order || { from, to }, ns, key, { model: smart });
+  let view = wrong ? null : by === 'chapter' ? chapterView(book.id, chapter, ns, key) : orderView(book.id, spans, order || { from, to }, ns, key, { model: smart });
+  // pages nobody asked for yet: that some of them are waiting, as part of a chapter, says nothing about these
+  if (by !== 'chapter' && !order && view && view.state !== 'ready' && view.state !== 'planning') view = { state: 'none', line: '' };
   const size = wrong ? null : guess({ from, to }, smart);
   const name = wrong ? '' : by === 'chapter' ? chapter.name : pagesName(from, to);
 

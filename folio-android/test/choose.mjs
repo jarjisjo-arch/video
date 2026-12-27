@@ -37,6 +37,7 @@ await test('Pages the reader chooses', async (app) => {
   await sheet(app);
   await app.tap('.ch-card .segmented button', 'Next pages');
   await sleep(300);
+  expect(/ready in about/.test(await card(app)), `ten pages, not asked for yet, though a chapter in them waits: ${await card(app)}`);
   await type(app, '#ch-count', 4);
   await sleep(300);
   const says = await card(app);
