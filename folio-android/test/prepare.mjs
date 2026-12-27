@@ -126,7 +126,7 @@ await test('Preparing a chapter', async (app) => {
   if (API >= 35) {
     log("Android's time for background work runs out");
     sh('device_config put activity_manager media_processing_fgs_timeout_duration 20000');
-    await app.goPage(8);
+    await app.goPage(14); // a long chapter: a short one can be ready before the time runs out
     await app.more('Prepare this chapter to listen');
     await app.until('the sheet', () => !!document.querySelector('.ch-card'));
     await app.tap('.ch-card .btn-primary');
@@ -149,11 +149,11 @@ await test('Preparing a chapter', async (app) => {
     await app.start();
     await sleep(4000);
     c = await app.chapters();
-    expect(c.now?.chapter === 'p7-9' && service('ChapterService')?.foreground, 'opening Bookden lets it go on: ' + JSON.stringify(c.now || c));
+    expect(c.now?.chapter === 'p13-21' && service('ChapterService')?.foreground, 'opening Bookden lets it go on: ' + JSON.stringify(c.now || c));
     await app.run(() => window.Capacitor.nativePromise('FolioNative', 'chapterStop', {}));
     await sleep(1500);
     expect(!service('ChapterService')?.foreground, 'and Stop stops it, also in the middle of a long line');
     c = await app.chapters();
-    expect(!c.now && !c.running, 'and Bookden shows it: ' + JSON.stringify(c.now || c.chapters.find((x) => x.chapter === 'p7-9')?.state));
+    expect(!c.now && !c.running, 'and Bookden shows it: ' + JSON.stringify(c.now || c.chapters.find((x) => x.chapter === 'p13-21')?.state));
   }
 });

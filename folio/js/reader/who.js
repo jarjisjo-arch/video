@@ -9,7 +9,7 @@
 //
 // Pure functions over plain data (no DOM): the same code runs in the app and in tests.
 
-import { NARRATOR, NAME, reTitle, NOT_NAMES, normalizeName, genderOf, knownFirstName, isRole, guessGender } from './speakers.js';
+import { NARRATOR, NAME, reTitle, NOT_NAMES, normalizeName, genderOf, knownFirstName, isRole, guessGender, GRANDMOTHER, GRANDFATHER } from './speakers.js';
 
 const WINDOW = 2000; // words it reads at once: the more it sees, the better it knows who is who
 const AROUND = 512; // words of the passage before that it sees again, so a conversation isn't cut off from its start
@@ -181,6 +181,11 @@ export function sameNames(counts, known = {}) {
     const tops = [...new Set(fits.map(bare))].filter((b, i, all) => !all.some((c) => c !== b && b.split(' ').every((k) => c.split(' ').includes(k))));
     if (tops.length === 1) longer.set(x, fits.find((y) => bare(y) === tops[0]));
     else if (!tops.length && counts.has(`the ${x}`)) longer.set(x, `the ${x}`); // Professor
+  }
+  // Grandmother, Grandmamma and Granny
+  for (const kin of [GRANDMOTHER, GRANDFATHER]) {
+    const [one, ...others] = names.filter((n) => kin.test(n) && !longer.has(n)).sort((a, b) => often(b) - often(a));
+    for (const n of others) longer.set(n, one);
   }
   const root = (n) => { for (let i = 0; longer.has(n) && i < 6; i++) n = longer.get(n); return n; };
   const groups = new Map();

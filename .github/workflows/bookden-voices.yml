@@ -49,6 +49,7 @@ jobs:
 
       # the AI is made once for each version in packs.json; after that the published one is tested again
       - name: Get or make the AI
+        id: ai
         run: |
           gh release download bookden-voices -p manifest.json -O /tmp/published.json --clobber || echo '{}' > /tmp/published.json
           want=$(python3 -c "import json; print(json.load(open('folio-android/voices/packs.json'))['who']['version'])")
@@ -59,6 +60,7 @@ jobs:
           if [ "$have" = "$want" ]; then
             gh release download bookden-voices -p "$file" -O /tmp/who.gguf --clobber
             echo "$sum  /tmp/who.gguf" | sha256sum -c -
+            echo "published=1" >> "$GITHUB_OUTPUT"
           else
             python3 -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch
             python3 -m pip install -q transformers safetensors sentencepiece protobuf numpy
@@ -70,10 +72,13 @@ jobs:
           python3 folio-android/voices/eval/novels.py /tmp/novels
           SHOW=1 node folio-android/voices/eval/eval-speakers.mjs /tmp/whobuild/who-test /tmp/who.gguf /tmp/novels
 
+      # a push with [test] in its last commit message leaves the release alone, unless it brings an AI that isn't there yet
       - name: Make the voice pack
+        if: ${{ !(contains(github.event.head_commit.message, '[test]') && steps.ai.outputs.published) }}
         run: bash folio-android/voices/make-kokoro-pack.sh /tmp/kokoro-en.zip
 
       - name: Publish to the bookden-voices release
+        if: ${{ !(contains(github.event.head_commit.message, '[test]') && steps.ai.outputs.published) }}
         run: |
           cat > /tmp/notes.md <<'MD'
           Downloads behind Bookden's natural voice, fetched inside the app when a reader turns it on. manifest.json lists them.

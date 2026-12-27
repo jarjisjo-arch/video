@@ -63,60 +63,73 @@ export const NOT_NAMES = new Set(('The A An And But Then When Oh Yes No Well Now
   'Never Always Often Soon Later Today Tomorrow Yesterday Tonight Mamma Papa Mama').split(' '));
 
 // Common given names, to guess whether a character is a man or a woman.
-const FIRST_M = new Set(('adam adrian ahab alan albert alec alexander alexei alexey alfred algernon alistair allan allen alphonse ambrose amos andre ' +
-  'andrei andrew andrey andré angus anthony antoine anton antonio archibald archie aristide arkady armand arnold arthur auguste ' +
-  'augustus austin barnaby barney barry bartholomew basil ben benedict benjamin bernard bert bertie bill bingley bob boris ' +
-  'brian bruce bruno byron caleb calvin carl carlos cecil cedric charles chester christopher clarence claude clement clifford ' +
-  'clive colin collins conrad constantine cornelius cuthbert cyril cyrus damian daniel darcy darren dave david denis dennis ' +
-  'derek desmond dick diego dmitri dmitry dominic donald dorian douglas duncan dwight ebenezer eddie edgar edmund edward edwin ' +
-  'egbert eli elias elijah emil emile enoch enrico eric erik ernest eugene eustace evan ezra felix ferdinand fergus ' +
-  'fernando fitzwilliam floyd francis francois frank franz françois fred freddie freddy frederic frederick friedrich fritz ' +
-  'fyodor gabriel gareth gary gaston gatsby gavin geoffrey george georges gerald gerard gideon gilbert giles gino giovanni ' +
-  'giuseppe godfrey gordon graham greg gregory gustav gustave hamish hans harold harry harvey heathcliff hector heinrich henri ' +
-  'henry herbert herman hermann hindley hiram horace horatio howard hubert huck hugh humphrey ian ignatius igor ilya isaac ' +
-  'isaiah ishmael isidore ivan jack jacob jacques jake james jason jasper jeff jeffrey jeremiah jeremy jerome jerry jesse jim ' +
-  'jimmy joachim joe joel johann johannes john johnny jonah jonas jonathan joseph joshua josiah juan jude jules julian julius ' +
-  'justin karl keith ken kenneth kevin klaus konrad konstantin kurt lancelot larry laurence lawrence leo leon leonard ' +
-  'leopold leroy levi lewis linton lionel louis lucas lucian lucien ludwig luigi luke luther magwitch malcolm manuel marcel ' +
-  'marcus mario marius mark martin marvin matthew maurice max maxim maximilian mervyn michael michel miguel mikhail milton ' +
-  'mohammed mordecai mortimer moses murray nathan nathaniel ned neil neville newland nicholas nick nigel nikolai nikolay noah ' +
-  'norman oliver oscar oswald otto owen pablo patrick paul pavel pedro percival percy perry pete peter phil philip philippe ' +
-  'pierre piers pip porfiry queequeg quentin ralph ramon randolph raphael raymond reggie reginald reuben rex richard robert ' +
-  'rochester roderick rodion rodney rodya roger roland rolf romeo ronald ronnie ronny rory ross rowland roy rudolf rudolph ' +
-  'rufus rupert russell sam samuel sebastian septimus sergei sergey seth sherlock silas simeon simon solomon st.john stanislaus ' +
-  'stanley starbuck stefan stephen steve steven stuart stubb sylvester ted terence thaddeus theo theodore theophilus thomas tim ' +
-  'timothy tobias toby todd tom tommy tony tristan ulrich ulysses uriah vernon victor vincent virgil vladimir wallace walt ' +
-  'walter warren watson wayne wesley wickham wilbur wilfred wilfrid wilhelm william willie willy winston wolfgang zachariah ' +
-  'zachary émile').split(' '));
-const FIRST_F = new Set(('abigail ada adela adelaide adele adeline agatha agnes alexandra alice alison althea amanda amelia amy anastasia andrea ' +
-  'angela angelica angelina anita ann anna annabel annabella anne annette annie antoinette antonia arabella ariadne astrid ' +
-  'augusta aurelia avdotya barbara beatrice beatrix becky belinda bella bernadette bernice bertha bess bessie beth betsy ' +
-  'blanche brenda bridget brigid camilla candace carla carmen carol carole caroline carrie cassandra catherine cathy cecilia ' +
-  'cecily celeste celestine celia charlotte chloe christina christine cicely cindy claire clara clarissa claudia clementine ' +
-  'constance consuelo cora cordelia corinne cornelia cynthia daisy daphne deborah deirdre delia delilah della denise diana ' +
-  'dinah dolly dolores donna dora dorcas doreen doris dorothea dorothy dounia dulcie dunya edie edith edna edwina effie eileen ' +
-  'elaine eleanor eleanora elfrida elinor elise eliza elizabeth ella ellen elsa elsie elvira emilia emily emma emmeline enid ' +
-  'erica ernestine esmeralda estella estelle esther ethel etta eugenia eugenie eulalia eunice euphemia eva evangeline evelina ' +
-  'evie fannie fanny felicia fiona flora florence flossie frances francesca freda frederica frieda gabriella gabrielle ' +
-  'genevieve georgia georgiana georgina geraldine germaine gertrude gina gisela gladys glenda gloria grace greta gretchen ' +
-  'griselda guinevere gwen gwendolen gwendolyn hannah harriet hattie hedwig heidi helen helena helga henrietta hermia hermione ' +
-  'hester hetty hilda hildegarde honoria hortense ida imogen ines inez ingrid irene iris irma isabel isabella isabelle ' +
-  'jacqueline jane janet janey janice janie jeanne jeannie jemima jennifer jenny jessica jessie jill jo joan joanna jordan ' +
-  'josephine joyce juanita judith judy julia juliet juliette justina justine karen kate katerina katharine katherine kathleen ' +
-  'kathryn kathy katie katya kitty laetitia lana laura lavinia leah leila lena leonora leticia letitia lettice lettie libby ' +
-  'lila lilian lilla lillian lily linda lisa lise liza lizzie lizzy lois lola loretta lorna lorraine lottie louisa louise lucia ' +
-  'lucile lucille lucinda lucretia lucy ludmila lulu lydia mabel madeleine madeline madge magdalen magdalena maggie maisie ' +
-  'mamie mandy marcella marcia marfa margaret margarita margery margot marguerite maria marian marianna marianne marie marietta ' +
-  'marilla marilyn marina marjorie marta martha mary mathilda matilda maud maude maureen mavis maxine meg melanie melissa ' +
-  'mercedes mildred millicent millie mimi mina minerva minna minnie miranda miriam moira molly mona monica muriel myra myrtle ' +
-  'nadia nadine nance nancy nanette naomi nastasya natalia natalie natasha nell nellie nelly netta nicole nina nora noreen ' +
-  'norma octavia odette olga olivia olympia ophelia pamela patricia patsy patty paula paulina pauline peggy penelope petra ' +
-  'philippa phoebe phyllis polina polly portia priscilla pulcheria rachel ramona rebecca rhoda rita roberta robina rosa rosalie ' +
-  'rosalind rosamond rosamund rosanna rose rosemary rosie rowena roxana roxanne ruth sabina sabrina sadie safie sallie sally ' +
-  'salome samantha sandra sarah selina seraphina serena sheila shirley sibyl sidonie silvia simone sissy sonia sonya sophia ' +
-  'sophie sophy stella stephanie sue susan susanna susannah susie suzanne suzette sybil sylvia tabitha tamara tania tanya ' +
-  'teresa tess tessa thelma theodora theresa therese thomasina tilda tilly trudy una ursula valerie vanessa vera verena ' +
-  'veronica victoria virginia vivien wanda wendy wilhelmina winifred yolanda yvette yvonne zelda zenobia zoe').split(' '));
+const FIRST_M = new Set(('adam adrian afanasy ahab akim alan albert alec alexander alexandr alexei alexey alfred algernon alistair allan ' +
+  'allen alphonse alyosha ambrose amos anatole anatoly andre andrei andrew andrey andryusha andré angus anthony ' +
+  'antoine anton antonio archibald archie aristide arkady armand arnold arthur auguste augustus austin barnaby barney ' +
+  'barry bartholomew basil ben benedict benjamin bernard bert bertie bill bingley bob boris borya brian bruce bruno ' +
+  'byron caleb calvin carl carlos cecil cedric charles chester christopher clarence claude clement clifford clive ' +
+  'colin collins conrad constantine cornelius cuthbert cyril cyrus damian daniel danila darcy darren dave david denis ' +
+  'dennis derek desmond dick diego dmitri dmitry dominic donald dorian douglas duncan dwight ebenezer eddie edgar ' +
+  'edmund edward edwin egbert eli elias elijah emil emile enoch enrico eric erik ernest eugene eustace evan evgeny ' +
+  'ezra fedya felix ferdinand fergus fernando filipp fitzwilliam floyd foma francis francois frank franz françois fred ' +
+  'freddie freddy frederic frederick friedrich fritz fyodor gabriel ganya gareth gary gaston gatsby gavin gavrila ' +
+  'geoffrey george georges gerald gerard gerasim gideon gilbert giles gino giovanni giuseppe godfrey gordon graham ' +
+  'greg gregory grisha gustav gustave hamish hans harold harry harvey heathcliff hector heinrich henri henry herbert ' +
+  'herman hermann hindley hiram horace horatio howard hubert huck hugh humphrey ian ignatius igor ilya ilyusha ippolit ' +
+  'isaac isaiah ishmael isidore ivan jack jacob jacques jake james jason jasper jeff jeffrey jeremiah jeremy jerome ' +
+  'jerry jesse jim jimmy joachim joe joel johann johannes john johnny jonah jonas jonathan joseph joshua josiah juan ' +
+  'jude jules julian julius justin karl keith ken kenneth kevin kirila kirill klaus kolya konrad konstantin kostya ' +
+  'kurt kuzma lancelot larry laurence lawrence leo leon leonard leopold leroy lev levi lewis linton lionel louis luca ' +
+  'lucas lucian lucien ludwig luigi luka luke lukyan luther lyov magwitch makar maksim malcolm manuel marcel marcus ' +
+  'mario marius mark martin marvin matthew matvey maurice max maxim maximilian mervyn michael michel miguel mihail ' +
+  'mikhail mikolka milton misha mitya mohammed mordecai mortimer moses murray nathan nathaniel ned neil neville ' +
+  'newland nicholas nick nigel nikita nikodim nikolai nikolay nikolka noah norman oleg oliver oscar osip oswald otto ' +
+  'owen pablo parfyon pasha patrick paul pavel pedro percival percy perry pete peter petrushka petya phil philip ' +
+  'philippe pierre piers pip platon porfiry prokofy pyotr queequeg quentin ralph ramon randolph raphael raymond reggie ' +
+  'reginald reuben rex richard robert rochester roderick rodion rodney rodya roger roland rolf romeo ronald ronnie ' +
+  'ronny rory ross rowland roy rudolf rudolph rufus rupert ruslan russell sam samuel savva sebastian semyon senya ' +
+  'septimus sergei sergey seryozha seth sherlock silas simeon simon solomon st.john stanislaus stanley starbuck stefan ' +
+  'stepan stephen steve steven stiva stuart stubb styopa sylvester ted terence thaddeus theo theodore theophilus ' +
+  'thomas tihon tikhon tim timofey timothy tobias toby todd tolya tom tommy tony tristan trofim ulrich ulysses uriah ' +
+  'vanka vanya vasily vassily vasya vernon victor vincent virgil vladimir volodya vsevolod wallace walt walter warren ' +
+  'watson wayne wesley wickham wilbur wilfred wilfrid wilhelm william willie willy winston wolfgang yakov yegor ' +
+  'yevgeny zachariah zachary zahar émile').split(' '));
+const FIRST_F = new Set(('abigail ada adela adelaide adele adeline agatha aglaya agnes agrafena akulina alexandra alice alison althea alyona ' +
+  'amalia amanda amelia amy anastasia andrea anfisa angela angelica angelina anisya anita ann anna annabel annabella ' +
+  'anne annette annie antoinette antonia antonida arabella ariadne arina astrid augusta aurelia avdotya barbara ' +
+  'beatrice beatrix becky belinda bella bernadette bernice bertha bess bessie beth betsy blanche brenda bridget brigid ' +
+  'camilla candace carla carmen carol carole caroline carrie cassandra catherine cathy cecilia cecily celeste ' +
+  'celestine celia charlotte chloe christina christine cicely cindy claire clara clarissa claudia clementine constance ' +
+  'consuelo cora cordelia corinne cornelia cynthia daisy daphne darya dasha deborah deirdre delia delilah della denise ' +
+  'diana dinah dolly dolores donna dora dorcas doreen doris dorothea dorothy dounia dulcie dunechka dunya edie edith ' +
+  'edna edwina effie eileen ekaterina elaine eleanor eleanora elena elfrida elinor elise eliza elizabeth ella ellen ' +
+  'elsa elsie elvira emilia emily emma emmeline enid erica ernestine esmeralda estella estelle esther ethel etta ' +
+  'eugenia eugenie eulalia eunice euphemia eva evangeline evdokia evelina evie fannie fanny fedosya felicia fenya ' +
+  'feodosia fetinya fiona flora florence flossie frances francesca freda frederica frieda gabriella gabrielle galina ' +
+  'genevieve georgia georgiana georgina geraldine germaine gertrude gina gisela gladys glafira glasha glenda gloria ' +
+  'grace greta gretchen griselda grushenka guinevere gwen gwendolen gwendolyn hannah harriet hattie hedwig heidi helen ' +
+  'helena helene helga henrietta hermia hermione hester hetty hilda hildegarde honoria hortense hélène ida imogen ines ' +
+  'inez ingrid irene irina iris irma isabel isabella isabelle jacqueline jane janet janey janice janie jeanne jeannie ' +
+  'jemima jennifer jenny jessica jessie jill jo joan joanna jordan josephine joyce juanita judith judy julia julie ' +
+  'juliet juliette justina justine kapitolina karen kate katenka katerina katharine katherine kathleen kathryn kathy ' +
+  'katie katya kitty ksenia laetitia lana larissa laura lavinia leah leila lena leonora leticia letitia lettice lettie ' +
+  'libby lida lila lilian lilla lillian lily linda lisa lise liza lizaveta lizzie lizzy lois lola loretta lorna ' +
+  'lorraine lottie louisa louise lucia lucile lucille lucinda lucretia lucy ludmila luise luiza lulu lydia lyuba ' +
+  'lyubov lyudmila mabel madeleine madeline madge magdalen magdalena maggie maisie mamie mandy marcella marcia marfa ' +
+  'margaret margarita margery margot marguerite maria marian marianna marianne marie marietta marilla marilyn marina ' +
+  'marjorie marta martha mary marya masha mashenka mathilda matilda matrona matryona maud maude maureen mavis maxine ' +
+  'meg melanie melissa mercedes mildred millicent millie mimi mina minerva minna minnie miranda miriam moira molly ' +
+  'mona monica muriel myra myrtle nadezhda nadia nadine nadya nance nancy nanette naomi nastasya nastenka nastya ' +
+  'natalia natalie natalya natasha nell nellie nelly netta nicole nina nora noreen norma octavia odette oksana olenka ' +
+  'olga olivia olya olympia ophelia pamela patricia patsy patty paula paulina pauline peggy pelageya penelope petra ' +
+  'philippa phoebe phyllis polenka polina polly polya portia praskovya priscilla pulcheria rachel raissa ramona ' +
+  'rebecca rhoda rita roberta robina rosa rosalie rosalind rosamond rosamund rosanna rose rosemary rosie rowena roxana ' +
+  'roxanne ruth sabina sabrina sadie safie sallie sally salome samantha sandra sarah selina seraphina serena sheila ' +
+  'shirley sibyl sidonie silvia simone sissy sofya sonechka sonia sonya sophia sophie sophy stella stepanida stephanie ' +
+  'sue susan susanna susannah susie suzanne suzette svetlana sybil sylvia tabitha tamara tania tanya tatiana tatyana ' +
+  'teresa tess tessa thelma theodora theodosia theresa therese thomasina tilda tilly trudy una ursula ustinya valerie ' +
+  'vanessa varvara varya vera verena veronica victoria virginia vivien wanda wendy wilhelmina winifred yekaterina ' +
+  'yelena yolanda yulia yvette yvonne zelda zenobia zina zinaida zoe zoya').split(' '));
 
 const reNameish = new RegExp(`^${NAME}$`);
 /** Someone who has no name here: "the girl", "his mother". */
@@ -134,11 +147,20 @@ export function genderOf(name) {
   }
   if (TITLES_M.includes(t[0])) return 'm';
   if (TITLES_F.includes(t[0])) return 'f';
-  const first = (TITLES_X.includes(t[0]) ? t[1] : t[0])?.toLowerCase();
-  if (FIRST_F.has(first)) return 'f';
-  if (FIRST_M.has(first)) return 'm';
+  if (t.some((w) => DAUGHTER_OF.test(w))) return 'f';
+  if (TITLES_X.includes(t[0])) t.shift();
+  const first = t[0]?.toLowerCase();
+  if (FIRST_F.has(first) || GRANDMOTHER.test(first)) return 'f';
+  if (FIRST_M.has(first) || GRANDFATHER.test(first)) return 'm';
+  if (t.slice(1).some((w) => SON_OF.test(w))) return 'm';
   return '?';
 }
+
+// Russian novels call people by their first name and their father's: Sofya Semyonovna, Pyotr Petrovitch, Nikodim Fomitch
+const DAUGHTER_OF = /(?:[oe]vna|it?chna)$/i;
+const SON_OF = /(?:[oe]v[iy]ch|itch|(?:Il[iy]|Kuzm|Fom|Luk|Nikit|Ivan|Pavl|Stepan|Mikhal|Vass?il|Andre|Nikola|Serge)[iy]ch)$/i;
+export const GRANDMOTHER = /^gran(?:d(?:mother|mam?ma|ma)|n(?:y|ie))?$/i;
+export const GRANDFATHER = /^gra(?:nd(?:father|papa|pappa|pa|d?ad)|mps)$/i;
 
 /** "Mr. Bennet" for "Mr Bennet"; "the Hatter" for "The Hatter"; null for words that aren't names. */
 export function normalizeName(raw) {
@@ -731,7 +753,7 @@ export const voiceGender = (c) => [c?.g, c?.ag, c?.lg].find((g) => g === 'm' || 
 
 // Until the narration says, a character whose name doesn't tell gets a man's voice (most unnamed "the X"
 // characters and bare surnames in fiction are men), unless the name looks like a woman's (Maria, Juliette, Christine).
-export const guessGender = (name) => (/^[A-Z][a-z]+(?:a|ette|elle|ine|een)$/.test(name) ? 'f' : 'm');
+export const guessGender = (name) => (/^(?:(?:Dr|Doctor|Prof|Professor)\.? )?\p{Lu}\p{Ll}{2,}(?:a|ette|elle|ine|een)(?: |$)/u.test(name) ? 'f' : 'm');
 
 /** The voice for a line nobody could put a name to: a man's or a woman's if that is known. No main character has it. */
 export const unknownVoice = (narrator, g) => namelessVoice(narrator, g === 'm' || g === 'f' ? g : voiceById(narrator).g === 'f' ? 'm' : 'f', new Set());

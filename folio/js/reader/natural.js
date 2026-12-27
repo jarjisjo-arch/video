@@ -527,6 +527,7 @@ export const stopPreview = () => nativeVoice?.stop(false);
 // ---- who says what, in one book ---------------------------------------------------------------------------------
 
 const PATIENCE = 15000; // ms a line may wait for the AI in all, until it has answered again
+const GLANCE = { window: 700, around: 200 }; // the words around a line that waits, read before the whole passage
 const CERTAIN = new Set(['ai', 'name', 'first-person', 'quoted', 'split']); // “…,” said Jane: nothing to wait for
 
 // what analyzePage carries from one page to the next (everything but the cast, which is the book's)
@@ -545,6 +546,7 @@ export class BookVoices {
   constructor({ book, paragraphs, narrator = DEFAULT_NARRATOR, characters = true, ai = false, smart = ai, pages = Infinity, chapter = null }) {
     this.bookId = book.id;
     this.cast = structuredClone(book.voices?.cast || {});
+    for (const [name, c] of Object.entries(this.cast)) if (c.g !== 'm' && c.g !== 'f') c.g = genderOf(name); // (more names are known by now)
     this.paragraphs = paragraphs;
     this.narrator = narrator;
     this.characters = characters;
@@ -567,6 +569,7 @@ export class BookVoices {
     this.rests = 0; // goes up when reading aloud is stopped
     this.patience = PATIENCE;
     this.news = []; // who waits for what the AI says next
+    this.waiting = null; // the piece of speech that a line waits to hear the speaker of
     this.closed = false;
     this.onCast = null;
     this.dirty = false;
@@ -820,7 +823,10 @@ export class BookVoices {
     this.busy = true;
     clearTimeout(modelIdle);
     try {
-      for (let next, k = 0; (this.begun || k < most) && !this.closed && (next = await this.nextPassage(this.at)); k++) await this.read(next);
+      for (let next, k = 0; (this.begun || k < most) && !this.closed && (next = await this.nextPassage(this.at)); k++) {
+        await this.glance(next);
+        if (!this.closed) await this.read(next);
+      }
     } catch (e) {
       if (e?.code !== 'cancelled' && !this.closed) {
         console.warn('who speaks', e);
@@ -883,7 +889,7 @@ export class BookVoices {
       if (p === span.to) to = segs.length;
       await new Promise((ok) => { setTimeout(ok); }); // a page at a time, between other work
     }
-    const c = { req: whoRequest(segs, this.cast, { from, to, singles: this.singles }), answers: [] };
+    const c = { segs, to, req: whoRequest(segs, this.cast, { from, to, singles: this.singles }), answers: [] };
     if (!c.req) return c;
     const { answers } = await nativeVoice.whoKept({ book: this.bookId, chapter: span.key, keys: c.req.windows.map((w) => w.k) });
     c.answers = c.req.windows.map((w) => (answers?.[w.k] ? JSON.parse(answers[w.k]) : null));
@@ -897,6 +903,20 @@ export class BookVoices {
     const { answer } = await nativeVoice.whoRead({ book: this.bookId, chapter: span.key, key: k, request: JSON.stringify(request) });
     c.answers[i] = JSON.parse(answer);
     await this.decide(c);
+  }
+
+  /**
+   * Reading aloud waits at a line, and the passage it is in takes the AI long: it reads the few hundred words around the
+   * line first, so the line and those after it can be made. The whole passage comes next, and what it says then stands.
+   */
+  async glance({ span, c, i }) {
+    const at = this.waiting ? c.segs.indexOf(this.waiting) : -1;
+    if (at < 0) return;
+    const req = whoRequest(c.segs, this.cast, { from: at, to: c.to, singles: this.singles, ...GLANCE });
+    if (!req || req.windows[0].t.length * 1.5 > c.req.windows[i].t.length) return; // (no quicker)
+    const { k, ...request } = req.windows[0];
+    const { answer } = await nativeVoice.whoRead({ book: this.bookId, chapter: span.key, key: k, request: JSON.stringify(request) });
+    await this.decide({ req, answers: req.windows.map((_, n) => (n ? null : JSON.parse(answer))) });
   }
 
   // who says each line of a chapter, from the AI's answers so far, and a voice for whoever turns out to speak
@@ -929,9 +949,11 @@ export class BookVoices {
   settling(item) {
     const seg = item?.seg;
     if (seg?.kind !== 'q' || !this.characters || !this.ai || seg.read || CERTAIN.has(seg.how)) return null;
+    this.waiting = seg;
     if (!this.looking) this.begin();
     const open = () => this.ai && (this.busy || this.looking) && !this.closed && !seg.read && !CERTAIN.has(seg.how) && this.patience > 0;
-    if (!open()) return null;
+    const heard = () => { if (this.waiting === seg) this.waiting = null; };
+    if (!open()) { heard(); return null; }
     const { rests } = this;
     return (async () => {
       while (open()) {
@@ -939,10 +961,11 @@ export class BookVoices {
         let timer = 0;
         await new Promise((ok) => { this.news.push(ok); timer = setTimeout(ok, this.patience); });
         clearTimeout(timer);
-        if (rests !== this.rests) return; // reading aloud was stopped meanwhile
+        if (rests !== this.rests) break; // reading aloud was stopped meanwhile
         if (!this.looking) this.begin(); // it hasn't been asked about this line before
         if (open()) this.patience -= performance.now() - t0;
       }
+      heard();
     })();
   }
 
