@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gemfinity on Google Play</title>
+<meta name="description" content="A match-3 gem puzzle with no ads. 81 levels, plays offline. Free on Google Play.">
+<meta name="theme-color" content="#1b0f35">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Gemfinity on Google Play">
+<meta property="og:description" content="A match-3 gem puzzle with no ads. 81 levels, plays offline. Free on Google Play.">
+<meta property="og:image" content="https://jarjisjo-arch.github.io/video/gemfinity/icon.jpg">
+<link rel="canonical" href="https://jarjisjo-arch.github.io/video/gemfinity/">
+<link rel="icon" href="../icon.jpg">
+<style>
+@font-face{font-family:Title;src:url(../title.ttf);font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#f6f1ff;font:400 16px/1.5 system-ui,-apple-system,Roboto,sans-serif;
+  background:#1b0f35 radial-gradient(120% 420px at 50% -80px,#4a2596 0,#1b0f35 100%) no-repeat}
+main{max-width:440px;margin:0 auto;padding:28px 20px calc(28px + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:center;gap:16px}
+.top img{width:84px;height:84px;border-radius:20px;flex:none;box-shadow:0 0 0 1px #ffffff24,0 10px 24px #0006}
+h1{font:400 36px/1.05 Title,system-ui,sans-serif;color:#ffcf4a;margin:0 0 4px}
+p{margin:0}
+.sub{color:#d6cbf0}
+.btn{display:flex;align-items:center;justify-content:center;gap:12px;margin:24px 0 10px;min-height:58px;padding:12px 16px;border-radius:14px;
+  background:#ffcf4a;color:#1b0f35;font-size:19px;font-weight:700;text-decoration:none;-webkit-tap-highlight-color:transparent}
+.btn:active{background:#f0b91f}
+.btn:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:14px}
+.spin{display:none;width:20px;height:20px;border-radius:50%;border:3px solid #1b0f3540;border-top-color:#1b0f35;animation:s .8s linear infinite}
+.busy .spin{display:block}
+@keyframes s{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+.help{font-size:14px;color:#d6cbf0;text-align:center;min-height:42px}
+.help b{color:#fff}
+ul{list-style:none;margin:18px 0 0;padding:0;border-top:1px solid #ffffff1f}
+li{display:flex;align-items:center;gap:14px;padding:13px 2px;border-bottom:1px solid #ffffff1f}
+li svg{width:24px;height:24px;flex:none;fill:none;stroke:#ffcf4a;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+li b{display:block;font-weight:600}
+li span{display:block;font-size:14px;line-height:1.4;color:#c9bce8}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:24px 0}
+.shots img{width:100%;height:auto;display:block;border-radius:12px}
+footer{font-size:14px;color:#c9bce8;text-align:center}
+footer a{color:#f6f1ff;text-underline-offset:3px;display:inline-block;padding:6px}
+.ios #get{display:none}
+.ios .help{margin-top:24px;padding:16px;border-radius:14px;background:#ffffff14;font-size:16px;color:#f6f1ff}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+<img src="../icon.jpg" alt="" width="84" height="84">
+<div><h1>Gemfinity</h1><p class="sub">Match-3 gem puzzle for Android</p></div>
+</div>
+<a class="btn" id="get" href="https://play.google.com/store/apps/details?id=com.gemfinity.game"><i class="spin" aria-hidden="true"></i><span id="label">Get it free on Google Play</span></a>
+<p class="help" id="help" role="status">Installs from the official Google Play Store.</p>
+<ul>
+<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.300-7 10-4-1.700-7-5.400-7-10V6zM9 12l2 2 4-4"/></svg><div><b>No ads</b><span>No pop-ups, and no videos to watch for rewards</span></div></li>
+<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18H7zM11 18h2"/></svg><div><b>Plays offline</b><span>No account or sign-in needed</span></div></li>
+<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l4 5-9 11L3 9zM3 9h18M9 9l3 11 3-11"/></svg><div><b>81 levels in 9 worlds</b><span>Every level can be beaten with skill</span></div></li>
+</ul>
+<div class="shots">
+<img src="../s1.jpg" alt="Gemfinity game board" width="480" height="853">
+<img src="../s2.jpg" alt="Gemfinity level map" width="480" height="853">
+<img src="../s3.jpg" alt="Gemfinity gem, fruit and planet styles" width="480" height="853">
+</div>
+<footer>
+<p lang="ar" dir="rtl">لعبة ألغاز مطابقة الجواهر، بدون إعلانات، وتعمل بدون إنترنت. مجانية على Google Play.</p>
+<a href="https://play.google.com/store/apps/datasafety?id=com.gemfinity.game">Data safety on Google Play</a>
+</footer>
+</main>
+<script>
+// Opens the Google Play listing as soon as the page loads.
+// Android: first ask for the Play app from a hidden frame, so that a browser that refuses
+// the request shows no error page. If this page is still showing, go to the normal Play link.
+// The button does the same again, in case the browser only allows it after a tap.
+(function(){
+  var d=document, ua=navigator.userAgent, a=d.getElementById('get'), label=d.getElementById('label'),
+      help=d.getElementById('help'), web=a.href, text=label.textContent, t1, t2,
+      ios=/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),
+      android=/Android/.test(ua);
+
+  if(ios){
+    d.documentElement.className='ios';
+    help.textContent='Gemfinity is only on Android for now. You can send this page to a friend with an Android phone.';
+    return;
+  }
+  function idle(){ clearTimeout(t1); clearTimeout(t2); a.classList.remove('busy'); label.textContent=text; }
+  function go(){
+    idle();
+    a.classList.add('busy'); label.textContent='Opening Google Play';
+    if(android){
+      var f=d.createElement('iframe');
+      f.style.display='none';
+      f.src='intent://details?id=com.gemfinity.game#Intent;scheme=market;package=com.android.vending;end';
+      d.body.appendChild(f);
+      setTimeout(function(){ f.remove(); },4000);
+    }
+    t1=setTimeout(function(){ location.href=web; }, android?1200:0);
+    t2=setTimeout(function(){
+      idle();
+      help.innerHTML='If nothing opened, tap the button, or search <b>Gemfinity</b> in the Google Play app.';
+    },5000);
+  }
+  // Leaving for the Play app stops the second step. Coming back never jumps again.
+  d.addEventListener('visibilitychange',function(){ if(d.hidden) idle(); });
+  addEventListener('pagehide',idle);
+  a.addEventListener('click',function(e){ if(android){ e.preventDefault(); go(); } });
+
+  var seen; try{ seen=sessionStorage.getItem('sent'); sessionStorage.setItem('sent','1'); }catch(e){}
+  if(!seen) go();
+})();
+</script>
+</body>
+</html>
