@@ -311,6 +311,7 @@ export class NaturalEngine {
     this.cleared = 0;
     this.turn = 0;
     this.asking = false; // a line waits for the AI to say whose it is
+    this.later = []; // the lines after it, asked for meanwhile (prepare)
   }
 
   get accent() { return voiceById(this.narrator).accent; }
@@ -420,9 +421,11 @@ export class NaturalEngine {
 
   /**
    * Has the next lines made (or, from a prepared chapter, unpacked) while this one is heard. While the AI is reading only
-   * the next few: it gets the phone's processor in between.
+   * the next few: it gets the phone's processor in between. None while a line waits for the AI, which begins only when the
+   * voice has nothing to make: they are made after that line, by when it is known better who says them.
    */
   prepare(items, rate) {
+    if (this.asking) { this.later.push([items, rate]); return; }
     const list = (this.voices?.busy ? items.slice(0, AHEAD_OF_AI) : items).filter((it) => this.handles(it)).map((it) => {
       const clip = this.clip(it, rate);
       if (typeof it !== 'object') return clip;
@@ -460,7 +463,9 @@ export class NaturalEngine {
       onStart?.();
     };
     lineAt = (id, part) => { if (id === clip.id) onAt?.(charAt(text, part)); };
-    const r = await nativeVoice.play(clip).catch((e) => ({ outcome: 'failed', error: String(e?.message || e) })) || { outcome: 'failed' };
+    const heard = nativeVoice.play(clip).catch((e) => ({ outcome: 'failed', error: String(e?.message || e) }));
+    for (const [items, at] of this.later.splice(0)) this.prepare(items, at);
+    const r = await heard || { outcome: 'failed' };
     if (r.outcome === 'done' && !r.stored && r.audioMs > 400) this.noteSpeed(r.makeMs, r.audioMs);
     if (r.outcome === 'failed' && this.stored(item)) {
       // the kept sound can't be played: made afresh
@@ -491,6 +496,7 @@ export class NaturalEngine {
   stop(clear = false) {
     this.turn++;
     this.asking = false;
+    this.later = [];
     if (clear) { this.cleared++; this.kept = null; }
     lineStarted = null;
     nativeVoice?.stop(clear);
