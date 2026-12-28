@@ -13,4 +13,6 @@ assert.equal(r.videos[0].url, 'https://cdn/e?a=1&b="2'); assert.equal(r.caption,
 r = run('https://www.instagram.com/reel/AAAAA1/', [['application/json', JSON.stringify(media('BBBBB2', 2))]], 'AAAAA1'); assert.equal(r.state, 'wait'); // only a suggested one
 assert.equal(run('https://www.instagram.com/accounts/login/?next=x', [], 'AAAAA1').state, 'login');
 r = run('https://www.tiktok.com/@a/photo/7300000000000000009', [['application/json', JSON.stringify({ id: '7300000000000000009', video: { playAddr: '' }, imagePost: {} })]], ''); assert.equal(r.state, 'photo');
+r = run('https://www.instagram.com/reel/AAAAA1/embed/captioned/', [['', 'x({"contextJSON":' + JSON.stringify('{"context":{"shortcode":"AAAAA1","copyright_blocked":true}}') + '})']], 'AAAAA1'); assert.equal(r.state, 'blocked');
+r = run('https://www.tiktok.com/@a/video/7300000000000000009', [['application/json', JSON.stringify({ __DEFAULT_SCOPE__: { 'webapp.video-detail': { statusCode: 10204 } }, id: '7300000000000000009' })]], ''); assert.equal(r.state, 'gone');
 console.log('extract.js ok');

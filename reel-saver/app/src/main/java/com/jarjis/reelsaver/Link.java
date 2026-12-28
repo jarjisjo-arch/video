@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 /** Finds the Instagram or TikTok link in shared text. */
 final class Link {
     private static final Pattern URL = Pattern.compile("https?://[^\\s\"'<>]+");
-    private static final Pattern POST = Pattern.compile("/(?:reel|reels|p|tv)/([A-Za-z0-9_-]{5,})");
+    private static final Pattern POST = Pattern.compile("(?<!/share)/(?:reel|reels|p|tv)/([A-Za-z0-9_-]{5,})");
 
     static String find(String text) {
         if (text == null) return null;
@@ -31,7 +31,7 @@ final class Link {
     /** The post's code in an Instagram link, or "" for a TikTok or shortened link. */
     static String code(String url) {
         if (!isInstagram(host(url))) return "";
-        Matcher m = POST.matcher(url);
+        Matcher m = POST.matcher(android.net.Uri.decode(url)); // the login page carries the post's address, encoded
         return m.find() ? m.group(1) : "";
     }
 }

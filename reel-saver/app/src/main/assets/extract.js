@@ -1,5 +1,5 @@
 // Runs in the opened TikTok or Instagram page and returns, as JSON text, the video that page is about:
-// { state: 'ok' | 'wait' | 'login' | 'photo', author, caption, videos: [{ url, size, h, codec }] }
+// { state: 'ok' | 'wait' | 'login' | 'photo' | 'gone' | 'blocked', author, caption, videos: [{ url, size, h, codec }] }
 // Only the video whose id is in the link counts, never a suggested one next to it.
 (function (want) {
   var out = { state: 'wait', author: '', caption: '', videos: [] };
@@ -32,6 +32,7 @@
   }
   function walk(o, depth) {
     if (!o || typeof o !== 'object' || depth > 60 || out.videos.length) return;
+    if (o['webapp.video-detail'] && o['webapp.video-detail'].statusCode > 0) out.state = 'gone'; // TikTok: private or deleted
     if (id && String(o.id) === id && o.video && typeof o.video === 'object') tiktok(o);
     else if (id && (o.code === id || o.shortcode === id) && (o.video_versions || o.video_url || o.carousel_media)) instagram(o);
     for (var k in o) { if (out.videos.length) return; walk(o[k], depth + 1); }
@@ -44,6 +45,7 @@
     } else if (t.indexOf('contextJSON') >= 0) { // Instagram's embed page: JSON inside JSON
       var c = t.match(/"contextJSON":("(?:[^"\\]|\\.)*")/);
       if (c) { try { walk(JSON.parse(JSON.parse(c[1])), 0); } catch (e) {} }
+      if (!out.videos.length && t.indexOf('copyright_blocked') >= 0 && /copyright_blocked\\*":true/.test(t)) out.state = 'blocked'; // not in embeds
     }
   }
   // the page's own player, on a page that shows only this video (the embed page)
@@ -52,6 +54,6 @@
     if (v) add(v.currentSrc || v.src, 0, 0, 'h264');
   }
   if (out.videos.length) out.state = 'ok';
-  else if (out.state !== 'photo' && /\/accounts\/login|\/login/.test(location.pathname)) out.state = 'login';
+  else if (out.state === 'wait' && /\/accounts\/login|\/login/.test(location.pathname)) out.state = 'login';
   return JSON.stringify(out);
 })

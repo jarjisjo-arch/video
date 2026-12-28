@@ -73,14 +73,26 @@ final class Finder {
                 return !("https".equals(sc) || (BuildConfig.DEBUG && "http".equals(sc))); // no jumping into the TikTok or Instagram app
             }
             @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
-                if (code.isEmpty()) code = Link.code(url); // a shortened Instagram link has just been opened
+                if (code.isEmpty() && !(code = Link.code(url)).isEmpty()) { // a shortened Instagram link has just been opened
+                    tries.clear();
+                    instagram();
+                }
             }
         });
-        tries.add(new String[] { link, "desktop" });
-        if (!code.isEmpty()) tries.add(new String[] { "https://www.instagram.com/reel/" + code + "/embed/captioned/", "desktop" });
-        tries.add(new String[] { link, "" });
+        if (code.isEmpty()) {
+            tries.add(new String[] { link, "desktop" });
+            tries.add(new String[] { link, "" });
+        } else instagram();
         next();
         main.postDelayed(poll, 1000);
+    }
+
+    /** Three public views of a post: the phone page (past its "open the app" screen), the one other sites embed, the desktop page. */
+    private void instagram() {
+        String post = "https://www.instagram.com/" + (link.contains("/p/") ? "p/" : "reel/") + code + "/";
+        tries.add(new String[] { post + "?l=1", "" });
+        tries.add(new String[] { post + "embed/captioned/", "desktop" });
+        tries.add(new String[] { post, "desktop" });
     }
 
     private void next() {
@@ -108,10 +120,11 @@ final class Finder {
                     }
                 } catch (Exception e) { /* the page is still loading */ }
                 if (lastState.equals("photo")) { close(); done.failed("That post is photos, not a video"); return; }
-                if (lastState.equals("login") || System.currentTimeMillis() > deadline) {
+                if (!lastState.equals("wait") || System.currentTimeMillis() > deadline) {
                     if (tries.isEmpty()) {
                         close();
-                        done.failed(lastState.equals("login") ? "This one can only be seen after signing in" : "Couldn't find the video on that page");
+                        done.failed(lastState.equals("gone") ? "That video is private or was deleted"
+                            : "The app won't show this one without signing in. Save or screen-record it, then share that video to Reel Saver.");
                         return;
                     }
                     lastState = "wait";
