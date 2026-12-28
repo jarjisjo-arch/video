@@ -1,0 +1,248 @@
+package com.jarjis.reelsaver;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.Log;
+import android.webkit.CookieManager;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Takes shared links one after another: finds the video, downloads it, uploads it to Drive. */
+public class SaveService extends Service {
+    static final String TAG = "ReelSaver";
+    /** Smaller files are easier for Claude to open, so the best version up to this size is taken. */
+    private static final long GOOD_SIZE = 7_000_000L, MAX_SIZE = 200_000_000L;
+    private static final int RUNNING = 1;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ArrayDeque<Intent> queue = new ArrayDeque<>();
+    private boolean busy;
+    private int noteId = 100;
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("work", "Saving", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("result", "Saved or failed", NotificationManager.IMPORTANCE_DEFAULT));
+    }
+
+    @Override public int onStartCommand(Intent in, int flags, int id) {
+        Notification n = note("work", "Saving video…", "", true);
+        if (Build.VERSION.SDK_INT >= 29) startForeground(RUNNING, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        else startForeground(RUNNING, n);
+        if (in != null) queue.add(in);
+        pump();
+        return START_NOT_STICKY;
+    }
+
+    @Override public void onDestroy() { io.shutdown(); super.onDestroy(); }
+
+    private void pump() {
+        if (busy) return;
+        Intent in = queue.poll();
+        if (in == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return; }
+        busy = true;
+        String link = in.getStringExtra("link");
+        if (link != null) find(link);
+        else {
+            Uri file = in.getData();
+            io.execute(() -> { try { if (file != null) copy(file); sendAll(); } catch (Exception e) { fail("", e); } next(); });
+        }
+    }
+
+    private void next() { main.post(() -> { busy = false; pump(); }); }
+
+    private void find(String link) {
+        try {
+            new Finder(this, link, new Finder.Done() {
+                @Override public void found(JSONObject page, String at, String ua) {
+                    io.execute(() -> { try { download(page, link, at, ua); sendAll(); } catch (Exception e) { fail(link, e); } next(); });
+                }
+                @Override public void failed(String why) { fail(link, new IOException(why)); next(); }
+            }).start();
+        } catch (Exception e) { fail(link, e); next(); }
+    }
+
+    // --- getting the video -------------------------------------------------------------------------------
+
+    private void download(JSONObject page, String link, String at, String ua) throws Exception {
+        JSONArray vs = page.getJSONArray("videos");
+        List<JSONObject> order = new ArrayList<>();
+        for (int i = 0; i < vs.length(); i++) order.add(vs.getJSONObject(i));
+        order.sort((a, b) -> Long.compare(rank(b), rank(a)));
+        String who = page.optString("author"), caption = page.optString("caption").replaceAll("\\s+", " ").trim();
+        String name = stamp() + (who.isEmpty() ? "" : " @" + who) + (caption.isEmpty() ? "" : " " + cut(caption, 60));
+        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "").trim() + ".mp4";
+        File part = new File(getCacheDir(), "part.mp4");
+        IOException last = new IOException("The video wouldn't download");
+        for (JSONObject v : order) {
+            try {
+                fetch(v.getString("url"), at, ua, part);
+                keep(part, name, link, "Original: " + at.split("\\?")[0] + (caption.isEmpty() ? "" : "\n" + cut(caption, 1500)));
+                return;
+            } catch (IOException e) { Log.w(TAG, "version failed", e); last = e; }
+        }
+        throw last;
+    }
+
+    /** H.264 before other formats, then the biggest one that is still a good size; unknown sizes by height. */
+    private static long rank(JSONObject v) {
+        long size = v.optLong("size");
+        long r = v.optString("codec").toLowerCase(Locale.ROOT).contains("264") ? 1L << 50 : 0;
+        if (size > GOOD_SIZE) return r - size;
+        return r + (size > 0 ? size : v.optLong("h"));
+    }
+
+    private void fetch(String url, String at, String ua, File to) throws IOException {
+        for (int hop = 0; hop < 6; hop++) {
+            HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+            h.setInstanceFollowRedirects(false); // the cookies depend on the address, so each hop gets its own
+            h.setConnectTimeout(20000);
+            h.setReadTimeout(30000);
+            h.setRequestProperty("User-Agent", ua);
+            h.setRequestProperty("Referer", at);
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null) h.setRequestProperty("Cookie", cookie);
+            int code = h.getResponseCode();
+            if (code / 100 == 3 && h.getHeaderField("Location") != null) {
+                url = new URL(new URL(url), h.getHeaderField("Location")).toString();
+                h.disconnect();
+                continue;
+            }
+            if (code != 200) { h.disconnect(); throw new IOException("The video's server answered " + code); }
+            try (InputStream in = h.getInputStream()) { write(in, to); }
+            if (h.getContentLengthLong() > 0 && h.getContentLengthLong() != to.length()) throw new IOException("The download was cut off");
+            if (!isVideo(to)) throw new IOException("What came back isn't a video");
+            return;
+        }
+        throw new IOException("Too many redirects");
+    }
+
+    private static boolean isVideo(File f) throws IOException {
+        byte[] b = new byte[12];
+        try (InputStream in = new FileInputStream(f)) { if (in.read(b) < 12) return false; }
+        return new String(b, 4, 4, StandardCharsets.US_ASCII).equals("ftyp");
+    }
+
+    private void copy(Uri file) throws Exception {
+        File part = new File(getCacheDir(), "part.mp4");
+        try (InputStream in = getContentResolver().openInputStream(file)) {
+            if (in == null) throw new IOException("That video can't be opened");
+            write(in, part);
+        }
+        keep(part, stamp() + " shared video.mp4", "", "Shared from the phone");
+    }
+
+    private static void write(InputStream in, File to) throws IOException {
+        long all = 0;
+        try (FileOutputStream out = new FileOutputStream(to)) {
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                if ((all += n) > MAX_SIZE) throw new IOException("The video is over 200 MB");
+                out.write(buf, 0, n);
+            }
+        }
+    }
+
+    // --- the outbox: downloaded videos wait here until Drive has them --------------------------------------
+
+    static File outbox(Context c) { File d = new File(c.getFilesDir(), "outbox"); d.mkdirs(); return d; }
+
+    static int waiting(Context c) { File[] f = outbox(c).listFiles((d, n) -> n.endsWith(".json")); return f == null ? 0 : f.length; }
+
+    private void keep(File part, String name, String link, String about) throws Exception {
+        String key = String.valueOf(System.currentTimeMillis());
+        File video = new File(outbox(this), key + ".mp4");
+        if (!part.renameTo(video)) throw new IOException("No room to keep the video");
+        JSONObject o = new JSONObject().put("name", name).put("link", link).put("about", about);
+        try (FileOutputStream f = new FileOutputStream(new File(outbox(this), key + ".json"))) { f.write(o.toString().getBytes("UTF-8")); }
+        Log.i(TAG, "downloaded " + video.length() + " bytes: " + name);
+    }
+
+    private void sendAll() throws Exception {
+        File[] metas = outbox(this).listFiles((d, n) -> n.endsWith(".json"));
+        if (metas == null || metas.length == 0) return;
+        java.util.Arrays.sort(metas);
+        String token;
+        try { token = Drive.token(this); }
+        catch (Exception e) {
+            Log.w(TAG, "no Drive access", e);
+            result("Tap to connect Google Drive", metas.length + (metas.length == 1 ? " video is" : " videos are") + " waiting on your phone");
+            return;
+        }
+        for (File meta : metas) {
+            byte[] raw = new byte[(int) meta.length()];
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(meta))) { in.readFully(raw); }
+            JSONObject o = new JSONObject(new String(raw, "UTF-8"));
+            File video = new File(meta.getPath().replace(".json", ".mp4"));
+            try { Drive.upload(this, token, video, o.getString("name"), o.getString("about")); }
+            catch (Exception e) {
+                Log.w(TAG, "upload failed", e);
+                result("Couldn't reach Google Drive", "The video is kept on your phone. Open Reel Saver to try again.");
+                return;
+            }
+            video.delete();
+            meta.delete();
+            History.add(this, true, o.getString("name"), o.getString("link"));
+            result("Saved to Video references", o.getString("name"));
+        }
+    }
+
+    // --- telling the person --------------------------------------------------------------------------------
+
+    private void fail(String link, Exception e) {
+        Log.w(TAG, "failed: " + link, e);
+        String why = e.getMessage() == null ? e.toString() : e.getMessage();
+        History.add(this, false, why, link);
+        result("Couldn't save that video", why);
+    }
+
+    private void result(String title, String text) {
+        getSystemService(NotificationManager.class).notify(noteId++, note("result", title, text, false));
+    }
+
+    private Notification note(String channel, String title, String text, boolean running) {
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_note).setContentTitle(title).setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true)
+            .setOngoing(running).setColor(getColor(R.color.brand)).build();
+    }
+
+    private static String stamp() { return new SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(new Date()); }
+
+    private static String cut(String s, int max) {
+        if (s.length() <= max) return s;
+        int end = Character.isHighSurrogate(s.charAt(max - 1)) ? max - 1 : max; // never half an emoji
+        return s.substring(0, end);
+    }
+}
