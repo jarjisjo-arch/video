@@ -1,7 +1,8 @@
 """Writes manifest.json, the list of downloads behind Bookden's natural voice that the app reads from the bookden-voices
 release: each pack's address, size, SHA-256 and version (packs.json).
 Usage: manifest.py <repo owner/name> <out dir> <published manifest.json> <pack>=<its file> ...
-Prints the files to upload: each pack whose SHA-256 differs from the one already published, and manifest.json."""
+A pack without a file is on the release already and stays as it is. Prints the files to upload: each pack whose SHA-256
+differs from the one already published, and manifest.json."""
 import hashlib
 import json
 import os
@@ -29,8 +30,15 @@ def sha256(path):
 
 packs = {}
 upload = []
-for name, path in made.items():
-    c = cfg[name]
+for name, c in cfg.items():
+    if name in ('comment', 'older'):
+        continue
+    if name not in made:
+        if published.get(name, {}).get('version') != c['version']:
+            sys.exit(f'{name} {c["version"]} is neither made nor on the release')
+        packs[name] = {**published[name], 'license': c['license']}
+        continue
+    path = made[name]
     entry = {'url': base + c['file'], 'bytes': os.path.getsize(path), 'sha256': sha256(path), 'version': c['version'], 'kind': c['kind']}
     if 'installs' in c:
         entry['file'] = c['installs']

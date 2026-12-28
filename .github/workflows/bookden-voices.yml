@@ -47,7 +47,8 @@ jobs:
           cmake -S folio-android/voices/eval -B /tmp/whobuild -DLLAMA_DIR=/tmp/llama.cpp -DCMAKE_BUILD_TYPE=Release > /dev/null
           cmake --build /tmp/whobuild -j4 --target who-test who-quant | tail -2
 
-      # the AI is made once for each version in packs.json; after that the published one is tested again
+      # both are made once for each version in packs.json: what was tried on the test phones stays as it is. The published AI
+      # is tested again each time
       - name: Get or make the AI
         id: ai
         run: |
@@ -66,6 +67,10 @@ jobs:
             python3 -m pip install -q transformers safetensors sentencepiece protobuf numpy
             bash folio-android/voices/make-who-pack.sh /tmp/llama.cpp /tmp/whobuild/who-quant /tmp/who.gguf
           fi
+          python3 -c "
+          import json
+          p = json.load(open('/tmp/published.json')).get('packs', {}).get('kokoro-en', {})
+          if p.get('version') == json.load(open('folio-android/voices/packs.json'))['kokoro-en']['version']: print('voice=1')" >> "$GITHUB_OUTPUT"
 
       - name: How often it knows who is speaking
         run: |
@@ -74,7 +79,7 @@ jobs:
 
       # a push with [test] in its last commit message leaves the release alone, unless it brings an AI that isn't there yet
       - name: Make the voice pack
-        if: ${{ !(contains(github.event.head_commit.message, '[test]') && steps.ai.outputs.published) }}
+        if: ${{ !steps.ai.outputs.voice && !(contains(github.event.head_commit.message, '[test]') && steps.ai.outputs.published) }}
         run: bash folio-android/voices/make-kokoro-pack.sh /tmp/kokoro-en.zip
 
       - name: Publish to the bookden-voices release
@@ -90,7 +95,7 @@ jobs:
           if ! gh release view bookden-voices >/dev/null 2>&1; then
             gh release create bookden-voices --title "Bookden voices" --latest=false --target "$GITHUB_SHA" --notes-file /tmp/notes.md
           fi
-          python3 folio-android/voices/manifest.py "$GH_REPO" /tmp/publish /tmp/published.json kokoro-en=/tmp/kokoro-en.zip who=/tmp/who.gguf > /tmp/files.txt
+          python3 folio-android/voices/manifest.py "$GH_REPO" /tmp/publish /tmp/published.json $([ ! -f /tmp/kokoro-en.zip ] || echo kokoro-en=/tmp/kokoro-en.zip) who=/tmp/who.gguf > /tmp/files.txt
           cat /tmp/publish/manifest.json
           cp folio/vendor/LICENSE-modernbooknlp /tmp/publish/LICENSE-modernbooknlp.txt
           gh release upload bookden-voices /tmp/publish/LICENSE-modernbooknlp.txt --clobber
