@@ -4,11 +4,14 @@ of the novels that the AI wasn't trained on. Nothing of it is kept here.
 Usage: novels.py <out folder>"""
 import ast
 import csv
+import http.client
 import io
 import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 
 FROM = 'https://raw.githubusercontent.com/Priya22/project-dialogism-novel-corpus/master/data/'
@@ -19,8 +22,16 @@ HEADING = re.compile(r'(?m)^[ \t]*(?:(?:CHAPTER|Chapter)\b[^\n]{0,80}|(?:[IVXLC]
 
 
 def get(novel, name):
-    with urllib.request.urlopen(f'{FROM}{novel}/{name}', timeout=60) as r:
-        return r.read().decode('utf-8')
+    for wait in (5, 20, 60, None):  # (GitHub's file server is too busy at times)
+        try:
+            with urllib.request.urlopen(f'{FROM}{novel}/{name}', timeout=60) as r:
+                return r.read().decode('utf-8')
+        except (OSError, http.client.HTTPException) as e:
+            passing = not isinstance(e, urllib.error.HTTPError) or e.code >= 500 or e.code in (408, 429)
+            if wait is None or not passing:
+                raise
+            print(f'{novel}/{name}: {e}, again in {wait} s', file=sys.stderr)
+            time.sleep(wait)
 
 
 def printed(t, a, b):
