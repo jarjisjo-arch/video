@@ -301,7 +301,8 @@ export class App {
       if (Date.now() - said > 20000) { said = Date.now(); log('  downloading:', st.map((s) => `${s.pack} ${s.state} ${Math.round((s.done || 0) / 1e6)} of ${Math.round((s.total || s.bytes || 0) / 1e6)} MB`).join(', ')); }
       await sleep(1500);
     }
-    log(`  ${packs.join(' and ')} on the phone after ${Math.round((Date.now() - t) / 1000)} s`);
+    const which = await this.run(async (names) => { const n = await import('/js/reader/natural.js'); return names.map((p) => `${p} ${(n.packInfo(p)?.sha256 || '?').slice(0, 8)}`); }, packs);
+    log(`  on the phone after ${Math.round((Date.now() - t) / 1000)} s: ${which.join(', ')}`);
   }
 
   /** Adds the test book and opens it. Resolves its id. */

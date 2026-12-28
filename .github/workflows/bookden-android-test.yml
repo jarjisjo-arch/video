@@ -9,6 +9,8 @@ on:
       - 'folio/**'
       - 'folio-android/**'
       - '!folio-android/voices/**'
+      - 'folio-android/voices/packs.json' # (another voice or AI for the phones to download)
+      - 'folio-android/voices/make-*.sh'
       - '!folio-android/play/**'
       - '.github/workflows/bookden-android-test.yml'
   workflow_dispatch:
@@ -60,13 +62,14 @@ jobs:
           TEST_ABI: ${{ matrix.abi }}
           VERSION_CODE: ${{ github.run_number }}
         run: ./build-android.sh
-      # the phones download the AI from the release, where bookden-voices.yml may still be putting it for this same push
+      # the phones download the voice and the AI from the release, where bookden-voices.yml may still be putting them for
+      # this same push
       - if: matrix.abi == 'arm64-v8a'
-        name: Wait for the AI's download
+        name: Wait for the downloads
         run: |
-          want=$(python3 -c "import json; print(json.load(open('folio-android/voices/packs.json'))['who']['version'])")
+          want=$(python3 -c "import json; p = json.load(open('folio-android/voices/packs.json')); print(p['kokoro-en']['version'], p['who']['version'])")
           for i in $(seq 120); do
-            have=$(curl -fsSL --max-time 20 "https://github.com/$GITHUB_REPOSITORY/releases/download/bookden-voices/manifest.json" | python3 -c "import json, sys; print(json.load(sys.stdin)['packs'].get('who', {}).get('version', '-'))" || echo '?')
+            have=$(curl -fsSL --max-time 20 "https://github.com/$GITHUB_REPOSITORY/releases/download/bookden-voices/manifest.json" | python3 -c "import json, sys; p = json.load(sys.stdin)['packs']; print(*[p.get(k, {}).get('version', '-') for k in ('kokoro-en', 'who')])" || echo '?')
             if [ "$have" = "$want" ]; then echo "$want is there"; exit 0; fi
             sleep 30
           done
