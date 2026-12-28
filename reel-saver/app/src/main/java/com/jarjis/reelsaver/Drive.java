@@ -43,45 +43,55 @@ final class Drive {
         return r.getAccessToken();
     }
 
-    static void upload(Context c, String token, File f, String name, String about) throws Exception {
+    /** Returns the new file's id. */
+    static String upload(Context c, String token, File f, String type, String project, String name, String about) throws Exception {
         try {
-            send(token, f, name, about, folder(c, token, false));
+            return send(token, f, type, name, about, folder(c, token, project, false));
         } catch (Http e) {
             if (e.code != 404) throw e;
-            send(token, f, name, about, folder(c, token, true)); // the folder was deleted: look again or make a new one
+            return send(token, f, type, name, about, folder(c, token, project, true)); // the folder was deleted: look again or make a new one
         }
     }
 
-    private static String folder(Context c, String token, boolean again) throws Exception {
+    private static String folder(Context c, String token, String project, boolean again) throws Exception {
+        String top = one(c, token, FOLDER, null, again);
+        return project.isEmpty() ? top : one(c, token, project, top, again);
+    }
+
+    private static String one(Context c, String token, String name, String in, boolean again) throws Exception {
         var prefs = c.getSharedPreferences("drive", 0);
-        String id = prefs.getString("folder", null);
+        String key = in == null ? "folder" : "folder:" + in + ":" + name;
+        String id = prefs.getString(key, null);
         if (id != null && !again) return id;
-        String q = "name='" + FOLDER + "' and mimeType='application/vnd.google-apps.folder' and trashed=false";
+        String q = "name='" + name.replace("\\", "\\\\").replace("'", "\\'") + "'" + (in == null ? "" : " and '" + in + "' in parents") + " and mimeType='application/vnd.google-apps.folder' and trashed=false";
         JSONArray found = json(open(API + "?fields=files(id)&q=" + URLEncoder.encode(q, "UTF-8"), "GET", token), null).getJSONArray("files");
         if (found.length() > 0) id = found.getJSONObject(0).getString("id");
-        else id = json(open(API + "?fields=id", "POST", token),
-            new JSONObject().put("name", FOLDER).put("mimeType", "application/vnd.google-apps.folder")).getString("id");
-        prefs.edit().putString("folder", id).apply();
+        else {
+            JSONObject o = new JSONObject().put("name", name).put("mimeType", "application/vnd.google-apps.folder");
+            if (in != null) o.put("parents", new JSONArray().put(in));
+            id = json(open(API + "?fields=id", "POST", token), o).getString("id");
+        }
+        prefs.edit().putString(key, id).apply();
         return id;
     }
 
-    private static void send(String token, File f, String name, String about, String folder) throws Exception {
+    private static String send(String token, File f, String type, String name, String about, String folder) throws Exception {
         HttpURLConnection h = open("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", "POST", token);
-        h.setRequestProperty("X-Upload-Content-Type", "video/mp4");
+        h.setRequestProperty("X-Upload-Content-Type", type);
         h.setRequestProperty("X-Upload-Content-Length", String.valueOf(f.length()));
-        json(h, new JSONObject().put("name", name).put("description", about).put("mimeType", "video/mp4")
+        json(h, new JSONObject().put("name", name).put("description", about).put("mimeType", type)
             .put("parents", new JSONArray().put(folder)));
         String to = h.getHeaderField("Location");
         if (to == null) throw new IOException("Google Drive gave no upload address");
         HttpURLConnection p = open(to, "PUT", token);
         p.setDoOutput(true);
-        p.setRequestProperty("Content-Type", "video/mp4");
+        p.setRequestProperty("Content-Type", type);
         p.setFixedLengthStreamingMode(f.length());
         try (InputStream in = new FileInputStream(f); OutputStream out = p.getOutputStream()) {
             byte[] buf = new byte[65536];
             for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
         }
-        json(p, null);
+        return json(p, null).optString("id");
     }
 
     private static HttpURLConnection open(String url, String method, String token) throws IOException {

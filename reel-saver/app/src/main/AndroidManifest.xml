@@ -15,10 +15,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- What shows up in the share sheet. It has no screen of its own. -->
+        <!-- What shows up in the share sheet: a small sheet to pick the project. -->
         <activity android:name=".ShareActivity" android:exported="true" android:label="Reel Saver"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"
-            android:taskAffinity="" android:noHistory="true">
+            android:theme="@style/Sheet" android:excludeFromRecents="true"
+            android:taskAffinity="" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

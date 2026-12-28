@@ -45,6 +45,7 @@ public class SaveService extends Service {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ArrayDeque<Intent> queue = new ArrayDeque<>();
     private boolean busy;
+    private volatile String project = "", note = ""; // of the one being saved now
     private int noteId = 100;
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -73,12 +74,23 @@ public class SaveService extends Service {
         if (in == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return; }
         busy = true;
         String link = in.getStringExtra("link");
+        project = text(in, "project");
+        note = text(in, "note");
         if (link != null) find(link);
         else {
             Uri file = in.getData();
-            io.execute(() -> { try { if (file != null) copy(file); sendAll(); } catch (Exception e) { fail("", e); } next(); });
+            io.execute(() -> {
+                try {
+                    if (file != null) copy(file);
+                    else if (!note.isEmpty()) keep(null, stamp() + " instruction", "", "");
+                    sendAll();
+                } catch (Exception e) { fail("", e); }
+                next();
+            });
         }
     }
+
+    private static String text(Intent in, String key) { String s = in.getStringExtra(key); return s == null ? "" : s; }
 
     private void next() { main.post(() -> { busy = false; pump(); }); }
 
@@ -102,13 +114,13 @@ public class SaveService extends Service {
         order.sort((a, b) -> Long.compare(rank(b), rank(a)));
         String who = page.optString("author"), caption = page.optString("caption").replaceAll("\\s+", " ").trim();
         String name = stamp() + (who.isEmpty() ? "" : " @" + who) + (caption.isEmpty() ? "" : " " + cut(caption, 60));
-        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "").trim() + ".mp4";
+        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "").trim();
         File part = new File(getCacheDir(), "part.mp4");
         IOException last = new IOException("The video wouldn't download");
         for (JSONObject v : order) {
             try {
                 fetch(v.getString("url"), at, ua, part);
-                keep(part, name, link, "Original: " + at.split("\\?")[0] + (caption.isEmpty() ? "" : "\n" + cut(caption, 1500)));
+                keep(part, name, link, "Original: " + at.split("\\?")[0] + (who.isEmpty() ? "" : "\nBy: @" + who) + (caption.isEmpty() ? "" : "\nCaption: " + cut(caption, 1500)));
                 return;
             } catch (IOException e) { Log.w(TAG, "version failed", e); last = e; }
         }
@@ -160,7 +172,7 @@ public class SaveService extends Service {
             if (in == null) throw new IOException("That video can't be opened");
             write(in, part);
         }
-        keep(part, stamp() + " shared video.mp4", "", "Shared from the phone");
+        keep(part, stamp() + " shared video", "", "Shared from the phone");
     }
 
     private static void write(InputStream in, File to) throws IOException {
@@ -183,10 +195,10 @@ public class SaveService extends Service {
     private void keep(File part, String name, String link, String about) throws Exception {
         String key = String.valueOf(System.currentTimeMillis());
         File video = new File(outbox(this), key + ".mp4");
-        if (!part.renameTo(video)) throw new IOException("No room to keep the video");
-        JSONObject o = new JSONObject().put("name", name).put("link", link).put("about", about);
+        if (part != null && !part.renameTo(video)) throw new IOException("No room to keep the video");
+        JSONObject o = new JSONObject().put("name", name).put("link", link).put("about", about).put("project", project).put("note", note);
         try (FileOutputStream f = new FileOutputStream(new File(outbox(this), key + ".json"))) { f.write(o.toString().getBytes("UTF-8")); }
-        Log.i(TAG, "downloaded " + video.length() + " bytes: " + name);
+        Log.i(TAG, "kept " + video.length() + " bytes: " + name);
     }
 
     private void sendAll() throws Exception {
@@ -197,7 +209,7 @@ public class SaveService extends Service {
         try { token = Drive.token(this); }
         catch (Exception e) {
             Log.w(TAG, "no Drive access", e);
-            result("Tap to connect Google Drive", metas.length + (metas.length == 1 ? " video is" : " videos are") + " waiting on your phone");
+            result("Tap to connect Google Drive", metas.length + (metas.length == 1 ? " item is" : " items are") + " waiting on your phone");
             return;
         }
         for (File meta : metas) {
@@ -205,16 +217,26 @@ public class SaveService extends Service {
             try (java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(meta))) { in.readFully(raw); }
             JSONObject o = new JSONObject(new String(raw, "UTF-8"));
             File video = new File(meta.getPath().replace(".json", ".mp4"));
-            try { Drive.upload(this, token, video, o.getString("name"), o.getString("about")); }
-            catch (Exception e) {
+            String name = o.getString("name"), about = o.getString("about"), to = o.optString("project"), words = o.optString("note");
+            try {
+                // the video first, and only once if the note after it has to be tried again
+                if (video.exists()) {
+                    Drive.upload(this, token, video, "video/mp4", to, name + ".mp4", about);
+                    video.delete();
+                }
+                // next to it, a text file of the same name with everything Claude needs to know
+                File card = new File(getCacheDir(), "card.txt");
+                String all = "Project: " + (to.isEmpty() ? "not chosen" : to) + "\nInstruction: " + (words.isEmpty() ? "none" : words) + (about.isEmpty() ? "" : "\n" + about) + "\n";
+                try (FileOutputStream f = new FileOutputStream(card)) { f.write(all.getBytes("UTF-8")); }
+                Drive.upload(this, token, card, "text/plain", to, name + ".txt", "");
+            } catch (Exception e) {
                 Log.w(TAG, "upload failed", e);
-                result("Couldn't reach Google Drive", "The video is kept on your phone. Open Reel Saver to try again.");
+                result("Couldn't reach Google Drive", "It's kept on your phone. Open Reel Saver to try again.");
                 return;
             }
-            video.delete();
             meta.delete();
-            History.add(this, true, o.getString("name"), o.getString("link"));
-            result("Saved to Video references", o.getString("name"));
+            History.add(this, true, (to.isEmpty() ? "" : to + ": ") + name, o.getString("link"), to, words);
+            result(to.isEmpty() ? "Saved to Video references" : "Sent to " + to, name);
         }
     }
 
@@ -223,7 +245,7 @@ public class SaveService extends Service {
     private void fail(String link, Exception e) {
         Log.w(TAG, "failed: " + link, e);
         String why = e.getMessage() == null ? e.toString() : e.getMessage();
-        History.add(this, false, why, link);
+        History.add(this, false, why, link, project, note);
         result("Couldn't save that video", why);
     }
 

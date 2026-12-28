@@ -11,6 +11,14 @@ python3 site.py clip.mp4 & SITE=$!; trap 'kill $SITE' EXIT
 "$ADB" shell am start -W -n $P/.MainActivity; sleep 8
 "$ADB" exec-out screencap -p > 1-open.png
 "$ADB" shell am start -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'Look at this http://10.0.2.2:8000/short/x wow'"
+sleep 4; "$ADB" exec-out screencap -p > 3-sheet.png
+# the sheet: write an instruction, then tap the project "Hourglass"
+tap() { "$ADB" shell uiautomator dump /sdcard/u.xml >/dev/null; "$ADB" shell cat /sdcard/u.xml | python3 -c "
+import re,sys
+m=re.search(r'<node[^>]*'+sys.argv[1]+r'[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sys.stdin.read()); a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)" "$1"; }
+"$ADB" shell input tap $(tap 'class="android.widget.EditText"'); sleep 1; "$ADB" shell input text 'make%sone%slike%sthis'; sleep 2
+"$ADB" exec-out screencap -p > 4-typed.png
+"$ADB" shell input tap $(tap 'text="Hourglass"')
 for i in $(seq 40); do "$ADB" shell run-as $P ls files/outbox 2>/dev/null | grep -q json && break; sleep 2; done
 sleep 4
 "$ADB" shell cmd statusbar expand-notifications; sleep 2; "$ADB" exec-out screencap -p > 2-shared.png; "$ADB" shell cmd statusbar collapse
@@ -19,6 +27,9 @@ sleep 4
 "$ADB" exec-out run-as $P sh -c "'cat files/outbox/*.mp4'" > got.mp4
 cmp clip.mp4 got.mp4 && echo "the right video arrived whole"
 grep -q '@tester Test caption' meta.json
-# something that isn't a video link is turned away without a crash
-"$ADB" shell am start -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'https://example.com/x'"; sleep 3
+grep -q '"project":"Hourglass"' meta.json; grep -q '"note":"make one like this"' meta.json
+# text without a video link becomes an instruction
+"$ADB" shell am start -W -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'Try a calmer intro'"; sleep 3
+"$ADB" shell input tap $(tap 'text="Gemfinity"'); sleep 4
+"$ADB" shell run-as $P "sh -c 'cat files/outbox/*.json'" | grep -q '"project":"Gemfinity","note":"Try a calmer intro"'
 ! "$ADB" logcat -d -s AndroidRuntime:E | grep -q "Process: $P"

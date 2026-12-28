@@ -33,14 +33,20 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(p, p, p, p);
         box.addView(text("Reel Saver", 28, true));
-        box.addView(text("In Instagram or TikTok, tap Share and choose Reel Saver. The video goes to the \"" + Drive.FOLDER + "\" folder in your Google Drive. Public videos only.", 16, false));
+        box.addView(text("In Instagram or TikTok, tap Share and choose Reel Saver. Then tap the project it's for. It goes to that project's folder in \"" + Drive.FOLDER + "\" in your Google Drive. Public videos only.", 16, false));
         status = text("Checking Google Drive…", 16, true);
         box.addView(status);
         connect = new Button(this);
         connect.setText("Connect Google Drive");
+        connect.setAllCaps(false);
         connect.setVisibility(View.GONE);
         connect.setOnClickListener(v -> check(true));
         box.addView(connect);
+        Button write = new Button(this);
+        write.setText("Send Claude an instruction");
+        write.setAllCaps(false);
+        write.setOnClickListener(v -> startActivity(new Intent(this, ShareActivity.class)));
+        box.addView(write);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         box.addView(list);
@@ -115,7 +121,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             TextView t = text((ok ? "✓ " : "✗ ") + o.optString("text") + (again ? "\n" + link + "\nTap to try again" : ""), 15, false);
             if (again) t.setOnClickListener(v -> {
                 t.setText("Trying again…");
-                startForegroundService(new Intent(this, SaveService.class).putExtra("link", link));
+                startForegroundService(new Intent(this, SaveService.class).putExtra("link", link)
+                    .putExtra("project", o.optString("project")).putExtra("note", o.optString("note")));
             });
             list.addView(t);
         }
