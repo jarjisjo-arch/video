@@ -46,4 +46,4 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release view reel-saver-latest >/dev/null 2>&1 || gh release create reel-saver-latest --title "Reel Saver for Android" --notes "Install ReelSaver.apk on an Android phone." --target "$GITHUB_SHA" --latest=false
-          gh release upload reel-saver-latest ReelSaver.apk --clobber
+          gh release upload reel-saver-latest ReelSaver.apk test/1-open.png test/2-shared.png --clobber
