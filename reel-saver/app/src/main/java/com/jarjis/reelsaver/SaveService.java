@@ -37,8 +37,7 @@ import org.json.JSONObject;
 /** Takes shared links one after another: finds the video, downloads it, uploads it to Drive. */
 public class SaveService extends Service {
     static final String TAG = "ReelSaver";
-    /** Smaller files are easier for Claude to open, so the best version up to this size is taken. */
-    private static final long GOOD_SIZE = 7_000_000L, MAX_SIZE = 200_000_000L;
+    private static final long MAX_SIZE = 200_000_000L;
     private static final int RUNNING = 1;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -127,12 +126,13 @@ public class SaveService extends Service {
         throw last;
     }
 
-    /** H.264 before other formats, then the biggest one that is still a good size; unknown sizes by height. */
+    /** A version Claude can open first: small enough, then H.264, then the biggest. Unknown sizes come next, then the smallest too-big one. */
     private static long rank(JSONObject v) {
         long size = v.optLong("size");
-        long r = v.optString("codec").toLowerCase(Locale.ROOT).contains("264") ? 1L << 50 : 0;
-        if (size > GOOD_SIZE) return r - size;
-        return r + (size > 0 ? size : v.optLong("h"));
+        String codec = v.optString("codec").toLowerCase(Locale.ROOT);
+        long known = codec.contains("264") ? 1L << 40 : codec.contains("265") || codec.contains("hevc") ? 0 : -(1L << 52);
+        if (size > Shrink.LIMIT) return known - (1L << 50) - size;
+        return known + (size > 0 ? (1L << 45) + size : v.optLong("h"));
     }
 
     private void fetch(String url, String at, String ua, File to) throws IOException {
@@ -193,6 +193,7 @@ public class SaveService extends Service {
     static int waiting(Context c) { File[] f = outbox(c).listFiles((d, n) -> n.endsWith(".json")); return f == null ? 0 : f.length; }
 
     private void keep(File part, String name, String link, String about) throws Exception {
+        if (part != null && !Shrink.fit(this, part)) about += "\nThis file is over 10 MB: the phone couldn't make a smaller copy";
         String key = String.valueOf(System.currentTimeMillis());
         File video = new File(outbox(this), key + ".mp4");
         if (part != null && !part.renameTo(video)) throw new IOException("No room to keep the video");

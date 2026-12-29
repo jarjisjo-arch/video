@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ADB="$ANDROID_HOME/platform-tools/adb"; P=com.jarjis.reelsaver
 ffmpeg -v error -y -f lavfi -i testsrc=s=360x640:d=4 -pix_fmt yuv420p clip.mp4
-python3 site.py clip.mp4 & SITE=$!; trap 'kill $SITE' EXIT
+ffmpeg -v error -y -f lavfi -i testsrc2=s=720x1280:r=30:d=20,noise=alls=30:allf=t -f lavfi -i sine=d=20 -c:v libx264 -preset ultrafast -b:v 6M -maxrate 6M -bufsize 6M -pix_fmt yuv420p -c:a aac -shortest big.mp4
+ls -l big.mp4; [ "$(stat -c %s big.mp4)" -gt 11000000 ]
+python3 site.py clip.mp4 big.mp4 & SITE=$!; trap 'kill $SITE' EXIT
 "$ADB" install -r ../app/build/outputs/apk/debug/app-debug.apk
 "$ADB" shell pm grant $P android.permission.POST_NOTIFICATIONS
 "$ADB" logcat -c
@@ -32,4 +34,13 @@ grep -q '"project":"Hourglass"' meta.json; grep -q '"note":"make one like this"'
 "$ADB" shell am start -W -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'Try a calmer intro'"; sleep 3
 "$ADB" shell input tap $(tap 'text="Gemfinity"'); sleep 4
 "$ADB" shell run-as $P "sh -c 'cat files/outbox/*.json'" | grep -q '"project":"Gemfinity","note":"Try a calmer intro"'
+# a video over the limit arrives as a smaller copy, whole and with its sound
+"$ADB" shell am start -W -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'http://10.0.2.2:8000/@tester/video/7300000000000000003'"; sleep 3
+"$ADB" shell input tap $(tap 'text="Bookden"')
+for i in $(seq 60); do BIG=$("$ADB" shell run-as $P "sh -c 'grep -l Long files/outbox/*.json'" | tr -d '\r'); [ -n "$BIG" ] && break; sleep 3; done
+"$ADB" logcat -d -s ReelSaver:* | tail -8
+"$ADB" exec-out run-as $P cat "${BIG%.json}.mp4" > small.mp4
+ls -l small.mp4; [ "$(stat -c %s small.mp4)" -le 9500000 ]
+ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of compact small.mp4 | tee small.txt
+grep -q h264 small.txt; grep -q aac small.txt; grep -qE 'duration=(19\.[5-9]|20\.)' small.txt
 ! "$ADB" logcat -d -s AndroidRuntime:E | grep -q "Process: $P"
