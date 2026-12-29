@@ -26,8 +26,9 @@ sleep 4
 "$ADB" shell cmd statusbar expand-notifications; sleep 2; "$ADB" exec-out screencap -p > 2-shared.png; "$ADB" shell cmd statusbar collapse
 "$ADB" logcat -d -s ReelSaver:* AndroidRuntime:E chromium:E | tail -60
 "$ADB" shell run-as $P "sh -c 'cat files/outbox/*.json'" | tee meta.json; echo
-"$ADB" exec-out run-as $P sh -c "'cat files/outbox/*.mp4'" > got.mp4
-cmp clip.mp4 got.mp4 && echo "the right video arrived whole"
+NAME=$("$ADB" shell run-as $P ls files/outbox | tr -d '\r' | grep mp4)
+"$ADB" exec-out run-as $P cat "files/outbox/$NAME" > got.mp4
+cmp clip.mp4 got.mp4; echo "the right video arrived whole"
 grep -q '@tester Test caption' meta.json
 grep -q '"project":"Hourglass"' meta.json; grep -q '"note":"make one like this"' meta.json
 # text without a video link becomes an instruction
@@ -37,8 +38,8 @@ grep -q '"project":"Hourglass"' meta.json; grep -q '"note":"make one like this"'
 # a big video arrives whole (its pieces are cut while it is sent to Drive)
 "$ADB" shell am start -W -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'http://10.0.2.2:8000/@tester/video/7300000000000000003'"; sleep 3
 "$ADB" shell input tap $(tap 'text="Bookden"')
-for i in $(seq 20); do BIG=$("$ADB" shell run-as $P "sh -c 'grep -l Long files/outbox/*.json'" | tr -d '\r'); [ -n "$BIG" ] && break; sleep 3; done
-"$ADB" exec-out run-as $P cat "${BIG%.json}.mp4" > bigback.mp4; cmp big.mp4 bigback.mp4
+for i in $(seq 20); do BIG=$("$ADB" shell run-as $P "sh -c 'grep -l Long files/outbox/*.json'" | tr -d '\r' || true); [ -n "$BIG" ] && break; sleep 3; done
+"$ADB" exec-out run-as $P cat "${BIG%.json}.mp4" > bigback.mp4; cmp big.mp4 bigback.mp4; echo "the big video arrived whole"
 # everything waiting goes to a stand-in Drive, whose connection fails once in the middle; the next try goes on from there
 rm -rf drive; mkdir drive
 "$ADB" shell run-as $P touch files/stand-in-drive
