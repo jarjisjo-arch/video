@@ -272,7 +272,7 @@ public class SaveService extends Service {
             .setOngoing(running).setColor(getColor(R.color.brand)).build();
     }
 
-    private static String stamp() { return new SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(new Date()); }
+    private static String stamp() { return new SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(new Date()); }
 
     private static String cut(String s, int max) {
         if (s.length() <= max) return s;
