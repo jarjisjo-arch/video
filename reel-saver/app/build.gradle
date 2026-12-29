@@ -14,7 +14,4 @@ android {
 }
 dependencies {
     implementation 'com.google.android.gms:play-services-auth:21.4.0'
-    implementation 'androidx.media3:media3-transformer:1.11.2'
-    implementation 'androidx.media3:media3-effect:1.11.2'
-    implementation 'androidx.media3:media3-common:1.11.2'
 }

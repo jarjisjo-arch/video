@@ -23,7 +23,14 @@ import org.json.JSONObject;
 /** Saves files to the "Video references" folder. The app can only see files it made itself (drive.file). */
 final class Drive {
     static final String FOLDER = "Video references";
-    private static final String API = "https://www.googleapis.com/drive/v3/files";
+    private static String host = "https://www.googleapis.com";
+
+    /** The test build only: a stand-in for Google Drive on the computer that runs the emulator (test/site.py). */
+    private static boolean standIn(Context c) {
+        if (!BuildConfig.DEBUG || !new File(c.getFilesDir(), "stand-in-drive").exists()) return false;
+        host = "http://10.0.2.2:8000";
+        return true;
+    }
 
     static final class NotConnected extends IOException { NotConnected() { super("Google Drive isn't connected"); } }
     private static final class Http extends IOException {
@@ -38,24 +45,26 @@ final class Drive {
 
     /** Off the main thread. */
     static String token(Context c) throws Exception {
+        if (standIn(c)) return "test";
         AuthorizationResult r = Tasks.await(Identity.getAuthorizationClient(c).authorize(request()), 30, TimeUnit.SECONDS);
         if (r.hasResolution() || r.getAccessToken() == null) throw new NotConnected();
         return r.getAccessToken();
     }
 
-    /** Returns the new file's id. */
-    static String upload(Context c, String token, File f, String type, String project, String name, String about) throws Exception {
+    /** Uploads size bytes of the file, starting at from, into Video references/path. Returns the new file's id. */
+    static String upload(Context c, String token, File f, long from, long size, String type, String path, String name, String about) throws Exception {
         try {
-            return send(token, f, type, name, about, folder(c, token, project, false));
+            return send(token, f, from, size, type, name, about, folder(c, token, path, false));
         } catch (Http e) {
             if (e.code != 404) throw e;
-            return send(token, f, type, name, about, folder(c, token, project, true)); // the folder was deleted: look again or make a new one
+            return send(token, f, from, size, type, name, about, folder(c, token, path, true)); // the folder was deleted: look again or make a new one
         }
     }
 
-    private static String folder(Context c, String token, String project, boolean again) throws Exception {
-        String top = one(c, token, FOLDER, null, again);
-        return project.isEmpty() ? top : one(c, token, project, top, again);
+    private static String folder(Context c, String token, String path, boolean again) throws Exception {
+        String at = one(c, token, FOLDER, null, again);
+        for (String name : path.split("/")) if (!name.isEmpty()) at = one(c, token, name, at, again);
+        return at;
     }
 
     private static String one(Context c, String token, String name, String in, boolean again) throws Exception {
@@ -64,21 +73,21 @@ final class Drive {
         String id = prefs.getString(key, null);
         if (id != null && !again) return id;
         String q = "name='" + name.replace("\\", "\\\\").replace("'", "\\'") + "'" + (in == null ? "" : " and '" + in + "' in parents") + " and mimeType='application/vnd.google-apps.folder' and trashed=false";
-        JSONArray found = json(open(API + "?fields=files(id)&q=" + URLEncoder.encode(q, "UTF-8"), "GET", token), null).getJSONArray("files");
+        JSONArray found = json(open(host + "/drive/v3/files" + "?fields=files(id)&q=" + URLEncoder.encode(q, "UTF-8"), "GET", token), null).getJSONArray("files");
         if (found.length() > 0) id = found.getJSONObject(0).getString("id");
         else {
             JSONObject o = new JSONObject().put("name", name).put("mimeType", "application/vnd.google-apps.folder");
             if (in != null) o.put("parents", new JSONArray().put(in));
-            id = json(open(API + "?fields=id", "POST", token), o).getString("id");
+            id = json(open(host + "/drive/v3/files" + "?fields=id", "POST", token), o).getString("id");
         }
         prefs.edit().putString(key, id).apply();
         return id;
     }
 
-    private static String send(String token, File f, String type, String name, String about, String folder) throws Exception {
-        HttpURLConnection h = open("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", "POST", token);
+    private static String send(String token, File f, long from, long size, String type, String name, String about, String folder) throws Exception {
+        HttpURLConnection h = open(host + "/upload/drive/v3/files?uploadType=resumable&fields=id", "POST", token);
         h.setRequestProperty("X-Upload-Content-Type", type);
-        h.setRequestProperty("X-Upload-Content-Length", String.valueOf(f.length()));
+        h.setRequestProperty("X-Upload-Content-Length", String.valueOf(size));
         json(h, new JSONObject().put("name", name).put("description", about).put("mimeType", type)
             .put("parents", new JSONArray().put(folder)));
         String to = h.getHeaderField("Location");
@@ -86,10 +95,12 @@ final class Drive {
         HttpURLConnection p = open(to, "PUT", token);
         p.setDoOutput(true);
         p.setRequestProperty("Content-Type", type);
-        p.setFixedLengthStreamingMode(f.length());
-        try (InputStream in = new FileInputStream(f); OutputStream out = p.getOutputStream()) {
+        p.setFixedLengthStreamingMode(size);
+        try (FileInputStream in = new FileInputStream(f); OutputStream out = p.getOutputStream()) {
+            in.getChannel().position(from);
             byte[] buf = new byte[65536];
-            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            long left = size;
+            for (int n; left > 0 && (n = in.read(buf, 0, (int) Math.min(buf.length, left))) > 0; left -= n) out.write(buf, 0, n);
         }
         return json(p, null).optString("id");
     }

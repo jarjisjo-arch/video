@@ -1,0 +1,4 @@
+
+test/drive/
+test/*.mp4
+test/__pycache__/

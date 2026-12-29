@@ -37,7 +37,10 @@ import org.json.JSONObject;
 /** Takes shared links one after another: finds the video, downloads it, uploads it to Drive. */
 public class SaveService extends Service {
     static final String TAG = "ReelSaver";
-    private static final long MAX_SIZE = 200_000_000L;
+    private static final long MAX_SIZE = 300_000_000L;
+    /** Claude's Drive connection opens files up to 10 MB. A bigger video is also saved in pieces of this size. */
+    static final long PIECE = 9_000_000L;
+    static final String PIECES = "Parts for Claude";
     private static final int RUNNING = 1;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -89,6 +92,8 @@ public class SaveService extends Service {
         }
     }
 
+    static int pieces(long size) { return size <= PIECE ? 0 : (int) ((size + PIECE - 1) / PIECE); }
+
     private static String text(Intent in, String key) { String s = in.getStringExtra(key); return s == null ? "" : s; }
 
     private void next() { main.post(() -> { busy = false; pump(); }); }
@@ -131,7 +136,7 @@ public class SaveService extends Service {
         long size = v.optLong("size");
         String codec = v.optString("codec").toLowerCase(Locale.ROOT);
         long known = codec.contains("264") ? 1L << 40 : codec.contains("265") || codec.contains("hevc") ? 0 : -(1L << 52);
-        if (size > Shrink.LIMIT) return known - (1L << 50) - size;
+        if (size > PIECE) return known - (1L << 50) - size;
         return known + (size > 0 ? (1L << 45) + size : v.optLong("h"));
     }
 
@@ -180,7 +185,7 @@ public class SaveService extends Service {
         try (FileOutputStream out = new FileOutputStream(to)) {
             byte[] buf = new byte[65536];
             for (int n; (n = in.read(buf)) > 0; ) {
-                if ((all += n) > MAX_SIZE) throw new IOException("The video is over 200 MB");
+                if ((all += n) > MAX_SIZE) throw new IOException("The video is over 300 MB");
                 out.write(buf, 0, n);
             }
         }
@@ -193,7 +198,6 @@ public class SaveService extends Service {
     static int waiting(Context c) { File[] f = outbox(c).listFiles((d, n) -> n.endsWith(".json")); return f == null ? 0 : f.length; }
 
     private void keep(File part, String name, String link, String about) throws Exception {
-        if (part != null && !Shrink.fit(this, part)) about += "\nThis file is over 10 MB: the phone couldn't make a smaller copy";
         String key = String.valueOf(System.currentTimeMillis());
         File video = new File(outbox(this), key + ".mp4");
         if (part != null && !part.renameTo(video)) throw new IOException("No room to keep the video");
@@ -220,21 +224,28 @@ public class SaveService extends Service {
             File video = new File(meta.getPath().replace(".json", ".mp4"));
             String name = o.getString("name"), about = o.getString("about"), to = o.optString("project"), words = o.optString("note");
             try {
-                // the video first, and only once if the note after it has to be tried again
-                if (video.exists()) {
-                    Drive.upload(this, token, video, "video/mp4", to, name + ".mp4", about);
-                    video.delete();
+                // The video, then its pieces if it is big. What has been sent is written down, so a lost connection goes on from there.
+                long size = video.length();
+                int pieces = pieces(size);
+                for (int i = o.optInt("sent"); video.exists() && i <= pieces; i++) {
+                    if (i == 0) Drive.upload(this, token, video, 0, size, "video/mp4", to, name + ".mp4", about);
+                    else Drive.upload(this, token, video, (i - 1) * PIECE, Math.min(PIECE, size - (i - 1) * PIECE), "application/octet-stream",
+                        to + "/" + PIECES, name + String.format(Locale.US, ".mp4.part%02dof%02d", i, pieces), "");
+                    o.put("sent", i + 1);
+                    write(new java.io.ByteArrayInputStream(o.toString().getBytes("UTF-8")), meta);
                 }
                 // next to it, a text file of the same name with everything Claude needs to know
                 File card = new File(getCacheDir(), "card.txt");
-                String all = "Project: " + (to.isEmpty() ? "not chosen" : to) + "\nInstruction: " + (words.isEmpty() ? "none" : words) + (about.isEmpty() ? "" : "\n" + about) + "\n";
+                String all = "Project: " + (to.isEmpty() ? "not chosen" : to) + "\nInstruction: " + (words.isEmpty() ? "none" : words) + (about.isEmpty() ? "" : "\n" + about)
+                    + (pieces == 0 ? "" : "\nVideo: over 10 MB, so it is also in " + pieces + " pieces in \"" + PIECES + "\". Join them in order (cat) to get the same .mp4") + "\n";
                 try (FileOutputStream f = new FileOutputStream(card)) { f.write(all.getBytes("UTF-8")); }
-                Drive.upload(this, token, card, "text/plain", to, name + ".txt", "");
+                Drive.upload(this, token, card, 0, card.length(), "text/plain", to, name + ".txt", "");
             } catch (Exception e) {
                 Log.w(TAG, "upload failed", e);
                 result("Couldn't reach Google Drive", "It's kept on your phone. Open Reel Saver to try again.");
                 return;
             }
+            video.delete();
             meta.delete();
             History.add(this, true, (to.isEmpty() ? "" : to + ": ") + name, o.getString("link"), to, words);
             result(to.isEmpty() ? "Saved to Video references" : "Sent to " + to, name);

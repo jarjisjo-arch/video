@@ -34,13 +34,26 @@ grep -q '"project":"Hourglass"' meta.json; grep -q '"note":"make one like this"'
 "$ADB" shell am start -W -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'Try a calmer intro'"; sleep 3
 "$ADB" shell input tap $(tap 'text="Gemfinity"'); sleep 4
 "$ADB" shell run-as $P "sh -c 'cat files/outbox/*.json'" | grep -q '"project":"Gemfinity","note":"Try a calmer intro"'
-# a video over the limit arrives as a smaller copy, whole and with its sound
+# a big video arrives whole (its pieces are cut while it is sent to Drive)
 "$ADB" shell am start -W -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'http://10.0.2.2:8000/@tester/video/7300000000000000003'"; sleep 3
 "$ADB" shell input tap $(tap 'text="Bookden"')
-for i in $(seq 60); do BIG=$("$ADB" shell run-as $P "sh -c 'grep -l Long files/outbox/*.json'" | tr -d '\r'); [ -n "$BIG" ] && break; sleep 3; done
-"$ADB" logcat -d -s ReelSaver:* | tail -8
-"$ADB" exec-out run-as $P cat "${BIG%.json}.mp4" > small.mp4
-ls -l small.mp4; [ "$(stat -c %s small.mp4)" -le 9500000 ]
-ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of compact small.mp4 | tee small.txt
-grep -q h264 small.txt; grep -q aac small.txt; grep -qE 'duration=(19\.[5-9]|20\.)' small.txt
+for i in $(seq 20); do BIG=$("$ADB" shell run-as $P "sh -c 'grep -l Long files/outbox/*.json'" | tr -d '\r'); [ -n "$BIG" ] && break; sleep 3; done
+"$ADB" exec-out run-as $P cat "${BIG%.json}.mp4" > bigback.mp4; cmp big.mp4 bigback.mp4
+# everything waiting goes to a stand-in Drive, whose connection fails once in the middle; the next try goes on from there
+rm -rf drive; mkdir drive
+"$ADB" shell run-as $P touch files/stand-in-drive
+for n in 1 2; do
+  "$ADB" shell am start -W -a android.intent.action.SEND -t text/plain -n $P/.ShareActivity --es android.intent.extra.TEXT "'Try number $n'"; sleep 3
+  "$ADB" shell input tap $(tap 'text="Bookden"'); sleep 15
+done
+"$ADB" logcat -d -s ReelSaver:* | tail -5
+(cd drive && find . -type f | sort)
+R="drive/Video references"
+cmp big.mp4 "$R/Bookden/"*"Long one.mp4"
+cat "$R/Bookden/Parts for Claude/"*.part* | cmp big.mp4 -
+[ "$(find "$R" -name '*.part*' -size +9000000c | wc -l)" = 0 ]
+grep -q 'pieces' "$R/Bookden/"*"Long one.txt"
+cmp clip.mp4 "$R/Hourglass/"*.mp4; grep -q 'Instruction: make one like this' "$R/Hourglass/"*.txt
+grep -q 'Instruction: Try a calmer intro' "$R/Gemfinity/"*instruction.txt
+[ -z "$("$ADB" shell run-as $P ls files/outbox)" ]
 ! "$ADB" logcat -d -s AndroidRuntime:E | grep -q "Process: $P"
